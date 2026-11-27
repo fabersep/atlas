@@ -1,0 +1,28 @@
+# AGENTS.md
+
+Entry file for AI coding agents working on **FaberSEP Atlas** (`@fabersep/atlas`). Claude Code loads this file through `CLAUDE.md` (`@AGENTS.md`); Antigravity, Codex, and Cursor read it directly.
+
+## Project
+
+FaberSEP Atlas is a deterministic, local-only codebase intelligence engine, CLI (`faber-atlas`), and stdio MCP server for AI coding agents. It parses repositories with Tree-sitter language packs to produce layered symbol maps (`--zoom 0|1|2`), declaration briefs, token-budgeted neighborhoods, execution flow/impact graphs, dependency hubs, code health checks, and privacy-first local performance stats. Start with [docs/master-prd.md](docs/master-prd.md) and [docs/architecture.md](docs/architecture.md).
+
+## Map
+
+- **Product vision & capabilities:** [docs/master-prd.md](docs/master-prd.md)
+- **System architecture & contracts:** [docs/architecture.md](docs/architecture.md)
+- **Feature specs & BDD criteria:** [docs/features/README.md](docs/features/README.md)
+- **Language pack guide:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Deferred roadmap:** [ROADMAP.md](ROADMAP.md)
+
+## Gates
+
+- `npm test` must pass (`tsc -p tsconfig.json && node --test dist/test/*.test.js`).
+- Golden pack fixtures (`packs/*/fixtures/expected/`) must stay deterministic; only update via `npm run golden:update` when output changes are intentional and reviewed.
+- Schema changes require updating `schema/` and `SCHEMA_VERSION` when breaking.
+
+## Rules
+
+1. **Zero network, zero telemetry, zero LLM calls:** Atlas never phones home, never runs model inference, and never writes code, file paths, or symbol names into local metrics logs (`metrics.jsonl`) or `--share` benchmark cards.
+2. **Pack contract isolation:** Adding a new language must happen under `packs/<lang>/` via the `LanguagePack` contract without modifying core scanning or graph modules.
+3. **Spec-driven changes:** New user-facing capabilities get a feature folder under `docs/features/<NN>-<slug>/` (`prd.md` + `acceptance_criteria.md`) before implementation.
+4. **Cross-engine safety:** `faber-atlas init` must preview before writing, create `.bak` backups on first edit, and support clean `--undo`.

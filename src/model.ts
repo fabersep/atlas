@@ -1,0 +1,192 @@
+/** The shapes of the published outputs (`schema/*.schema.json`). A breaking change is a new major version. */
+
+export type SymbolKind =
+  | 'class' | 'interface' | 'enum' | 'mixin' | 'extension' | 'type'
+  | 'function' | 'variable'
+  | 'method' | 'constructor' | 'field' | 'getter' | 'setter' | 'enumMember';
+
+export type Visibility = 'public' | 'protected' | 'private';
+
+/** Closed-vocabulary structural role tags inferred deterministically from AST, decorators/attributes, and imports. */
+export type RoleTag = 'http' | 'event' | 'job' | 'db' | 'auth' | 'ui' | 'io';
+
+export type CallKind = 'calls' | 'emits' | 'queues' | 'sends';
+export type ExternalBoundary = 'db' | 'http' | 'queue' | 'fs';
+
+/** One static call or async/indirect wiring site extracted from a callable declaration. */
+export interface CallSite {
+  /** Receiver + method or bare function name (e.g. `this.albumRepository.delete`, `helperFn`). */
+  callee: string;
+  /** Receiver field or variable name if member call (e.g. `albumRepository`, `_repo`, `this`). */
+  receiver?: string;
+  /** Resolved receiver type name if locally known from class fields/params (e.g. `AlbumRepository`). */
+  receiverType?: string;
+  /** Method or function name (e.g. `delete`, `helperFn`). */
+  method: string;
+  /** 1-based line number of the call expression. */
+  line: number;
+  /** Edge kind: direct call, event emission, job queue, or MediatR command/notification send. */
+  kind: CallKind;
+  /** Event name, job name, or command/notification type name for `emits` / `queues` / `sends`. */
+  targetKey?: string;
+  /** External boundary tag if the call hits DB, HTTP, queue, or filesystem. */
+  boundary?: ExternalBoundary;
+}
+
+/** One declaration. Containers (class, interface, enum, mixin, extension) hold their members. */
+export interface SymbolNode {
+  kind: SymbolKind;
+  name: string;
+  /** The declaration on one line, without its body or initializer. */
+  signature: string;
+  /** A field's declared type, or a function's return type, when the source states it. */
+  type?: string;
+  lineStart: number;
+  lineEnd: number;
+  /** A function, method, constructor, getter or setter: its deepest nesting of control-flow blocks (FR-07). */
+  nesting?: number;
+  /** Top level: exported from the file. Members: visible outside the class (public). */
+  exported: boolean;
+  visibility: Visibility;
+  static?: boolean;
+  /** A framework callback such as `build` or `render`, left out of the map text. */
+  lifecycle?: boolean;
+  /** Entrypoints declared via decorators/attributes (e.g. `GET /:id`, `event:UserDelete`, `job:Thumbnail`). */
+  entrypoints?: string[];
+  /** Exception/error types instantiated in `throw` statements inside this declaration. */
+  throws?: string[];
+  /** Static call and async wiring sites inside this callable declaration. */
+  calls?: CallSite[];
+  extends?: string[];
+  implements?: string[];
+  mixins?: string[];
+  members?: SymbolNode[];
+}
+
+export type ImportKind = 'file' | 'package' | 'builtin' | 'unresolved';
+
+export interface ImportRef {
+  specifier: string;
+  line: number;
+  typeOnly?: boolean;
+  kind: ImportKind;
+  /** The project file it resolves to (`kind: file`). */
+  target?: string;
+  /** The package name (`kind: package`), for the dependency audit. */
+  package?: string;
+}
+
+export interface DeclaredDependency {
+  name: string;
+  version: string;
+  dev: boolean;
+  /** Declared through an SDK (`sdk: flutter`), never imported by name. */
+  sdk?: boolean;
+}
+
+export interface FileRecord {
+  path: string;
+  language: string;
+  sizeBytes: number;
+  mtimeMs: number;
+  symbols: SymbolNode[];
+  imports: ImportRef[];
+  skeleton: string;
+  rawTokens: number;
+  skeletonTokens: number;
+  /** The parse error; the file then has no symbols. */
+  error?: string;
+  /** Why the file was not parsed (too large). */
+  skipped?: string;
+  /** Dependencies a manifest file declares. */
+  declares?: DeclaredDependency[];
+  /** Closed-vocabulary structural roles inferred for this file. */
+  roles?: RoleTag[];
+}
+
+export interface AuditEntry {
+  name: string;
+  manifest: string;
+  version: string;
+  dev: boolean;
+  dormant: boolean;
+  importCount: number;
+  files: string[];
+}
+
+export interface ScanSummary {
+  files: number;
+  parsed: number;
+  reused: number;
+  failed: Array<{ path: string; error: string }>;
+  /** Files no pack claims, by extension (or file name when it has none). */
+  unsupported: Record<string, number>;
+  languages: Record<string, number>;
+  symbols: number;
+  rawTokens: number;
+  skeletonTokens: number;
+  durationMs: number;
+}
+
+export interface Generator {
+  schemaVersion: number;
+  generatorVersion: string;
+  generatedAt: string;
+}
+
+export interface CodeMap extends Generator {
+  /** The scanned folder's name, the root of the map text. */
+  rootName: string;
+  summary: ScanSummary;
+  files: FileRecord[];
+  audit: AuditEntry[];
+}
+
+export type NodeType = 'file' | 'class' | 'interface' | 'enum' | 'mixin' | 'extension' | 'type' | 'function';
+export type EdgeType = 'imports' | 'defines' | 'extends' | 'implements';
+
+export interface GraphNode {
+  id: string;
+  label: string;
+  path: string;
+  type: NodeType;
+  language?: string;
+  line?: number;
+  tokenEstimate?: number;
+  inDegree: number;
+  outDegree: number;
+  /** In-degree twice plus out-degree, over import edges for files. */
+  centralityScore: number;
+  pageRank: number;
+  cluster: string;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  type: EdgeType;
+}
+
+export interface Hub {
+  id: string;
+  path: string;
+  inDegree: number;
+  outDegree: number;
+  centralityScore: number;
+  pageRank: number;
+}
+
+export interface Topology extends Generator {
+  summary: {
+    totalFiles: number;
+    totalSymbols: number;
+    totalNodes: number;
+    totalEdges: number;
+    density: number;
+    circularDependencies: Array<{ cycle: string[] }>;
+    clusters: Array<{ name: string; nodeCount: number }>;
+    topHubs: Hub[];
+  };
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}

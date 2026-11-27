@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.faber-atlas/
+.codeintel/
+# Event streams and diffs of benchmark runs hold code from the measured projects; they stay local.
+bench/results/**/*.jsonl
+bench/results/**/*.json
+bench/results/**/*.diff
+.DS_Store

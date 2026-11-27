@@ -1,0 +1,54 @@
+---
+id: atlas.feature.02_init_stats_and_doctor
+type: feature_prd
+status: verified
+last_updated: 2026-11-27
+---
+
+# Feature 02: Multi-Agent Init, Doctor & Privacy-First Stats/Share
+
+## 1. Problem & Goal
+Developers adopting Atlas need three things beyond the core engine:
+1. A safe, one-command setup (`faber-atlas init`) that wires the MCP server into their AI coding tools (and optionally adds a concise instruction block to `AGENTS.md`) without risking destructive edits.
+2. A read-only health check (`faber-atlas doctor`) that verifies their local setup, index freshness, and `.gitignore` hygiene.
+3. A 100% local, zero-telemetry measurement view (`faber-atlas stats` and `stats --share`) so users can see their real token compression, scan speed, and MCP usage — and optionally share an anonymized benchmark card.
+
+## 2. Functional Requirements
+
+- **FR-01 (Multi-Agent Init — Preview, Apply & Undo):**
+  - `faber-atlas init` auto-detects installed agent environments (Claude Code, Antigravity, Cursor, Claude Desktop) or accepts explicit `--engine` flags.
+  - Defaults to dry-run preview showing Before/After changes without writing files.
+  - `--apply` writes MCP server configuration (`faber-atlas` running `npx -y @fabersep/atlas mcp --root <absRoot>`), creating a `.bak` backup on first edit of any existing file.
+  - `--agents-md` (opt-in only) upserts a concise managed block (`<!-- faber-atlas:start --> ... <!-- faber-atlas:end -->`) into `<root>/AGENTS.md` without overwriting surrounding user content.
+  - `--undo` cleanly removes only the `faber-atlas` MCP entry and (if present) the managed block in `AGENTS.md`.
+  - Engines without a verified auto-wire path (e.g., Codex) are reported honestly as manual setup with copy-paste guidance.
+- **FR-02 (Read-Only Doctor):**
+  - `faber-atlas doctor` runs read-only checks and reports `PASS`, `WARN`, or `FAIL` for: Node version (`>=20`), index existence and schema compatibility, index freshness (stale/modified file count), parse errors, `.gitignore` coverage for `.faber-atlas/`, and local metrics log hygiene.
+  - Supports `--json`. Exits `0` when no `FAIL` checks exist, `1` if any `FAIL` exists. Never modifies files.
+- **FR-03 (Privacy-First Local Metrics Log):**
+  - Every `scan` and MCP tool call appends a single JSON line to `<out>/metrics.jsonl` containing only timestamps, event kind, tool name, numeric counts, token estimates, durations, language counts, and boolean success status.
+  - Strictly zero repository names, file paths, symbol names, or source code snippets are ever written.
+  - Automatically rotates/prunes entries older than 90 days or exceeding 10 MB.
+- **FR-04 (Local Stats Report):**
+  - `faber-atlas stats` reads the current index (`<out>`) and `<out>/metrics.jsonl` (windowed by `--days`, default `30`) and reports:
+    - Index compression: files scanned/parsed, declarations, language counts, raw source tokens vs skeleton tokens (% reduction), layered zoom token sizes (`zoom 0`, `zoom 1`, `zoom 2` and % vs raw), AST signal counts, import cycles, and MCP tool schema token footprint.
+    - Runtime performance: scan counts, median full-scan and incremental-rescan latency (ms), MCP call counts by tool, error rate, median response tokens, and median tool latency.
+  - Supports `--json`.
+- **FR-05 (Anonymized Shareable Benchmark Card):**
+  - `faber-atlas stats --share` renders a clean Markdown card (or JSON with `--share --json`) containing strictly aggregate numbers (languages, file/declaration totals, % token savings, zoom sizes, scan/rescan ms, MCP usage summary).
+  - Contains zero repository names, directory names, file paths, symbol names, usernames, or machine paths.
+
+## 3. Non-Goals
+- No remote telemetry, analytics endpoints, or automatic submission.
+- No automatic editing of `AGENTS.md` unless the user explicitly passes `--agents-md`.
+- No modification of files during `doctor` or `stats`.
+
+## 4. Scenario Coverage Matrix
+
+| Requirement | Acceptance Criteria |
+| :--- | :--- |
+| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04` |
+| FR-02 | `02/AC-05`, `02/AC-06` |
+| FR-03 | `02/AC-07`, `02/AC-08` |
+| FR-04 | `02/AC-09` |
+| FR-05 | `02/AC-10` |

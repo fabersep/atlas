@@ -1,0 +1,144 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { readCodeMap, readTopology } from '../outputs.js';
+import { walk } from '../walk/walk.js';
+import { MAX_METRICS_BYTES, metricsPath } from './log.js';
+
+export type CheckStatus = 'PASS' | 'WARN' | 'FAIL';
+
+export interface DoctorCheck {
+  id: string;
+  status: CheckStatus;
+  message: string;
+}
+
+export interface DoctorReport {
+  ok: boolean;
+  root: string;
+  out: string;
+  checks: DoctorCheck[];
+}
+
+function checkGitignore(root: string, out: string): DoctorCheck {
+  const gitDir = path.join(root, '.git');
+  if (!fs.existsSync(gitDir)) {
+    return { id: 'gitignore-hygiene', status: 'PASS', message: 'Not a git repository (no .gitignore check needed).' };
+  }
+  const rel = path.relative(root, out);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    return { id: 'gitignore-hygiene', status: 'PASS', message: 'Index directory is outside the repository root.' };
+  }
+  const topDir = rel.split(path.sep)[0];
+  const giPath = path.join(root, '.gitignore');
+  if (!fs.existsSync(giPath)) {
+    return {
+      id: 'gitignore-hygiene',
+      status: 'WARN',
+      message: `No .gitignore found; add "${topDir}/" to avoid committing index artifacts.`,
+    };
+  }
+  const content = fs.readFileSync(giPath, 'utf8');
+  const lines = content.split('\n').map((l) => l.trim());
+  const ignored = lines.some((l) => l === topDir || l === `${topDir}/` || l === `/${topDir}` || l === `/${topDir}/`);
+  return ignored
+    ? { id: 'gitignore-hygiene', status: 'PASS', message: `"${topDir}/" is listed in .gitignore.` }
+    : {
+        id: 'gitignore-hygiene',
+        status: 'WARN',
+        message: `"${topDir}/" is not listed in .gitignore; add it to keep generated index files out of git.`,
+      };
+}
+
+/** Read-only health check for a repository's FaberSEP Atlas setup. Never mutates files. */
+export function runDoctor(rootInput: string, outInput?: string): DoctorReport {
+  const root = path.resolve(rootInput);
+  const out = path.resolve(outInput ?? path.join(root, '.faber-atlas'));
+  const checks: DoctorCheck[] = [];
+
+  // 1. Node runtime
+  const major = Number(process.versions.node.split('.')[0]);
+  checks.push(
+    major >= 20
+      ? { id: 'node-version', status: 'PASS', message: `Node.js ${process.versions.node} (>=20 required).` }
+      : { id: 'node-version', status: 'FAIL', message: `Node.js ${process.versions.node} detected; >=20 is required.` },
+  );
+
+  // 2. Index existence & schema compatibility
+  let map: ReturnType<typeof readCodeMap> | undefined;
+  try {
+    map = readCodeMap(out);
+    readTopology(out);
+    checks.push({
+      id: 'index-present',
+      status: 'PASS',
+      message: `Valid index found (${map.summary.files} files, ${map.summary.symbols} declarations, schema v${map.schemaVersion}).`,
+    });
+  } catch (err) {
+    checks.push({
+      id: 'index-present',
+      status: 'FAIL',
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 3. Index freshness
+  if (map) {
+    const liveFiles = walk(root);
+    const indexed = new Map(map.files.map((f) => [f.path, f]));
+    let stale = 0;
+    for (const f of liveFiles) {
+      const prev = indexed.get(f.path);
+      if (!prev || prev.sizeBytes !== f.sizeBytes || prev.mtimeMs !== f.mtimeMs) stale++;
+    }
+    const deleted = map.files.filter((f) => !liveFiles.some((l) => l.path === f.path)).length;
+    const totalDrift = stale + deleted;
+    checks.push(
+      totalDrift === 0
+        ? { id: 'index-freshness', status: 'PASS', message: 'Index matches all files on disk.' }
+        : {
+            id: 'index-freshness',
+            status: 'WARN',
+            message: `${totalDrift} file(s) changed since last scan (${stale} new/modified, ${deleted} removed). Run "faber-atlas scan ." or query with --fresh.`,
+          },
+    );
+
+    // 4. Parse health
+    const failed = map.summary.failed.length;
+    checks.push(
+      failed === 0
+        ? { id: 'parse-health', status: 'PASS', message: 'Zero parse errors.' }
+        : { id: 'parse-health', status: 'WARN', message: `${failed} file(s) had parse errors.` },
+    );
+  }
+
+  // 5. .gitignore hygiene
+  checks.push(checkGitignore(root, out));
+
+  // 6. Local metrics log hygiene
+  const mPath = metricsPath(out);
+  if (!fs.existsSync(mPath)) {
+    checks.push({ id: 'metrics-log', status: 'PASS', message: 'No local metrics.jsonl yet (created on first scan/MCP call).' });
+  } else {
+    const size = fs.statSync(mPath).size;
+    checks.push(
+      size <= MAX_METRICS_BYTES
+        ? { id: 'metrics-log', status: 'PASS', message: `Local metrics.jsonl is ${(size / 1024).toFixed(1)} KB (zero telemetry).` }
+        : { id: 'metrics-log', status: 'WARN', message: `Local metrics.jsonl is ${(size / (1024 * 1024)).toFixed(1)} MB; will auto-rotate on next event.` },
+    );
+  }
+
+  return {
+    ok: !checks.some((c) => c.status === 'FAIL'),
+    root,
+    out,
+    checks,
+  };
+}
+
+export function formatDoctor(report: DoctorReport): string {
+  const lines = [`FaberSEP Atlas doctor — ${report.ok ? 'OK' : 'ISSUES FOUND'}`, ''];
+  for (const c of report.checks) {
+    lines.push(`  [${c.status}] ${c.id}: ${c.message}`);
+  }
+  return lines.join('\n');
+}

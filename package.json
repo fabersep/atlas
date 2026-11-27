@@ -1,0 +1,69 @@
+{
+  "name": "@fabersep/atlas",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Deterministic codebase map, execution flow/impact graph, and token-budgeted context MCP server for AI coding agents.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fabersep/atlas.git"
+  },
+  "homepage": "https://github.com/fabersep/atlas#readme",
+  "bugs": {
+    "url": "https://github.com/fabersep/atlas/issues"
+  },
+  "keywords": [
+    "fabersep",
+    "atlas",
+    "tree-sitter",
+    "ai-agents",
+    "code-context",
+    "code-map",
+    "dependency-graph",
+    "static-analysis",
+    "llm",
+    "mcp"
+  ],
+  "type": "module",
+  "bin": {
+    "faber-atlas": "dist/src/cli.js"
+  },
+  "exports": {
+    ".": "./dist/src/index.js"
+  },
+  "files": [
+    "dist/src",
+    "dist/packs",
+    "packs/*/*.scm",
+    "grammars",
+    "schema",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "golden:update": "npm run build && node dist/test/updateGolden.js",
+    "faber-atlas": "node dist/src/cli.js"
+  },
+  "dependencies": {
+    "ignore": "7.0.12",
+    "tree-sitter-c-sharp": "0.23.5",
+    "tree-sitter-typescript": "0.23.2",
+    "tree-sitter-wasms": "0.1.13",
+    "web-tree-sitter": "0.25.10",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "ajv": "8.20.0",
+    "typescript": "5.8.3"
+  }
+}
