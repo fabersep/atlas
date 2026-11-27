@@ -7,6 +7,17 @@ export { neighborhood, UnknownFileError, type Neighborhood, type NeighborhoodEnt
 export { rankHubs as hubs } from './graph/topology.js';
 export { ensureFreshIndex, McpHandler, MCP_TOOLS, serveMcp, type McpServerOptions } from './mcp/server.js';
 export { planOrApplyInit, formatInitPlan, detectTargetEngines, type EngineName, type InitOptions, type InitResult } from './init/init.js';
+export {
+  readCurrentScoutConfigs,
+  setScoutConfig,
+  formatScoutStatus,
+  discoverLiveAgyModels,
+  CLAUDE_SCOUT_TIERS,
+  ANTIGRAVITY_SCOUT_TIERS,
+  type EffortLevel,
+  type ScoutConfig,
+  type ScoutEngine,
+} from './init/scout.js';
 export { computeStats, formatStats, formatShareCard, type AtlasStats } from './metrics/stats.js';
 export { runDoctor, formatDoctor, type DoctorCheck, type DoctorReport } from './metrics/doctor.js';
 export { readMetrics, type MetricEvent, type ScanMetricEvent, type McpCallMetricEvent } from './metrics/log.js';

@@ -1,6 +1,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  claudeScoutFilePath,
+  defaultScoutEffort,
+  defaultScoutModel,
+  removeScoutBlock,
+  renderAntigravityScoutBlock,
+  renderClaudeScoutAgent,
+  upsertScoutBlock,
+  type EffortLevel,
+} from './scout.js';
 
 export const BLOCK_START = '<!-- faber-atlas:start -->';
 export const BLOCK_END = '<!-- faber-atlas:end -->';
@@ -15,25 +25,39 @@ export interface EngineSpec {
 
 export interface FilePlan {
   filePath: string;
-  kind: 'mcp-config' | 'agents-md';
+  kind: 'mcp-config' | 'agents-md' | 'scout-agent';
   engine: EngineName | 'project';
   before: string | null;
   after: string;
   changed: boolean;
+  deleted?: boolean;
   backupPath?: string;
 }
 
 export interface InitOptions {
   root?: string;
+  /** Preview changes without writing files (default: false — init applies directly). */
+  preview?: boolean;
+  /** Backwards-compatible alias; ignored when preview is true. */
   apply?: boolean;
   undo?: boolean;
   engines?: EngineName[];
+  /** Include optional general AGENTS.md navigation block. */
   agentsMd?: boolean;
+  /** Install default Scout subagent/instructions for supported engines (default: true). */
+  scout?: boolean;
+  /** Override default Scout model alias. */
+  scoutModel?: string;
+  /** Override default Scout effort for engines that support it (default: low). */
+  scoutEffort?: EffortLevel;
   userHome?: string;
 }
 
 export interface InitResult {
   root: string;
+  applied: boolean;
+  preview: boolean;
+  undo: boolean;
   plans: FilePlan[];
   backups: string[];
   notes: string[];
@@ -159,6 +183,10 @@ function removeMcpJson(existingRaw: string): string {
 export function planOrApplyInit(options: InitOptions = {}): InitResult {
   const root = path.resolve(options.root ?? process.cwd());
   const userHome = options.userHome ?? process.env.FABER_USER_HOME ?? os.homedir();
+  const preview = options.preview === true;
+  const undo = options.undo === true;
+  const shouldWrite = !preview;
+  const includeScout = options.scout !== false;
   const specs = getEngineSpecs();
   const engines = detectTargetEngines(userHome, options.engines);
   const plans: FilePlan[] = [];
@@ -179,33 +207,87 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
     }
     const filePath = spec.mcpConfigFile(userHome);
     const before = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
-    const after = options.undo
+    const after = undo
       ? before !== null
         ? removeMcpJson(before)
         : ''
       : upsertMcpJson(before, root);
     const changed = (before ?? '') !== after;
     plans.push({ filePath, kind: 'mcp-config', engine: engineName, before, after, changed });
+
+    // Claude Code Scout subagent (.claude/agents/atlas-scout.md)
+    if (includeScout && engineName === 'claude-code') {
+      const scoutFile = claudeScoutFilePath(root);
+      const sBefore = fs.existsSync(scoutFile) ? fs.readFileSync(scoutFile, 'utf8') : null;
+      if (undo) {
+        plans.push({
+          filePath: scoutFile,
+          kind: 'scout-agent',
+          engine: 'claude-code',
+          before: sBefore,
+          after: '',
+          changed: sBefore !== null,
+          deleted: sBefore !== null,
+        });
+      } else {
+        const model = options.scoutModel ?? defaultScoutModel('claude-code');
+        const effort = options.scoutEffort ?? defaultScoutEffort('claude-code') ?? 'low';
+        const sAfter = renderClaudeScoutAgent(model, effort);
+        plans.push({
+          filePath: scoutFile,
+          kind: 'scout-agent',
+          engine: 'claude-code',
+          before: sBefore,
+          after: sAfter,
+          changed: (sBefore ?? '') !== sAfter,
+        });
+      }
+    }
   }
 
-  if (options.agentsMd) {
+  // Project AGENTS.md: handles Antigravity Scout block (when antigravity is targeted & scout enabled)
+  // and/or optional general navigation block (--agents-md).
+  const needsAntigravityScout = includeScout && engines.includes('antigravity');
+  if (needsAntigravityScout || options.agentsMd) {
     const filePath = path.join(root, 'AGENTS.md');
     const before = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
-    const after = options.undo
-      ? before !== null
-        ? removeManagedBlock(before)
-        : ''
-      : upsertManagedBlock(before ?? '', renderAgentsBlock());
-    const changed = (before ?? '') !== after;
-    plans.push({ filePath, kind: 'agents-md', engine: 'project', before, after, changed });
+    let after = before ?? '';
+    if (undo) {
+      if (before !== null) {
+        if (needsAntigravityScout) after = removeScoutBlock(after);
+        if (options.agentsMd) after = removeManagedBlock(after);
+      } else {
+        after = '';
+      }
+    } else {
+      if (needsAntigravityScout) {
+        const model = options.scoutModel ?? defaultScoutModel('antigravity');
+        after = upsertScoutBlock(after, renderAntigravityScoutBlock(model));
+      }
+      if (options.agentsMd) {
+        after = upsertManagedBlock(after, renderAgentsBlock());
+      }
+    }
+    plans.push({
+      filePath,
+      kind: 'agents-md',
+      engine: needsAntigravityScout && !options.agentsMd ? 'antigravity' : 'project',
+      before,
+      after,
+      changed: (before ?? '') !== after,
+    });
   }
 
-  if (options.apply || options.undo) {
+  if (shouldWrite) {
     for (const p of plans) {
       if (!p.changed) continue;
-      if (options.undo && p.before === null) continue;
+      if (undo && p.before === null) continue;
+      if (undo && p.deleted) {
+        if (fs.existsSync(p.filePath)) fs.unlinkSync(p.filePath);
+        continue;
+      }
       fs.mkdirSync(path.dirname(p.filePath), { recursive: true });
-      if (!options.undo && p.before !== null) {
+      if (!undo && p.before !== null) {
         const bakPath = `${p.filePath}.bak`;
         if (!fs.existsSync(bakPath)) {
           fs.writeFileSync(bakPath, p.before, 'utf8');
@@ -217,17 +299,23 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
     }
   }
 
-  return { root, plans, backups, notes };
+  return { root, applied: shouldWrite && !undo, preview, undo, plans, backups, notes };
 }
 
-export function formatInitPlan(result: InitResult, applied: boolean, undo: boolean): string {
-  const mode = undo ? 'UNDO' : applied ? 'APPLIED' : 'DRY-RUN PREVIEW (pass --apply to write)';
+export function formatInitPlan(result: InitResult): string {
+  const mode = result.undo
+    ? 'UNDO COMPLETE'
+    : result.preview
+      ? 'PREVIEW (no files modified)'
+      : 'READY (applied)';
   const lines: string[] = [`FaberSEP Atlas init — ${mode}`, `Project root: ${result.root}`, ''];
 
   for (const plan of result.plans) {
     lines.push(`[${plan.engine}] ${plan.kind} — ${plan.filePath}`);
     if (!plan.changed) {
-      lines.push('  (no changes)');
+      lines.push('  (already up to date)');
+    } else if (plan.deleted) {
+      lines.push('  - (removed file)');
     } else {
       const beforeLines = (plan.before ?? '').split('\n');
       const afterLines = plan.after.split('\n');
@@ -241,8 +329,10 @@ export function formatInitPlan(result: InitResult, applied: boolean, undo: boole
   }
 
   for (const note of result.notes) lines.push(`Note: ${note}`);
-  if (!applied && !undo) {
-    lines.push('Run again with --apply to write these changes (add --agents-md to also add an optional AGENTS.md block).');
+  if (result.preview) {
+    lines.push('Run "faber-atlas init" (without --preview) to apply these changes.');
+  } else if (!result.undo) {
+    lines.push('Next: change Scout model/effort anytime with "faber-atlas scout", or revert with "faber-atlas init --undo".');
   }
   return lines.join('\n').trimEnd();
 }

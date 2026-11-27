@@ -7,6 +7,15 @@ import { compareHealth } from './health/compare.js';
 import { checkLimits, health } from './health/health.js';
 import { HealthLimitsError, type HealthReport } from './health/types.js';
 import { formatInitPlan, planOrApplyInit, type EngineName } from './init/init.js';
+import {
+  discoverLiveAgyModels,
+  formatScoutStatus,
+  readCurrentScoutConfigs,
+  runInteractiveScout,
+  setScoutConfig,
+  type EffortLevel,
+  type ScoutEngine,
+} from './init/scout.js';
 import { ensureFreshIndex, serveMcp } from './mcp/server.js';
 import { formatDoctor, runDoctor } from './metrics/doctor.js';
 import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
@@ -51,9 +60,13 @@ const USAGE = `Usage: faber-atlas <command> [options]
   mcp [--root <folder>] [--out <dir>] [--no-fresh]
         Start a stdio MCP server exposing map, brief, neighborhood, flow, impact, hubs, and health.
         Automatically runs an incremental scan before each query unless --no-fresh is given.
-  init [--root <folder>] [--engine <name>]... [--agents-md] [--apply | --undo] [--json]
-        Preview (default), apply, or undo MCP wiring for Claude Code, Antigravity, Cursor, and
-        Claude Desktop. Pass --agents-md to also upsert an optional AGENTS.md navigation block.
+  init [--root <folder>] [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--agents-md] [--preview | --undo] [--json]
+        Set up FaberSEP Atlas MCP + default Scout subagent for Claude Code, Antigravity, Cursor, and
+        Claude Desktop. Applies directly (with .bak backups); pass --preview to inspect without writing,
+        or --undo to revert cleanly.
+  scout [--root <folder>] [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
+        Inspect or configure the read-only Scout model and reasoning effort per environment.
+        Run interactively without flags to pick from supported tiers, or pass --model/--effort directly.
   stats [--out <dir>] [--days <n>] [--share] [--json]
         Show local, zero-telemetry token compression, zoom sizes, scan latency, and MCP usage.
         Pass --share for a strictly anonymized Markdown benchmark card.
@@ -68,7 +81,11 @@ const LIMIT_FLAGS = {
   maxFileLines: 'max-file-lines', maxFunctionLines: 'max-function-lines', hardFunctionLines: 'hard-function-lines',
   maxNestingDepth: 'max-nesting-depth', minDuplicateLines: 'min-duplicate-lines',
 } as const;
-const VALUE_FLAGS = new Set(['out', 'exclude', 'depth', 'budget', 'top', 'root', 'zoom', 'engine', 'days', ...Object.values(LIMIT_FLAGS)]);
+const VALUE_FLAGS = new Set([
+  'out', 'exclude', 'depth', 'budget', 'top', 'root', 'zoom', 'engine', 'days',
+  'model', 'effort', 'scout-model', 'scout-effort',
+  ...Object.values(LIMIT_FLAGS),
+]);
 
 interface Args {
   positional: string[];
@@ -223,17 +240,70 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     case 'init': {
       const engines = args.values.get('engine') as EngineName[] | undefined;
-      const apply = args.flags.has('apply');
+      const preview = args.flags.has('preview') || args.flags.has('dry-run');
       const undo = args.flags.has('undo');
+      const scoutEffort = value(args, 'scout-effort') as EffortLevel | undefined;
+      if (scoutEffort && scoutEffort !== 'low' && scoutEffort !== 'medium' && scoutEffort !== 'high') {
+        console.error('init --scout-effort must be low, medium, or high.');
+        return 2;
+      }
       const result = planOrApplyInit({
         root: value(args, 'root') ?? args.positional[1],
         engines,
         agentsMd: args.flags.has('agents-md'),
-        apply,
+        scout: !args.flags.has('no-scout'),
+        scoutModel: value(args, 'scout-model'),
+        scoutEffort,
+        preview,
         undo,
       });
       if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
-      else console.log(formatInitPlan(result, apply, undo));
+      else console.log(formatInitPlan(result));
+      return 0;
+    }
+    case 'scout': {
+      const root = value(args, 'root') ?? args.positional[1] ?? '.';
+      const engine = value(args, 'engine') as ScoutEngine | undefined;
+      if (engine && engine !== 'claude-code' && engine !== 'antigravity') {
+        console.error('scout --engine must be claude-code or antigravity.');
+        return 2;
+      }
+      const model = value(args, 'model');
+      const effort = value(args, 'effort') as EffortLevel | undefined;
+      if (effort && effort !== 'low' && effort !== 'medium' && effort !== 'high') {
+        console.error('scout --effort must be low, medium, or high.');
+        return 2;
+      }
+      if (args.flags.has('discover')) {
+        const live = discoverLiveAgyModels();
+        if (args.flags.has('json')) {
+          console.log(JSON.stringify(live, null, 2));
+        } else if (live.ok) {
+          console.log('Live Antigravity models (agy models):\n' + live.lines.join('\n'));
+        } else {
+          console.log(live.note ?? 'Live discovery unavailable.');
+        }
+        return 0;
+      }
+      if (model || effort) {
+        const targetEngine: ScoutEngine = engine ?? 'claude-code';
+        const saved = setScoutConfig({
+          root,
+          engine: targetEngine,
+          model: model ?? (targetEngine === 'claude-code' ? 'haiku' : 'flash'),
+          effort,
+        });
+        if (args.flags.has('json')) console.log(JSON.stringify(saved, null, 2));
+        else console.log(`Updated ${saved.engine} Scout -> model: ${saved.model}${saved.effort ? `, effort: ${saved.effort}` : ''} (${saved.filePath})`);
+        return 0;
+      }
+      if (process.stdin.isTTY && !args.flags.has('json') && !args.flags.has('status')) {
+        await runInteractiveScout(root, engine);
+        return 0;
+      }
+      const configs = readCurrentScoutConfigs(root);
+      if (args.flags.has('json')) console.log(JSON.stringify(configs, null, 2));
+      else console.log(formatScoutStatus(configs));
       return 0;
     }
     case 'stats': {

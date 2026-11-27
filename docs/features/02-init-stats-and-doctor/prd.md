@@ -15,13 +15,15 @@ Developers adopting Atlas need three things beyond the core engine:
 
 ## 2. Functional Requirements
 
-- **FR-01 (Multi-Agent Init — Preview, Apply & Undo):**
+- **FR-01 (Multi-Agent Init — Direct Apply, Preview, Scout & Undo):**
   - `faber-atlas init` auto-detects installed agent environments (Claude Code, Antigravity, Cursor, Claude Desktop) or accepts explicit `--engine` flags.
-  - Defaults to dry-run preview showing Before/After changes without writing files.
-  - `--apply` writes MCP server configuration (`faber-atlas` running `npx -y @fabersep/atlas mcp --root <absRoot>`), creating a `.bak` backup on first edit of any existing file.
-  - `--agents-md` (opt-in only) upserts a concise managed block (`<!-- faber-atlas:start --> ... <!-- faber-atlas:end -->`) into `<root>/AGENTS.md` without overwriting surrounding user content.
-  - `--undo` cleanly removes only the `faber-atlas` MCP entry and (if present) the managed block in `AGENTS.md`.
+  - Applies directly by default (creating a `.bak` backup on first edit of any existing file), wiring the `faber-atlas` MCP server and installing default read-only Scout configs (`claude-code`: `.claude/agents/atlas-scout.md` with `model: haiku`, `effort: low`; `antigravity`: managed Scout block in `AGENTS.md` with `Model: "flash"`). Pass `--no-scout` to skip Scout setup.
+  - `--preview` (alias `--dry-run`) prints planned Before/After changes without modifying files.
+  - `--agents-md` (opt-in) upserts a general `<!-- faber-atlas:start -->` navigation block into `AGENTS.md`.
+  - `--undo` cleanly removes only the `faber-atlas` MCP entry, Scout agent file, and managed blocks.
   - Engines without a verified auto-wire path (e.g., Codex) are reported honestly as manual setup with copy-paste guidance.
+- **FR-01b (Dedicated Scout Configuration — `faber-atlas scout`):**
+  - Lists current Scout model/effort per supported environment and lets users pick interactively from stable tier aliases (or custom model names) or set directly via `--engine`, `--model`, and `--effort` (`low` default for speed/cost). Supports optional `--discover` to query live `agy models` with graceful offline fallback.
 - **FR-02 (Read-Only Doctor):**
   - `faber-atlas doctor` runs read-only checks and reports `PASS`, `WARN`, or `FAIL` for: Node version (`>=20`), index existence and schema compatibility, index freshness (stale/modified file count), parse errors, `.gitignore` coverage for `.faber-atlas/`, and local metrics log hygiene.
   - Supports `--json`. Exits `0` when no `FAIL` checks exist, `1` if any `FAIL` exists. Never modifies files.

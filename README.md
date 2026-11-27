@@ -5,188 +5,151 @@
 [![Tests](https://github.com/fabersep/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/fabersep/atlas/actions/workflows/ci.yml)
 [![Node: >=20](https://img.shields.io/badge/node-%3E%3D20-339933.svg?logo=node.js&logoColor=white)](package.json)
 
-**Give your AI coding agent a deterministic map of the codebase, not a pile of files.**
+**Stop burning expensive primary-model tokens on grep loops.**
 
-**FaberSEP Atlas** (`@fabersep/atlas`, CLI: `faber-atlas`) scans any supported repository with Tree-sitter language packs and produces layered zoom maps (`--zoom 0|1|2`), declaration briefs, import neighborhoods, downstream execution flows (`flow`), upstream impact trees (`impact`), centrality hubs (`hubs`), code health checks (`health`), and privacy-first local efficiency stats (`stats`).
-
-**100% local. Zero network calls. Zero telemetry. Zero LLM indexing cost.**
-
-> **Why not embeddings?**
-> Vector search is fuzzy and semantic; it misses exact call chains, interface implementations, and import graphs. Raw text search (`grep`) has no concept of AST scopes or runtime wiring. Atlas gives agents deterministic, language-level structural awareness with zero embedding costs.
->
-> Embeddings still help for fuzzy conceptual queries; Atlas complements them by showing the exact structure, callers, and execution flow around any symbol or file.
+**FaberSEP Atlas** pairs your primary AI coding model with a **fast, cheap, read-only Scout** backed by a deterministic Tree-sitter codebase map, execution flow graph, and impact tree — **100% local, zero telemetry, zero embeddings, zero LLM indexing cost.**
 
 ---
 
-## Quick Start (60 Seconds)
+## How Atlas + Scout Works
 
-### 1. Wire MCP automatically (`init`)
+Without Atlas, your expensive primary model spends 10+ turns grepping, reading full files, and polluting its context window — often missing async event handlers or hallucinating helper methods.
 
-Run in your project root to preview MCP setup for Claude Code, Antigravity, Cursor, and Claude Desktop:
+With Atlas, your primary model delegates code discovery to a **cheap read-only Scout** (e.g., `haiku` in Claude Code, `flash` in Antigravity). The Scout queries Atlas over MCP in milliseconds and hands back only verified `file:line` pointers, call chains, and affected tests.
+
+```mermaid
+flowchart LR
+    U["You: normal prompt"] --> P["Primary Model<br/>(Opus / Sonnet / Neon)"]
+    P -->|"1. Delegate discovery"| S["Cheap Read-Only Scout<br/>(Haiku / Flash — low effort)"]
+    S <-->|"2. map(zoom 0/1) → flow / impact → brief"| A["FaberSEP Atlas MCP<br/>(Local Tree-sitter · 11–55 ms fresh)"]
+    S -->|"3. Exact file:line + call chain + tests"| P
+    P -->|"4. Clean, accurate edit"| C["Codebase"]
+```
+
+---
+
+## Measured Results
+
+### 1. Scout Benchmark on `immich-server` (775 files, 7,593 declarations)
+
+Plain-language Q&A and edit tasks on `immich-app/immich` `server/`, comparing primary model alone vs. primary model + cheap Scout using Atlas:
+
+| Metric | Primary Alone | Primary + Atlas Scout | Impact |
+| :--- | ---: | ---: | ---: |
+| **Primary model tokens** | 119,415 | **76,757** | **-35.7%** |
+| **Primary model latency** | 61.8 s | **31.5 s** | **-49.0%** |
+| **Task accuracy** | 3 / 4 | **4 / 4** | **Zero hallucinations** |
+| **Layered map size (`zoom 0`)** | — | **171 tokens** | 18 lines for 775 files |
+
+> On the edit task (`album-limit`), the primary model alone hallucinated a non-existent `album.assetCount` property. The Atlas Scout traced the real `albumRepository.getMetadataForIds([album.id])` call and located the exact spec mocks that needed updating.
+
+### 2. Real Multi-Tier Production App (848 files, Apple M4 Pro)
+
+| Tier | Files | Source Tokens | Skeleton Tokens | Saved | First Scan | Incremental Rescan |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Flutter (Dart) + API (TS) + Admin (React) | **848** | 881,244 | **148,620** | **83%** | **1.3 s** | **55 ms** |
+
+---
+
+## 30-Second Setup (One Command)
+
+Run this in your project root:
 
 ```bash
 npx @fabersep/atlas init
-npx @fabersep/atlas init --apply
 ```
 
-- Pass `--agents-md` to also add an optional, non-destructive `<!-- faber-atlas:start -->` navigation hint block to your project's `AGENTS.md`.
-- Pass `--undo` to cleanly remove only Atlas entries.
+That's it. `init` detects your installed coding tools, wires the `faber-atlas` MCP server (with `.bak` backups on existing configs), and installs a ready-to-use **Scout** using stable, future-proof tier aliases:
 
-### 2. Scan, verify health, and inspect your local stats
+| Environment | What `init` Configures | Default Scout Model | Default Effort |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | MCP (`~/.claude.json`) + `.claude/agents/atlas-scout.md` | `haiku` | `low` |
+| **Antigravity** | MCP (`~/.gemini/config/mcp_config.json`) + Scout block in `AGENTS.md` | `flash` | n/a (tier alias) |
+| **Cursor / Claude Desktop** | MCP (`mcp.json` / `claude_desktop_config.json`) | Direct MCP (primary model) | — |
+
+Want to inspect changes first, or undo cleanly?
 
 ```bash
-npx @fabersep/atlas scan .
-npx @fabersep/atlas doctor .
-npx @fabersep/atlas stats
-npx @fabersep/atlas stats --share   # 100% anonymized Markdown benchmark card
+npx @fabersep/atlas init --preview   # dry-run diff, writes nothing
+npx @fabersep/atlas init --undo      # cleanly removes only Atlas entries
 ```
 
-### 3. Explore structure, flow, and impact
+### Pick or Change Your Scout Model Anytime
 
 ```bash
-npx @fabersep/atlas map --zoom 0
-npx @fabersep/atlas map src/orders --zoom 1
-npx @fabersep/atlas brief src/orders/orderService.ts
-npx @fabersep/atlas neighborhood src/orders/orderService.ts --budget 400
-npx @fabersep/atlas flow OrderController.create --depth 4
-npx @fabersep/atlas impact OrderRepository.save --depth 4
-npx @fabersep/atlas hubs --top 10
+npx @fabersep/atlas scout
 ```
 
-A second `scan` parses only files whose size or modification time changed (`--full` parses everything). Queries read `.faber-atlas/` directly and never re-parse unless `--fresh` is passed (which runs an incremental scan in milliseconds first).
+Run interactively to pick from your environment's supported tiers (or enter a custom model), or set directly:
+
+```bash
+npx @fabersep/atlas scout --engine claude-code --model haiku --effort low
+npx @fabersep/atlas scout --engine antigravity --model flash
+```
+
+> **Why `low` effort by default?** The Scout's job is fast structural lookup — not deep architectural reasoning. `low` delivered 4/4 accuracy while cutting primary latency in half. Raise to `--effort medium` anytime if needed. See [Scout Guide](docs/scout-guide.md) for details.
 
 ---
 
-## MCP Server (Claude Code, Antigravity, Cursor, Claude Desktop)
+## What Happens When You Ask a Normal Question
 
-`faber-atlas mcp` runs a zero-dependency stdio MCP server exposing 7 tools: `map` (with `zoom`), `brief`, `neighborhood`, `flow`, `impact`, `hubs`, and `health`. It automatically runs an incremental scan before each query so edited files are always fresh (pass `--no-fresh` to disable).
+You don't need to memorize CLI commands or write special prompts. Just ask your agent normally:
 
-**Claude Code**
+> **You:** *"When a user changes their password, where do active sessions get invalidated?"*
+
+Behind the scenes, **Atlas Scout** calls `flow("AuthController.changePassword")` via MCP and gets the entire execution chain — including inherited services, database boundaries, and async `@OnEvent` bridges — in **one call**:
+
+```text
+AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /change-password]
+  ──calls──▶ AuthService.changePassword (src/services/auth.service.ts:169) [throws: BadRequestException]
+    ──calls──▶ UserRepository.getForChangePassword (src/repositories/user.repository.ts:124)
+      ──calls──▶ this.db.selectFrom() [db]
+    ──calls──▶ AuthService.validateSecret (src/services/auth.service.ts:602)
+    ──calls──▶ UserRepository.update (src/repositories/user.repository.ts:195)
+      ──calls──▶ this.db.updateTable() [db]
+    ──emits──▶ event:AuthChangePassword
+      ──handles──▶ SessionService.onAuthChangePassword (src/services/session.service.ts:91) [event:AuthChangePassword]
+        ──calls──▶ SessionRepository.invalidateAll (src/repositories/session.repository.ts:104)
+```
+
+Your primary model receives the exact `file:line` pointer (`session.service.ts:91` → `session.repository.ts:104`) on turn 1 — zero grep loops, zero wasted context.
+
+And before a refactor, `impact("AlbumRepository.delete")` traces the reverse direction — every caller and HTTP/event/job entrypoint that can reach that method.
+
+---
+
+## Measure Your Own Repo (100% Local, Zero Telemetry)
+
+Atlas never sends data anywhere. Local counters live strictly in `.faber-atlas/metrics.jsonl` with **zero repository names, file paths, symbol names, or code**.
 
 ```bash
-claude mcp add faber-atlas -- npx -y @fabersep/atlas mcp --root /path/to/project
-```
-
-**Antigravity (`agy`)**
-
-```bash
-agy mcp add faber-atlas -- npx -y @fabersep/atlas mcp --root /path/to/project
-```
-
-**Cursor (`.cursor/mcp.json` or `~/.cursor/mcp.json`)**
-
-```json
-{
-  "mcpServers": {
-    "faber-atlas": {
-      "command": "npx",
-      "args": ["-y", "@fabersep/atlas", "mcp", "--root", "."]
-    }
-  }
-}
-```
-
-**Claude Desktop (`claude_desktop_config.json`)**
-
-```json
-{
-  "mcpServers": {
-    "faber-atlas": {
-      "command": "npx",
-      "args": ["-y", "@fabersep/atlas", "mcp", "--root", "/absolute/path/to/project"]
-    }
-  }
-}
+npx @fabersep/atlas stats --share   # generates a strictly anonymized Markdown benchmark card
+npx @fabersep/atlas doctor          # read-only setup & freshness check
 ```
 
 ---
 
-## Real-World Benchmarks
+## Supported Languages
 
-### 1. Multi-Tier Production App (848 files, Apple M4 Pro)
-
-| Tier | Files scanned | Declarations | Source tokens | Skeleton tokens | Saved | First scan | Rescan |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Flutter app (Dart) | 613 | 7,247 | 584,063 | 100,151 | 83% | 844 ms | 33 ms |
-| API (TypeScript) | 194 | 2,326 | 172,827 | 29,337 | 83% | 266 ms | 15 ms |
-| Admin (React) | 41 | 2,204 | 124,354 | 19,132 | 85% | 208 ms | 7 ms |
-| **Total** | **848** | **11,777** | **881,244** | **148,620** | **83%** | **1.3 s** | **55 ms** |
-
-### 2. Scout Benchmark (`immich-server`, 775 files, 7,593 declarations)
-
-Measured on `immich-app/immich` `server/` (`7b27863`) across 4 plain-language Q&A and edit tasks using `gemini-4-hydrogen-low` (primary) and `gemini-3.8-flash-low` (read-only scout with Zoom 0/1 map, `brief`, `neighborhood`, `flow`, `impact`):
-
-- **Layered map sizes:** `--zoom 0` = **171 tokens** (18 lines), `--zoom 1` = **9,930 tokens** (`controllers + services + repositories` = 3,095 tokens), `--zoom 2` = **17,725 tokens**.
-- **Zero-LLM AST signals:** 531 entrypoints (`@Controller`, `@Get/@Post`, `@OnEvent`, `@OnJob`, `@Cron`), 221 thrown exceptions, 7 role tags (`http`, `event`, `job`, `db`, `auth`, `ui`, `io`).
-- **Primary model impact (4 tasks total):**
-  - Primary tokens: **119,415 → 76,757 (-35.7%)**
-  - Primary latency: **61.8 s → 31.5 s (-49.0%)**
-  - Accuracy: **3/4 → 4/4** (on the edit task, primary alone hallucinated a non-existent `album.assetCount` property; the scout located `albumRepository.getMetadataForIds([album.id])` and existing spec mocks).
-
-Full tables: [Phase 1 summary](bench/results/immich-server-7b27863-phase1-scout/SUMMARY.md) and [Phase 2 summary](bench/results/immich-server-7b27863-phase2-flow-scout/SUMMARY.md).
-
----
-
-## Privacy-First Local Stats & Shareable Benchmark
-
-Atlas records **zero remote telemetry**. Every `scan` and MCP tool call appends only numeric counters and durations to `<out>/metrics.jsonl` (auto-rotated at 10 MB / 90 days) — **never** repository names, file paths, symbol names, or source code.
-
-- `faber-atlas stats` shows your repo's token compression, `zoom 0/1/2` sizes, AST signal counts, MCP schema footprint, median scan/rescan latency, and MCP tool usage.
-- `faber-atlas stats --share` outputs a strictly anonymized Markdown benchmark card you can inspect locally and optionally share.
-- `faber-atlas doctor` runs read-only `PASS / WARN / FAIL` checks on Node version, index schema/freshness, parse health, `.gitignore` hygiene, and local metrics.
-
----
-
-## Code Health & CI Gate
-
-```bash
-faber-atlas health . \
-  --max-file-lines 300 --max-function-lines 25 --hard-function-lines 40 \
-  --max-nesting-depth 4 --min-duplicate-lines 6 --json > after.json
-faber-atlas health-compare before.json after.json --json
-```
-
-`health` requires every limit explicitly (none are assumed) and reports oversized files, long functions/methods, excessive nesting depth, duplicated code blocks, import cycles, and unmeasured files. `health-compare` diffs two reports to flag only regressions introduced by a change.
-
----
-
-## Supported Language Packs
-
-| Pack | Files | Notes |
+| Language Pack | Extensions | Highlights |
 | :--- | :--- | :--- |
-| `typescript` | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | `tsconfig.json` `paths` & `baseUrl`, NodeNext `./a.js` → `a.ts`, JSX/TSX, AST signals, `flow`/`impact` (calls, `implements`, `@OnEvent`, `@OnJob`) |
-| `dart` | `.dart` | Dart 3 (records, patterns, switch expressions, class modifiers), `package:` import resolution, Flutter lifecycle markers, `flow`/`impact` |
-| `csharp` | `.cs` | Classes, structs, records, interfaces, enums, delegates, `using` resolution, AST signals, `flow`/`impact` (fields, `implements`, MediatR `Send` ↔ `IRequestHandler`) |
-| `msbuild` | `.csproj .props .targets .sln .slnx` | Package dependencies and project references as graph edges |
-| `json` | `.json` | JSONC comments & trailing commas, `package.json` dependency audit, compact shape folding |
-| `yaml` | `.yaml .yml` | `pubspec.yaml` dependencies (SDK, path, git) and compact shape folding |
+| **TypeScript / JS** | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | `tsconfig` paths, JSX/TSX, AST entrypoints/throws/roles, `flow`/`impact`, `@OnEvent` & `@OnJob` bridges |
+| **Dart / Flutter** | `.dart` | Dart 3 (records, patterns, class modifiers), `package:` resolution, Flutter lifecycle markers, `flow`/`impact` |
+| **C# / .NET** | `.cs` | Classes/records/interfaces/structs, `using` resolution, AST signals, `flow`/`impact`, MediatR handlers |
+| **MSBuild** | `.csproj .props .targets .sln .slnx` | NuGet packages & project-reference graph edges |
+| **JSON / YAML** | `.json .yaml .yml` | JSONC, `package.json` & `pubspec.yaml` dependency audit, compact shape folding for huge data files |
 
-Adding a language pack: see [CONTRIBUTING.md](CONTRIBUTING.md).
-
----
-
-## Programmatic Library
-
-```ts
-import {
-  scan, renderMap, flow, impact, renderFlow,
-  neighborhood, hubs, health, compareHealth,
-  computeStats, runDoctor, PACKS,
-} from '@fabersep/atlas';
-
-const { map, topology } = await scan({ root: 'path/to/project', packs: PACKS });
-console.log(renderMap(map, { zoom: 1 }));
-console.log(renderFlow(flow(map, 'OrderController.create', { depth: 4 })));
-```
+Adding a new language pack takes one folder under `packs/<lang>/` — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
-## Documentation & Ecosystem
+## Deep Dive & Documentation
 
-- **Master PRD:** [docs/master-prd.md](docs/master-prd.md)
-- **Architecture Guide:** [docs/architecture.md](docs/architecture.md)
-- **Feature Specs & BDD Criteria:** [docs/features/README.md](docs/features/README.md)
-- **Roadmap:** [ROADMAP.md](ROADMAP.md)
-- **FaberSEP Ecosystem:** [fabersep.com](https://fabersep.com) · [fabersep.dev](https://fabersep.dev) · [`@fabersep/spec`](https://github.com/fabersep/spec) · [`@fabersep/memory`](https://github.com/fabersep/memory)
+- **[Scout Guide & Benchmarks](docs/scout-guide.md)** — Scout architecture, per-engine model/effort selection, and full `immich-server` benchmark breakdowns
+- **[CLI, MCP & Library Reference](docs/cli-reference.md)** — Every command (`scan`, `map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`, `health-compare`, `doctor`, `stats`), manual MCP snippets, and programmatic API
+- **[Master PRD](docs/master-prd.md)** & **[Architecture Guide](docs/architecture.md)** — Product requirements, module boundaries, and invariants
+- **[Roadmap](ROADMAP.md)** — Upcoming language packs (Python, Go, Rust) and future phases
+
+Part of the **FaberSEP** open-source engineering suite: [fabersep.com](https://fabersep.com) · [fabersep.dev](https://fabersep.dev) · [`@fabersep/spec`](https://github.com/fabersep/spec) · [`@fabersep/memory`](https://github.com/fabersep/memory)
 
 Licensed under the [Apache License 2.0](LICENSE).

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { BLOCK_END, BLOCK_START, planOrApplyInit } from '../src/init/init.js';
+import { claudeScoutFilePath, readCurrentScoutConfigs, SCOUT_BLOCK_START, setScoutConfig } from '../src/init/scout.js';
 import { McpHandler } from '../src/mcp/server.js';
 import { runDoctor } from '../src/metrics/doctor.js';
 import { appendMetric, metricsPath, readMetrics } from '../src/metrics/log.js';
@@ -14,7 +15,7 @@ import { REPO, tempDir, writeFiles } from './helpers.js';
 
 const CLI = path.join(REPO, 'dist', 'src', 'cli.js');
 
-test('02/AC-01: init defaults to dry-run preview without modifying files', () => {
+test('02/AC-01: init --preview inspects changes without modifying files', () => {
   const root = tempDir();
   const home = tempDir();
   const claudeCfg = path.join(home, '.claude.json');
@@ -22,43 +23,55 @@ test('02/AC-01: init defaults to dry-run preview without modifying files', () =>
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.writeFileSync(claudeCfg, initial, 'utf8');
 
-  const res = planOrApplyInit({ root, userHome: home, engines: ['claude-code'], apply: false });
-  assert.equal(res.plans.length, 1);
-  assert.equal(res.plans[0].changed, true);
+  const res = planOrApplyInit({ root, userHome: home, engines: ['claude-code'], preview: true });
+  assert.equal(res.preview, true);
+  assert.equal(res.applied, false);
+  assert.equal(res.plans.length, 2); // mcp-config + claude-code scout agent
   assert.equal(fs.readFileSync(claudeCfg, 'utf8'), initial);
+  assert.equal(fs.existsSync(claudeScoutFilePath(root)), false);
 });
 
-test('02/AC-02: init --apply wires MCP config safely with backup and preserves other servers', () => {
+test('02/AC-02: init applies directly with backup, preserves other servers, and installs default Scout', () => {
   const root = tempDir();
   const home = tempDir();
   const claudeCfg = path.join(home, '.claude.json');
   const initial = JSON.stringify({ mcpServers: { 'faber-memory': { command: 'npx', args: ['-y', '@fabersep/memory', 'serve'] } } }, null, 2);
   fs.writeFileSync(claudeCfg, initial, 'utf8');
 
-  const res = planOrApplyInit({ root, userHome: home, engines: ['claude-code'], apply: true });
+  const res = planOrApplyInit({ root, userHome: home, engines: ['claude-code'] });
+  assert.equal(res.applied, true);
   assert.equal(res.backups.length, 1);
   assert.ok(fs.existsSync(`${claudeCfg}.bak`));
   const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as { mcpServers: Record<string, unknown> };
   assert.ok(parsed.mcpServers['faber-memory']);
   assert.ok(parsed.mcpServers['faber-atlas']);
+
+  // Default Claude Code Scout agent created with haiku + low effort
+  const scoutFile = claudeScoutFilePath(root);
+  assert.ok(fs.existsSync(scoutFile));
+  const scoutContent = fs.readFileSync(scoutFile, 'utf8');
+  assert.ok(scoutContent.includes('model: haiku'));
+  assert.ok(scoutContent.includes('effort: low'));
 });
 
-test('02/AC-03: init --apply --agents-md is idempotent and preserves custom rules', () => {
+test('02/AC-03: init --agents-md and Antigravity Scout block are idempotent and preserve custom rules', () => {
   const root = tempDir();
   const home = tempDir();
   const agentsPath = path.join(root, 'AGENTS.md');
   fs.writeFileSync(agentsPath, '# Custom Rules\n\nKeep tests green.\n', 'utf8');
 
-  planOrApplyInit({ root, userHome: home, engines: ['claude-code'], agentsMd: true, apply: true });
-  planOrApplyInit({ root, userHome: home, engines: ['claude-code'], agentsMd: true, apply: true });
+  planOrApplyInit({ root, userHome: home, engines: ['antigravity'], agentsMd: true });
+  planOrApplyInit({ root, userHome: home, engines: ['antigravity'], agentsMd: true });
 
   const content = fs.readFileSync(agentsPath, 'utf8');
   assert.ok(content.includes('Keep tests green.'));
   assert.equal(content.split(BLOCK_START).length - 1, 1);
   assert.equal(content.split(BLOCK_END).length - 1, 1);
+  assert.equal(content.split(SCOUT_BLOCK_START).length - 1, 1);
+  assert.ok(content.includes('Model: "flash"'));
 });
 
-test('02/AC-04: init --undo removes only Atlas entries', () => {
+test('02/AC-04: init --undo removes only Atlas MCP, Scout agent, and managed blocks', () => {
   const root = tempDir();
   const home = tempDir();
   const claudeCfg = path.join(home, '.claude.json');
@@ -66,14 +79,37 @@ test('02/AC-04: init --undo removes only Atlas entries', () => {
   fs.writeFileSync(claudeCfg, JSON.stringify({ mcpServers: { other: { command: 'node' } } }, null, 2));
   fs.writeFileSync(agentsPath, '# Custom Rules\n', 'utf8');
 
-  planOrApplyInit({ root, userHome: home, engines: ['claude-code'], agentsMd: true, apply: true });
-  planOrApplyInit({ root, userHome: home, engines: ['claude-code'], agentsMd: true, undo: true });
+  planOrApplyInit({ root, userHome: home, engines: ['claude-code', 'antigravity'], agentsMd: true });
+  assert.ok(fs.existsSync(claudeScoutFilePath(root)));
+
+  planOrApplyInit({ root, userHome: home, engines: ['claude-code', 'antigravity'], agentsMd: true, undo: true });
 
   const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as { mcpServers: Record<string, unknown> };
   assert.ok(parsed.mcpServers.other);
   assert.equal(parsed.mcpServers['faber-atlas'], undefined);
+  assert.equal(fs.existsSync(claudeScoutFilePath(root)), false);
   const agents = fs.readFileSync(agentsPath, 'utf8');
   assert.equal(agents.trim(), '# Custom Rules');
+});
+
+test('02/AC-11: scout command updates model & effort per environment cleanly', () => {
+  const root = tempDir();
+  setScoutConfig({ root, engine: 'claude-code', model: 'sonnet', effort: 'medium' });
+  setScoutConfig({ root, engine: 'antigravity', model: 'flash_lite' });
+
+  const configs = readCurrentScoutConfigs(root);
+  const claude = configs.find((c) => c.engine === 'claude-code')!;
+  const agy = configs.find((c) => c.engine === 'antigravity')!;
+  assert.equal(claude.installed, true);
+  assert.equal(claude.model, 'sonnet');
+  assert.equal(claude.effort, 'medium');
+  assert.equal(agy.installed, true);
+  assert.equal(agy.model, 'flash_lite');
+
+  const cliOut = execFileSync('node', [CLI, 'scout', '--root', root, '--engine', 'claude-code', '--model', 'haiku', '--effort', 'low'], {
+    encoding: 'utf8',
+  });
+  assert.ok(cliOut.includes('model: haiku, effort: low'), cliOut);
 });
 
 test('02/AC-05: doctor reports PASS on a healthy, freshly scanned repository', async () => {

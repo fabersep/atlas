@@ -7,27 +7,32 @@ last_updated: 2026-11-27
 
 # Feature 02: Acceptance Criteria (BDD)
 
-## Multi-Agent Init (FR-01)
+## Multi-Agent Init & Scout (FR-01, FR-01b)
 
-### 02/AC-01: Init defaults to dry-run preview without modifying files
+### 02/AC-01: Init preview inspects changes without modifying files
 - **GIVEN** a project directory and a user home directory containing existing agent configuration files
-- **WHEN** the user runs `faber-atlas init` without `--apply`
-- **THEN** the command prints a preview of planned MCP configuration changes and leaves all files on disk unmodified.
+- **WHEN** the user runs `faber-atlas init --preview`
+- **THEN** the command prints a preview of planned MCP and Scout configuration changes and leaves all files on disk unmodified.
 
-### 02/AC-02: Init apply wires MCP config safely with backup and preserves other servers
+### 02/AC-02: Init applies directly with backup, preserves other servers, and installs default Scout
 - **GIVEN** an agent MCP configuration file that already defines another MCP server
-- **WHEN** the user runs `faber-atlas init --apply --engine claude-code`
-- **THEN** the existing server entry is preserved, a `.bak` backup is created, and the `faber-atlas` server entry is added pointing to the project root.
+- **WHEN** the user runs `faber-atlas init --engine claude-code`
+- **THEN** the existing server entry is preserved, a `.bak` backup is created, the `faber-atlas` MCP server entry is added, and the default read-only Scout subagent is created with `haiku` and `low` effort.
 
-### 02/AC-03: Init opt-in AGENTS.md managed block is idempotent
+### 02/AC-03: Init managed blocks are idempotent and preserve custom rules
 - **GIVEN** a project directory with an existing `AGENTS.md` containing custom rules
-- **WHEN** the user runs `faber-atlas init --apply --agents-md` twice
-- **THEN** the custom rules are preserved intact and exactly one `faber-atlas` managed block appears in `AGENTS.md`.
+- **WHEN** the user runs `faber-atlas init --engine antigravity --agents-md` twice
+- **THEN** the custom rules are preserved intact and exactly one Scout block (`flash`) and one navigation block appear in `AGENTS.md`.
 
-### 02/AC-04: Init undo removes only Atlas entries
-- **GIVEN** an environment previously configured with `faber-atlas init --apply --agents-md`
+### 02/AC-04: Init undo removes only Atlas MCP, Scout, and managed blocks
+- **GIVEN** an environment previously configured with `faber-atlas init --agents-md`
 - **WHEN** the user runs `faber-atlas init --undo --agents-md`
-- **THEN** the `faber-atlas` MCP server entry and `AGENTS.md` managed block are removed while all other servers and user instructions remain intact.
+- **THEN** the `faber-atlas` MCP server entry, Scout subagent file, and managed blocks are removed while all other servers and user instructions remain intact.
+
+### 02/AC-11: Scout command updates model and effort per environment
+- **GIVEN** a project directory
+- **WHEN** the user runs `faber-atlas scout --engine claude-code --model sonnet --effort medium` and `faber-atlas scout --engine antigravity --model flash_lite`
+- **THEN** each environment's Scout configuration is updated cleanly and reported accurately by `faber-atlas scout`.
 
 ## Read-Only Doctor (FR-02)
 

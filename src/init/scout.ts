@@ -1,0 +1,241 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline/promises';
+import { stdin as input, stdout as output } from 'node:process';
+
+export const SCOUT_BLOCK_START = '<!-- faber-atlas-scout:start -->';
+export const SCOUT_BLOCK_END = '<!-- faber-atlas-scout:end -->';
+
+export type ScoutEngine = 'claude-code' | 'antigravity';
+export type EffortLevel = 'low' | 'medium' | 'high';
+
+export interface ScoutTierOption {
+  id: string;
+  label: string;
+  recommended?: boolean;
+}
+
+export const CLAUDE_SCOUT_TIERS: readonly ScoutTierOption[] = [
+  { id: 'haiku', label: 'haiku — fastest & cheapest (tracks latest Haiku)', recommended: true },
+  { id: 'sonnet', label: 'sonnet — balanced reasoning for complex repos' },
+  { id: 'opus', label: 'opus — maximum capability (highest cost)' },
+  { id: 'inherit', label: 'inherit — match the primary session model' },
+];
+
+export const ANTIGRAVITY_SCOUT_TIERS: readonly ScoutTierOption[] = [
+  { id: 'flash', label: 'flash — fast & cheap read-only explorer', recommended: true },
+  { id: 'flash_lite', label: 'flash_lite — lightest & fastest for simple lookups' },
+  { id: 'pro', label: 'pro — larger model for dense architectures' },
+  { id: 'inherit', label: 'inherit — match the primary session model' },
+];
+
+export const EFFORT_OPTIONS: readonly EffortLevel[] = ['low', 'medium', 'high'];
+
+export interface ScoutConfig {
+  engine: ScoutEngine;
+  model: string;
+  effort?: EffortLevel;
+  filePath: string;
+  installed: boolean;
+}
+
+export function defaultScoutModel(engine: ScoutEngine): string {
+  return engine === 'claude-code' ? 'haiku' : 'flash';
+}
+
+export function defaultScoutEffort(engine: ScoutEngine): EffortLevel | undefined {
+  return engine === 'claude-code' ? 'low' : undefined;
+}
+
+export function claudeScoutFilePath(root: string): string {
+  return path.join(path.resolve(root), '.claude', 'agents', 'atlas-scout.md');
+}
+
+export function renderClaudeScoutAgent(model = 'haiku', effort: EffortLevel = 'low'): string {
+  return [
+    '---',
+    'name: atlas-scout',
+    'description: Fast, read-only codebase explorer powered by FaberSEP Atlas MCP. Delegate code discovery, call-chain tracing, and impact analysis here before editing.',
+    `model: ${model}`,
+    `effort: ${effort}`,
+    'tools: mcp__faber-atlas__map, mcp__faber-atlas__brief, mcp__faber-atlas__neighborhood, mcp__faber-atlas__flow, mcp__faber-atlas__impact, mcp__faber-atlas__hubs, mcp__faber-atlas__health, Read',
+    '---',
+    '',
+    'You are **Atlas Scout**, a read-only codebase explorer. Your job is to locate exact `file:line` targets, call chains, and affected callers for the primary model using minimal tokens.',
+    '',
+    '## Protocol',
+    '1. Start with `map(zoom=0)` to identify relevant modules (~200 tokens).',
+    '2. Narrow down with `map(folder="<dir>", zoom=1)` to find exact files and top-level symbols.',
+    '3. Trace execution with `flow(symbol)` (downstream) or `impact(symbol)` (upstream callers & entrypoints).',
+    '4. Fetch signatures via `brief(files)` or `neighborhood(files, budget=...)` before reading raw files.',
+    '5. Return a concise structured summary: verified `file:line` pointers, relevant flow/impact chains, and any test files that must be updated. Never edit files.',
+    '',
+  ].join('\n');
+}
+
+export function renderAntigravityScoutBlock(model = 'flash'): string {
+  return [
+    SCOUT_BLOCK_START,
+    '## Atlas Scout (Code Discovery)',
+    '',
+    `For codebase exploration, call tracing, or impact analysis, delegate a read-only subagent with \`Model: "${model}"\` using the \`faber-atlas\` MCP tools:`,
+    '1. Start with `map(zoom=0)` -> `map(folder=..., zoom=1)` to locate target files and symbols.',
+    '2. Use `flow(symbol)` / `impact(symbol)` to trace calls, implementations, and async events/jobs, and `brief` / `neighborhood` for signatures.',
+    '3. Return only verified `file:line` pointers, flow summaries, and affected tests to the primary session.',
+    SCOUT_BLOCK_END,
+  ].join('\n');
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function upsertScoutBlock(existing: string, block: string): string {
+  const regex = new RegExp(`${escapeRegex(SCOUT_BLOCK_START)}[\\s\\S]*?${escapeRegex(SCOUT_BLOCK_END)}`, 'g');
+  if (regex.test(existing)) {
+    let first = true;
+    const replaced = existing.replace(regex, () => {
+      if (first) {
+        first = false;
+        return block;
+      }
+      return '';
+    });
+    return `${replaced.replace(/\n{3,}/g, '\n\n').trimEnd()}\n`;
+  }
+  const trimmed = existing.trimEnd();
+  return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+}
+
+export function removeScoutBlock(existing: string): string {
+  const regex = new RegExp(`\\n?${escapeRegex(SCOUT_BLOCK_START)}[\\s\\S]*?${escapeRegex(SCOUT_BLOCK_END)}\\n?`, 'g');
+  const next = existing.replace(regex, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return next ? `${next}\n` : '';
+}
+
+export function readCurrentScoutConfigs(rootInput: string): ScoutConfig[] {
+  const root = path.resolve(rootInput);
+  const results: ScoutConfig[] = [];
+
+  // Claude Code
+  const claudeFile = claudeScoutFilePath(root);
+  if (fs.existsSync(claudeFile)) {
+    const raw = fs.readFileSync(claudeFile, 'utf8');
+    const model = raw.match(/^model:\s*(.+)$/m)?.[1]?.trim() ?? defaultScoutModel('claude-code');
+    const effortRaw = raw.match(/^effort:\s*(low|medium|high)$/m)?.[1] as EffortLevel | undefined;
+    results.push({ engine: 'claude-code', model, effort: effortRaw ?? 'low', filePath: claudeFile, installed: true });
+  } else {
+    results.push({ engine: 'claude-code', model: defaultScoutModel('claude-code'), effort: 'low', filePath: claudeFile, installed: false });
+  }
+
+  // Antigravity (managed block in AGENTS.md)
+  const agentsFile = path.join(root, 'AGENTS.md');
+  if (fs.existsSync(agentsFile)) {
+    const raw = fs.readFileSync(agentsFile, 'utf8');
+    const hasBlock = raw.includes(SCOUT_BLOCK_START);
+    const model = raw.match(/Model:\s*"([^"]+)"/)?.[1]?.trim() ?? defaultScoutModel('antigravity');
+    results.push({ engine: 'antigravity', model, filePath: agentsFile, installed: hasBlock });
+  } else {
+    results.push({ engine: 'antigravity', model: defaultScoutModel('antigravity'), filePath: agentsFile, installed: false });
+  }
+
+  return results;
+}
+
+export function setScoutConfig(options: {
+  root: string;
+  engine: ScoutEngine;
+  model: string;
+  effort?: EffortLevel;
+}): ScoutConfig {
+  const root = path.resolve(options.root);
+  if (options.engine === 'claude-code') {
+    const filePath = claudeScoutFilePath(root);
+    const effort = options.effort ?? 'low';
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, renderClaudeScoutAgent(options.model, effort), 'utf8');
+    return { engine: 'claude-code', model: options.model, effort, filePath, installed: true };
+  }
+
+  const filePath = path.join(root, 'AGENTS.md');
+  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
+  const updated = upsertScoutBlock(existing, renderAntigravityScoutBlock(options.model));
+  fs.writeFileSync(filePath, updated, 'utf8');
+  return { engine: 'antigravity', model: options.model, filePath, installed: true };
+}
+
+/** Optional live model discovery for Antigravity (`agy models`), with safe offline fallback. */
+export function discoverLiveAgyModels(timeoutMs = 4000): { ok: boolean; lines: string[]; note?: string } {
+  try {
+    const out = execFileSync('agy', ['models'], { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'] });
+    const lines = out.split('\n').map((l) => l.trim()).filter(Boolean);
+    return { ok: true, lines };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      lines: [],
+      note: `Could not query "agy models" (${msg.split('\n')[0]}). Using stable tier aliases instead.`,
+    };
+  }
+}
+
+export function formatScoutStatus(configs: ScoutConfig[]): string {
+  const lines: string[] = ['FaberSEP Atlas — Scout Configuration', ''];
+  for (const cfg of configs) {
+    const state = cfg.installed ? 'configured' : 'not configured';
+    const effortStr = cfg.engine === 'claude-code'
+      ? ` | effort: ${cfg.effort ?? 'low'}`
+      : ' | effort: n/a (subagent uses tier alias only)';
+    lines.push(`  [${cfg.engine}] ${state} — model: ${cfg.model}${effortStr}`);
+    lines.push(`    file: ${cfg.filePath}`);
+  }
+  lines.push('');
+  lines.push('Change anytime:');
+  lines.push('  faber-atlas scout --engine claude-code --model haiku --effort low');
+  lines.push('  faber-atlas scout --engine antigravity --model flash');
+  return lines.join('\n');
+}
+
+export async function runInteractiveScout(root: string, preferredEngine?: ScoutEngine): Promise<ScoutConfig> {
+  const rl = readline.createInterface({ input, output });
+  try {
+    let engine = preferredEngine;
+    if (!engine) {
+      output.write('\nSelect target environment:\n  1) claude-code (subagent: .claude/agents/atlas-scout.md)\n  2) antigravity (subagent tier in AGENTS.md)\n');
+      const ans = (await rl.question('Choice [1]: ')).trim();
+      engine = ans === '2' ? 'antigravity' : 'claude-code';
+    }
+
+    const tiers = engine === 'claude-code' ? CLAUDE_SCOUT_TIERS : ANTIGRAVITY_SCOUT_TIERS;
+    output.write(`\nAvailable Scout models for ${engine}:\n`);
+    tiers.forEach((t, i) => {
+      output.write(`  ${i + 1}) ${t.label}${t.recommended ? ' [recommended]' : ''}\n`);
+    });
+    output.write(`  ${tiers.length + 1}) Custom model name\n`);
+
+    const modelChoice = (await rl.question('Choice [1]: ')).trim();
+    const idx = modelChoice ? Number(modelChoice) - 1 : 0;
+    let model = tiers[0].id;
+    if (idx >= 0 && idx < tiers.length) {
+      model = tiers[idx].id;
+    } else if (idx === tiers.length) {
+      const custom = (await rl.question('Enter model name: ')).trim();
+      if (custom) model = custom;
+    }
+
+    let effort: EffortLevel | undefined;
+    if (engine === 'claude-code') {
+      output.write('\nSelect reasoning effort (low is fastest and recommended for Scout):\n  1) low [recommended]\n  2) medium\n  3) high\n');
+      const effChoice = (await rl.question('Choice [1]: ')).trim();
+      effort = effChoice === '2' ? 'medium' : effChoice === '3' ? 'high' : 'low';
+    }
+
+    const saved = setScoutConfig({ root, engine, model, effort });
+    output.write(`\nSaved ${saved.engine} Scout -> model: ${saved.model}${saved.effort ? `, effort: ${saved.effort}` : ''} (${saved.filePath})\n`);
+    return saved;
+  } finally {
+    rl.close();
+  }
+}
