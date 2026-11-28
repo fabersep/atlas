@@ -76,3 +76,21 @@ Measured on `immich-app/immich` `server/` (`7b27863`, 775 files, 7,593 declarati
   - Accuracy: **3/4 -> 4/4**
 
 Full raw tables: [Phase 1 summary](../bench/results/immich-server-7b27863-phase1-scout/SUMMARY.md) · [Phase 2 summary](../bench/results/immich-server-7b27863-phase2-flow-scout/SUMMARY.md).
+
+## Getting the assistant to use Atlas (measured 2026-11-28)
+
+Claude Code shows MCP tools by name only until the model loads them, so with no help it never used Atlas (0 of 4 questions). `init` now adds an instruction block, a permission rule, MCP server instructions, and a session-start hook that puts the project's zoom 0 map in front of the model.
+
+Immich server (778 files), 6 plain questions (no "Atlas" in the prompt), one run each, Claude Code with low effort:
+
+| Model | Setup | Correct | Tool calls | Input tokens | Cost |
+| :--- | :--- | :---: | ---: | ---: | ---: |
+| Sonnet | No Atlas | 6/6 | 20 | 701 k | $0.53 |
+| Sonnet | Instruction block | 6/6 | 18 | 667 k | $0.51 |
+| Sonnet | Block + session map | 6/6 | **13** | **588 k** | $0.54 |
+| Haiku | No Atlas | 5/6 | 38 | 1.34 M | $0.05 |
+| Haiku | Instruction block | 6/6 | 45 | 1.51 M | $0.05 |
+| Haiku | Block + session map | **6/6** | **35** | **1.17 M** | $0.05 |
+
+The session map is what reduces the work: the model starts from the project's structure and needs fewer searches, even when it does not call an Atlas tool. It is a small sample (one run per cell); on a ~5k-line repository the map added cost instead, so the gain grows with the project's size.
+
