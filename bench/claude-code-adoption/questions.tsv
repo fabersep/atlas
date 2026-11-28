@@ -1,0 +1,6 @@
+q1	When a user changes their password, where do their other sessions get logged out? Answer briefly with file:line pointers.
+q2	If I change the parameters of AlbumRepository.getMetadataForIds, which callers and tests must I update? Answer briefly with file:line pointers.
+q3	Where is the storage path of an uploaded asset decided? Answer briefly with file:line pointers.
+q4	Trace what happens when a new asset is uploaded, from the HTTP endpoint to the database write. Answer briefly with file:line pointers.
+q5	Which background jobs are queued after an asset is uploaded, and where? Answer briefly with file:line pointers.
+q6	Where are API keys checked during authentication? Answer briefly with file:line pointers.
