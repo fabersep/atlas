@@ -35,7 +35,9 @@ test('03/AC-01 & 03/AC-02: Scout prompt includes investigate + Grep/Glob fallbac
 
   const claudeRules = renderClaudeRulesBlock();
   assert.ok(claudeRules.includes('investigate(query)'), claudeRules);
+  assert.ok(claudeRules.includes('multi-file trace/flow questions'), claudeRules);
   assert.ok(claudeRules.includes('open-ended, multi-file, cross-layer exploration'), claudeRules);
+  assert.ok(claudeRules.includes('delegate to the `atlas-scout` agent first'), claudeRules);
   assert.ok(claudeRules.includes('skip it for a named file or single symbol'), claudeRules);
 
   const agyRules = renderAntigravityScoutBlock('flash');
