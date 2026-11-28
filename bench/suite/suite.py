@@ -528,9 +528,12 @@ def cmd_report(a):
             if r.get("edit"):
                 add(acc["edit"], r["edit"]["files"])
         f = lambda k: f"{acc[k][0]}/{acc[k][1]}" if acc[k][1] else "-"
+        routing_cell = f"{sum(rout)}/{len(rout)}" if rout else "-"
+        tc_cell = "-"
+        if tc:
+            tc_cell = f"{tc.count('passed')}/{len(tc)} passed" + (", some not run" if "not_run" in tc else "")
         L.append(f"| {s} {suite['setups'][s]['label']} | {len(rs)} | {f('paths')} | {f('symbols')} | {f('facts')} | "
-                 f"{f('cited')} | {sum(rout)}/{len(rout) if rout else '-'} | {f('edit')} | "
-                 f"{tc.count('passed')}/{len(tc)} passed{'' if 'not_run' not in tc else ', some not run'} | "
+                 f"{f('cited')} | {routing_cell} | {f('edit')} | {tc_cell} | "
                  f"{sum(r['costs']['neutral_usd'] for r in rs):.3f} | {sum(r['costs']['real_usd'] for r in rs):.3f} | "
                  f"{sum(r['turns'] or 0 for r in rs)} | {sum(r['wall_s'] for r in rs):.0f} |")
     L += ["", "## Per run", "", "| Task | Cat | Setup | Paths | Symbols | Facts | Cited | Routing | Delegated to | Atlas calls (main) | "
