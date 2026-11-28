@@ -75,7 +75,7 @@ Run it inside a project. Right after setup it says the map is not built yet. Tha
 
 > *"Where do we send the order confirmation email, and what triggers it?"*
 
-You don't need special commands. The assistant, or its Scout, uses the map on its own.
+You don't need special commands: setup tells your assistant to look at the map before searching, and lets Atlas's tools run without asking each time (in Antigravity, choose "Always allow" the first time it asks). It is still the assistant's choice: in our first measurement it used the map in about a third of plain questions, mostly the "what calls this" and "trace this" kind, and searched as before when you name an exact word. If you want the map, say so: *"use Atlas to …"*.
 
 ---
 
@@ -100,6 +100,9 @@ TypeScript and JavaScript (including React), Dart and Flutter, C# and .NET, plus
 ---
 
 ## Common questions
+
+**Will it ask for permission every time?**
+In Claude Code, no: setup allows Atlas's tools, which only read your code. In Antigravity, choose "Always allow" the first time it asks.
 
 **Does it slow my assistant down or cost more?**
 It is meant to do the opposite: one short answer from the map replaces many file reads. Its tool descriptions add about 1,200 tokens to a chat.

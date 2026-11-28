@@ -15,6 +15,11 @@ import {
 
 export const BLOCK_START = '<!-- faber-atlas:start -->';
 export const BLOCK_END = '<!-- faber-atlas:end -->';
+/** Claude Code's global instructions (`~/.claude/CLAUDE.md`) get their own block (02/AC-21). */
+export const RULES_BLOCK_START = '<!-- faber-atlas-rules:start -->';
+export const RULES_BLOCK_END = '<!-- faber-atlas-rules:end -->';
+/** The Claude Code permission rule that lets every Atlas tool run without a prompt (02/AC-22). */
+export const CLAUDE_ALLOW_RULE = 'mcp__faber-atlas';
 
 export type EngineName = 'claude-code' | 'claude-desktop' | 'antigravity' | 'cursor' | 'codex';
 
@@ -32,7 +37,7 @@ export interface EngineSpec {
 
 export interface FilePlan {
   filePath: string;
-  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules';
+  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules' | 'rules' | 'permissions';
   engine: EngineName | 'project';
   before: string | null;
   after: string;
@@ -59,6 +64,10 @@ export interface InitOptions {
   /** Override default Scout effort for engines that support it (default: low). */
   scoutEffort?: EffortLevel;
   userHome?: string;
+  /** Add the Atlas instruction block to Claude Code's global CLAUDE.md (default: true; `--no-rules`). */
+  rules?: boolean;
+  /** Let Atlas's read-only tools run without a prompt in Claude Code (default: true; `--no-allow`). */
+  allow?: boolean;
 }
 
 export interface InitResult {
@@ -112,6 +121,64 @@ export function detectTargetEngines(userHome: string, requested?: EngineName[]):
   if (fs.existsSync(path.join(userHome, '.cursor'))) detected.push('cursor');
   if (detected.length === 0) detected.push('claude-code');
   return detected;
+}
+
+/**
+ * Claude Code shows MCP tools by name only until the model loads them, so without this block it used Atlas in 0 of 4
+ * measured questions (2026-11-28). The block says when to reach for Atlas and how to load its tools.
+ */
+export function renderClaudeRulesBlock(): string {
+  return [
+    RULES_BLOCK_START,
+    '## Code Navigation (FaberSEP Atlas)',
+    '',
+    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `map` (zoom 0, then zoom 1 on a folder) to locate files and symbols, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures. For a search that needs several steps, delegate to the `atlas-scout` agent. Use Grep and Read for exact text, or when Atlas has no answer.',
+    RULES_BLOCK_END,
+  ].join('\n');
+}
+
+export function claudeRulesPath(userHome: string): string {
+  return path.join(userHome, '.claude', 'CLAUDE.md');
+}
+
+export function claudeSettingsPath(userHome: string): string {
+  return path.join(userHome, '.claude', 'settings.json');
+}
+
+/** A managed block between two markers: replaced in place, added at the end, or removed. */
+export function upsertBlock(existing: string, block: string, start: string, end: string): string {
+  const regex = new RegExp(`${escapeRegex(start)}[\\s\\S]*?${escapeRegex(end)}`, 'g');
+  if (regex.test(existing)) {
+    let first = true;
+    const replaced = existing.replace(regex, () => (first ? ((first = false), block) : ''));
+    return `${replaced.replace(/\n{3,}/g, '\n\n').trimEnd()}\n`;
+  }
+  const trimmed = existing.trimEnd();
+  return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+}
+
+export function removeBlock(existing: string, start: string, end: string): string {
+  const regex = new RegExp(`\\n?${escapeRegex(start)}[\\s\\S]*?${escapeRegex(end)}\\n?`, 'g');
+  if (!regex.test(existing)) return existing;
+  const next = existing.replace(regex, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return next ? `${next}\n` : '';
+}
+
+/** `permissions.allow` with Atlas's rule added or removed; `before` itself when nothing changes. */
+function editAllowRule(before: string | null, obj: JsonObject, undo: boolean): string {
+  const perms = isObject(obj.permissions) ? obj.permissions : undefined;
+  const allow = perms && Array.isArray(perms.allow) ? (perms.allow as unknown[]) : undefined;
+  const has = !!allow?.includes(CLAUDE_ALLOW_RULE);
+  if (undo) {
+    if (!has || before === null) return before ?? '';
+    perms!.allow = allow!.filter((r) => r !== CLAUDE_ALLOW_RULE);
+    return `${JSON.stringify(obj, null, 2)}\n`;
+  }
+  if (has && before !== null) return before;
+  const nextPerms: JsonObject = perms ?? {};
+  nextPerms.allow = [...(allow ?? []), CLAUDE_ALLOW_RULE];
+  obj.permissions = nextPerms;
+  return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
 export function renderAgentsBlock(): string {
@@ -320,6 +387,38 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
         changed: undo ? sBefore !== null : (sBefore ?? '') !== sAfter,
         ...(undo && sBefore !== null ? { deleted: true } : {}),
       });
+    }
+
+    if (engineName === 'claude-code' && options.rules !== false) {
+      const block = renderClaudeRulesBlock();
+      plans.push(
+        blockPlan(claudeRulesPath(userHome), 'rules', 'claude-code', undo, (text) =>
+          undo ? removeBlock(text, RULES_BLOCK_START, RULES_BLOCK_END) : upsertBlock(text, block, RULES_BLOCK_START, RULES_BLOCK_END),
+        ),
+      );
+    }
+
+    if (engineName === 'claude-code' && options.allow !== false) {
+      const settingsFile = claudeSettingsPath(userHome);
+      const sBefore = readOrNull(settingsFile);
+      const sParsed = parseConfig(sBefore);
+      if (sParsed === null) {
+        notes.push(`${settingsFile} is not plain JSON, so it was left unchanged. To skip Atlas's permission prompts, add "${CLAUDE_ALLOW_RULE}" to permissions.allow.`);
+      } else {
+        const sAfter = editAllowRule(sBefore, sParsed, undo);
+        plans.push({
+          filePath: settingsFile,
+          kind: 'permissions',
+          engine: 'claude-code',
+          before: sBefore,
+          after: sAfter,
+          changed: (sBefore ?? '') !== sAfter && !(undo && sBefore === null),
+        });
+      }
+    }
+
+    if (engineName === 'antigravity' && !undo) {
+      notes.push('Antigravity asks before the first Atlas call in a conversation; choose "Always allow" so it stops asking.');
     }
 
     if (includeScout && engineName === 'antigravity') {

@@ -23,6 +23,7 @@ Developers adopting Atlas need three things beyond the core engine:
   - A config file that is not plain JSON (comments, a half-written file) is never rewritten: init leaves it as it is and prints the entry to add by hand (`02/AC-13`). The `.bak` backup keeps the original file's permissions (`02/AC-14`).
   - Applies directly by default (creating a `<file>.faber-atlas.bak` backup on first edit of any existing file), wiring the `faber-atlas` MCP server and installing default read-only Scout configs in the user's own folders, so they apply in every project (`claude-code`: `~/.claude/agents/atlas-scout.md` with `model: haiku`, `effort: low`; `antigravity`: managed Scout block in its global rules `~/.gemini/GEMINI.md` with `Model: "flash"`). Pass `--no-scout` to skip Scout setup.
   - `--preview` (alias `--dry-run`) prints planned Before/After changes without modifying files.
+  - For Claude Code, init also adds a short managed block to its global instructions `~/.claude/CLAUDE.md` saying when to use Atlas and how to load its tools (`02/AC-21`; `--no-rules` skips it), because Claude Code shows MCP tools by name only until the model loads them: in a measurement on 2026-11-28 (Sonnet, small TypeScript repo) Atlas was used in 0 of 4 questions without the block and in 2 of 4 and 2 of 6 with it. It also adds `mcp__faber-atlas` to `permissions.allow` in `~/.claude/settings.json`, so Atlas's read-only tools run without a prompt (`02/AC-22`; `--no-allow` skips it). Antigravity's permission file is not documented, so init only tells the user to choose "Always allow" at the first prompt.
   - `--agents-md` (opt-in, per project) upserts a general `<!-- faber-atlas:start -->` navigation block into the current project's `AGENTS.md`; it is the only thing init writes into a project.
   - `--undo` cleanly removes only the `faber-atlas` MCP entry, Scout agent file, and managed blocks.
   - Engines without a verified auto-wire path (e.g., Codex) are reported honestly as manual setup with copy-paste guidance.
@@ -55,7 +56,7 @@ Developers adopting Atlas need three things beyond the core engine:
 
 | Requirement | Acceptance Criteria |
 | :--- | :--- |
-| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20` |
+| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20`, `02/AC-21`, `02/AC-22` |
 | FR-01b | `02/AC-11` |
 | FR-02 | `02/AC-05`, `02/AC-06`, `02/AC-15` |
 | FR-03 | `02/AC-07`, `02/AC-08`, `02/AC-16` |

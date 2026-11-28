@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { BACKUP_SUFFIX, BLOCK_END, BLOCK_START, entryRoot, planOrApplyInit } from '../src/init/init.js';
+import { BACKUP_SUFFIX, BLOCK_END, BLOCK_START, CLAUDE_ALLOW_RULE, entryRoot, planOrApplyInit, RULES_BLOCK_START } from '../src/init/init.js';
 import { claudeScoutFilePath, readCurrentScoutConfigs, SCOUT_BLOCK_START, setScoutConfig } from '../src/init/scout.js';
 import { MCP_TOOLS, McpHandler, projectRootFrom, serveMcp } from '../src/mcp/server.js';
 import { runDoctor } from '../src/metrics/doctor.js';
@@ -32,7 +32,7 @@ test('02/AC-01: init --preview inspects changes without modifying files', () => 
   const res = planOrApplyInit({ userHome: home, engines: ['claude-code'], preview: true });
   assert.equal(res.preview, true);
   assert.equal(res.applied, false);
-  assert.equal(res.plans.length, 2); // mcp-config + claude-code scout agent
+  assert.deepEqual(res.plans.map((p) => p.kind), ['mcp-config', 'scout-agent', 'rules', 'permissions']);
   assert.equal(fs.readFileSync(claudeCfg, 'utf8'), initial);
   assert.equal(fs.existsSync(claudeScoutFilePath(home)), false);
 });
@@ -418,4 +418,51 @@ test('02/AC-20: roots that arrive empty at first are asked for again on the next
   await served;
   assert.ok(lines.find((l) => l.id === 2)?.result?.content?.[0].text.includes('b.ts'));
   assert.ok(logs.some((m) => m.startsWith('started in /')) && logs.some((m) => m.includes('client workspace roots')), logs.join('\n'));
+});
+
+test('02/AC-21: Claude Code gets one Atlas block in its global CLAUDE.md, kept on re-run and removed by undo', () => {
+  const home = tempDir();
+  const rules = path.join(home, '.claude', 'CLAUDE.md');
+  fs.mkdirSync(path.dirname(rules), { recursive: true });
+  fs.writeFileSync(rules, '# My rules\n\nUse Turkish.\n');
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  const text = fs.readFileSync(rules, 'utf8');
+  assert.ok(text.includes('Use Turkish.'));
+  assert.equal(text.split(RULES_BLOCK_START).length - 1, 1);
+  assert.ok(text.includes('ToolSearch') && text.includes('atlas-scout'));
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code'], undo: true });
+  assert.equal(fs.readFileSync(rules, 'utf8'), '# My rules\n\nUse Turkish.\n');
+
+  const skipped = tempDir();
+  planOrApplyInit({ userHome: skipped, engines: ['claude-code'], rules: false });
+  assert.equal(fs.existsSync(path.join(skipped, '.claude', 'CLAUDE.md')), false);
+});
+
+test('02/AC-22: Claude Code allows Atlas tools without a prompt; other rules are kept; undo and --no-allow', () => {
+  const home = tempDir();
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  fs.writeFileSync(settings, JSON.stringify({ model: 'opus', permissions: { allow: ['Bash(ls:*)'], deny: ['Read(.env)'] } }));
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  const second = planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  assert.ok(!second.plans.find((p) => p.kind === 'permissions')!.changed, 'idempotent');
+  const parsed = JSON.parse(fs.readFileSync(settings, 'utf8')) as { model: string; permissions: { allow: string[]; deny: string[] } };
+  assert.deepEqual(parsed.permissions.allow, ['Bash(ls:*)', CLAUDE_ALLOW_RULE]);
+  assert.deepEqual(parsed.permissions.deny, ['Read(.env)']);
+  assert.equal(parsed.model, 'opus');
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code'], undo: true });
+  const undone = JSON.parse(fs.readFileSync(settings, 'utf8')) as { permissions: { allow: string[] } };
+  assert.deepEqual(undone.permissions.allow, ['Bash(ls:*)']);
+
+  const skipped = tempDir();
+  planOrApplyInit({ userHome: skipped, engines: ['claude-code'], allow: false });
+  assert.equal(fs.existsSync(path.join(skipped, '.claude', 'settings.json')), false);
+
+  const agy = planOrApplyInit({ userHome: tempDir(), engines: ['antigravity'], preview: true });
+  assert.ok(agy.notes.some((n) => n.includes('Always allow')));
 });

@@ -116,3 +116,17 @@ last_updated: 2026-11-28
 - **GIVEN** a scanned repository with distinctive directory, file, and symbol names
 - **WHEN** the user runs `faber-atlas stats --share`
 - **THEN** the generated Markdown card includes aggregate compression, zoom, and latency metrics and contains none of the repository's name, paths, or symbol identifiers.
+
+## Getting agents to use Atlas (FR-01)
+
+### 02/AC-21: Claude Code gets an Atlas block in its global instructions
+- **GIVEN** a `~/.claude/CLAUDE.md` with the user's own rules
+- **WHEN** the user runs `faber-atlas init --engine claude-code` (twice)
+- **THEN** the file keeps the user's rules and has exactly one `faber-atlas-rules` block that says to use the Atlas tools before Grep or reading files, how to load them with ToolSearch, and when to delegate to `atlas-scout`
+- **AND** `init --undo` restores the file as it was, and `--no-rules` leaves it untouched.
+
+### 02/AC-22: Atlas's read-only tools run without a permission prompt in Claude Code
+- **GIVEN** a `~/.claude/settings.json` with other settings and permission rules
+- **WHEN** the user runs `faber-atlas init --engine claude-code` (twice)
+- **THEN** `permissions.allow` holds `mcp__faber-atlas` once, every other setting and rule is kept, `init --undo` removes only that rule, and `--no-allow` leaves the file untouched
+- **AND** for Antigravity, whose permission file is not documented, init says to choose "Always allow" at the first prompt.
