@@ -57,7 +57,7 @@ flowchart LR
 
 ### Journey 1: Setup & First Value (Onboarding)
 1. **Install / Run:** Developer runs `npx @fabersep/atlas init` in their project root.
-2. **Preview & Apply:** Atlas previews exact MCP config changes (and optional `AGENTS.md` block if `--agents-md` is passed), then applies safely with backups when `--apply` is given.
+2. **Apply once:** `init` applies directly (with backups; `--preview` writes nothing) and serves every project from then on; the MCP server finds the project the tool has open.
 3. **First Value:** Next agent session automatically has `faber-atlas` MCP tools (`map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`) and auto-scans on first query; developer can run `faber-atlas stats` to verify token reduction immediately.
 
 ### Journey 2: Daily AI Coding Loop (Zero Prompt Overhead)

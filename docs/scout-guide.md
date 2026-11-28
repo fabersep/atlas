@@ -18,8 +18,8 @@ When you run `npx @fabersep/atlas init`, Atlas automatically sets up both the MC
 
 | Environment | Config File Written | Default Model | Default Effort | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | `.claude/agents/atlas-scout.md` | `haiku` | `low` | Read-only subagent restricted to `mcp__faber-atlas__*` + `Read` |
-| **Antigravity** | Managed block in `AGENTS.md` | `flash` | n/a | Instructs primary session to invoke read-only subagent with `Model: "flash"` |
+| **Claude Code** | `~/.claude/agents/atlas-scout.md` | `haiku` | `low` | Read-only subagent restricted to `mcp__faber-atlas__*` + `Read` |
+| **Antigravity** | Managed block in `~/.gemini/GEMINI.md` | `flash` | n/a | Instructs primary session to invoke read-only subagent with `Model: "flash"` |
 | **Cursor / Claude Desktop / Codex** | MCP config only | Primary model | — | Primary model calls Atlas MCP tools directly (`zoom=0` -> `zoom=1` -> `flow`/`impact`) |
 
 ### Changing the Scout Model or Effort
@@ -47,7 +47,7 @@ npx @fabersep/atlas scout --discover
 
 ### Skipping Scout Setup (MCP-Only)
 
-If you want Atlas MCP without installing any Scout subagent file or `AGENTS.md` block:
+If you want Atlas MCP without installing any Scout subagent file or rules block:
 
 ```bash
 npx @fabersep/atlas init --no-scout

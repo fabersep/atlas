@@ -13,12 +13,15 @@ First release of FaberSEP Atlas, the successor of the private `code-intelligence
 - `faber-atlas doctor`, and local-only `faber-atlas stats` / `stats --share` (no telemetry).
 
 ### Fixed before release (review of 2026-11-28)
-- `init` wrote the MCP server into Claude Code's and Cursor's global settings with `--root` set to the project it ran in, so running it in a second project silently pointed every project at the second one. Claude Code now gets a per-project ("local" scope) entry in `~/.claude.json` and Cursor gets `<project>/.cursor/mcp.json`; for Antigravity and Claude Desktop, which have one global config, `init` says which project Atlas now maps.
+- `init` wrote the MCP server into Claude Code's and Cursor's global settings with `--root` set to the project it ran in, so running it in a second project silently pointed every project at the second one. Entries no longer carry a project path (see "one-time setup" below).
 - A settings file with comments or broken JSON was replaced by a file holding only Atlas's entry. It is now left untouched, and `init` prints the entry to add by hand.
 - The `.bak` backup of `~/.claude.json` was readable by other users of the machine; it now keeps the original file's permissions.
 - The `.faber-atlas/` index showed up in `git status`; it now ignores itself.
 - `doctor` reported a failure right after a correct setup, because the index is only built on the first MCP call. A missing index is now a warning with a hint; an unreadable one is still a failure.
 - The local metrics log stored any tool name an MCP client sent; unknown names are now logged as `unknown`.
+
+### Changed (one-time setup)
+- `init` runs once per computer instead of once per project. Each tool gets one global entry with no project pinned; the MCP server maps the project the tool has open (the workspace it reports through MCP `roots/list`, else the git root above the folder it started in) and refuses to map the whole home folder. The Scout moved to the user's folders (`~/.claude/agents/atlas-scout.md`, a block in `~/.gemini/GEMINI.md`), so `init` writes nothing into projects unless `--agents-md` is given. Per-project entries from the previous build are removed. Backups are named `<file>.faber-atlas.bak`.
 
 ### Added
 - `faber-atlas --version`, this changelog, and a macOS job in CI.

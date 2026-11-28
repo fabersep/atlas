@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
@@ -48,9 +49,17 @@ export function defaultScoutEffort(engine: ScoutEngine): EffortLevel | undefined
   return engine === 'claude-code' ? 'low' : undefined;
 }
 
-export function claudeScoutFilePath(root: string): string {
-  return path.join(path.resolve(root), '.claude', 'agents', 'atlas-scout.md');
+/** The Scout lives in the user's own folders, so one setup serves every project. */
+export function claudeScoutFilePath(userHome: string): string {
+  return path.join(userHome, '.claude', 'agents', 'atlas-scout.md');
 }
+
+/** Antigravity's global rules file, read in every workspace. */
+export function antigravityRulesPath(userHome: string): string {
+  return path.join(userHome, '.gemini', 'GEMINI.md');
+}
+
+export const defaultUserHome = (): string => process.env.FABER_USER_HOME ?? os.homedir();
 
 export function renderClaudeScoutAgent(model = 'haiku', effort: EffortLevel = 'low'): string {
   return [
@@ -114,12 +123,11 @@ export function removeScoutBlock(existing: string): string {
   return next ? `${next}\n` : '';
 }
 
-export function readCurrentScoutConfigs(rootInput: string): ScoutConfig[] {
-  const root = path.resolve(rootInput);
+export function readCurrentScoutConfigs(userHome: string = defaultUserHome()): ScoutConfig[] {
   const results: ScoutConfig[] = [];
 
   // Claude Code
-  const claudeFile = claudeScoutFilePath(root);
+  const claudeFile = claudeScoutFilePath(userHome);
   if (fs.existsSync(claudeFile)) {
     const raw = fs.readFileSync(claudeFile, 'utf8');
     const model = raw.match(/^model:\s*(.+)$/m)?.[1]?.trim() ?? defaultScoutModel('claude-code');
@@ -129,12 +137,13 @@ export function readCurrentScoutConfigs(rootInput: string): ScoutConfig[] {
     results.push({ engine: 'claude-code', model: defaultScoutModel('claude-code'), effort: 'low', filePath: claudeFile, installed: false });
   }
 
-  // Antigravity (managed block in AGENTS.md)
-  const agentsFile = path.join(root, 'AGENTS.md');
+  // Antigravity (managed block in its global rules)
+  const agentsFile = antigravityRulesPath(userHome);
   if (fs.existsSync(agentsFile)) {
     const raw = fs.readFileSync(agentsFile, 'utf8');
     const hasBlock = raw.includes(SCOUT_BLOCK_START);
-    const model = raw.match(/Model:\s*"([^"]+)"/)?.[1]?.trim() ?? defaultScoutModel('antigravity');
+    const block = raw.slice(raw.indexOf(SCOUT_BLOCK_START));
+    const model = (hasBlock ? block.match(/Model:\s*"([^"]+)"/)?.[1]?.trim() : undefined) ?? defaultScoutModel('antigravity');
     results.push({ engine: 'antigravity', model, filePath: agentsFile, installed: hasBlock });
   } else {
     results.push({ engine: 'antigravity', model: defaultScoutModel('antigravity'), filePath: agentsFile, installed: false });
@@ -144,23 +153,24 @@ export function readCurrentScoutConfigs(rootInput: string): ScoutConfig[] {
 }
 
 export function setScoutConfig(options: {
-  root: string;
+  userHome?: string;
   engine: ScoutEngine;
   model: string;
   effort?: EffortLevel;
 }): ScoutConfig {
-  const root = path.resolve(options.root);
+  const userHome = options.userHome ?? defaultUserHome();
   if (options.engine === 'claude-code') {
-    const filePath = claudeScoutFilePath(root);
+    const filePath = claudeScoutFilePath(userHome);
     const effort = options.effort ?? 'low';
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, renderClaudeScoutAgent(options.model, effort), 'utf8');
     return { engine: 'claude-code', model: options.model, effort, filePath, installed: true };
   }
 
-  const filePath = path.join(root, 'AGENTS.md');
+  const filePath = antigravityRulesPath(userHome);
   const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
   const updated = upsertScoutBlock(existing, renderAntigravityScoutBlock(options.model));
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, updated, 'utf8');
   return { engine: 'antigravity', model: options.model, filePath, installed: true };
 }
@@ -198,12 +208,12 @@ export function formatScoutStatus(configs: ScoutConfig[]): string {
   return lines.join('\n');
 }
 
-export async function runInteractiveScout(root: string, preferredEngine?: ScoutEngine): Promise<ScoutConfig> {
+export async function runInteractiveScout(userHome: string, preferredEngine?: ScoutEngine): Promise<ScoutConfig> {
   const rl = readline.createInterface({ input, output });
   try {
     let engine = preferredEngine;
     if (!engine) {
-      output.write('\nSelect target environment:\n  1) claude-code (subagent: .claude/agents/atlas-scout.md)\n  2) antigravity (subagent tier in AGENTS.md)\n');
+      output.write('\nSelect target environment:\n  1) claude-code (subagent: .claude/agents/atlas-scout.md)\n  2) antigravity (Scout rules in ~/.gemini/GEMINI.md)\n');
       const ans = (await rl.question('Choice [1]: ')).trim();
       engine = ans === '2' ? 'antigravity' : 'claude-code';
     }
@@ -232,7 +242,7 @@ export async function runInteractiveScout(root: string, preferredEngine?: ScoutE
       effort = effChoice === '2' ? 'medium' : effChoice === '3' ? 'high' : 'low';
     }
 
-    const saved = setScoutConfig({ root, engine, model, effort });
+    const saved = setScoutConfig({ userHome, engine, model, effort });
     output.write(`\nSaved ${saved.engine} Scout -> model: ${saved.model}${saved.effort ? `, effort: ${saved.effort}` : ''} (${saved.filePath})\n`);
     return saved;
   } finally {
