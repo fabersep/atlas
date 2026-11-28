@@ -79,6 +79,7 @@ export function renderClaudeScoutAgent(model = 'haiku', effort: EffortLevel = 'l
     '3. Trace execution with `flow(symbol)` (downstream) or `impact(symbol)` (upstream callers & entrypoints).',
     '4. Fetch signatures via `brief(files)` or `neighborhood(files, budget=...)` before reading raw files.',
     '5. Return a concise structured summary: verified `file:line` pointers, relevant flow/impact chains, and any test files that must be updated. Never edit files.',
+    '6. If a tool answers that the folder is not a project, call it again with `root` set to the absolute path of the project.',
     '',
   ].join('\n');
 }
@@ -92,6 +93,7 @@ export function renderAntigravityScoutBlock(model = 'flash'): string {
     '1. Start with `map(zoom=0)` -> `map(folder=..., zoom=1)` to locate target files and symbols.',
     '2. Use `flow(symbol)` / `impact(symbol)` to trace calls, implementations, and async events/jobs, and `brief` / `neighborhood` for signatures.',
     '3. Return only verified `file:line` pointers, flow summaries, and affected tests to the primary session.',
+    '4. Antigravity starts the `faber-atlas` server outside the workspace, so pass `root` (the absolute path of the workspace you are working in) on every `faber-atlas` call.',
     SCOUT_BLOCK_END,
   ].join('\n');
 }

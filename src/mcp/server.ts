@@ -35,6 +35,8 @@ export interface McpServerOptions {
   out?: string;
   /** Run incremental scan automatically before each query (default: true). */
   fresh?: boolean;
+  /** Where startup diagnostics go (default: stderr, which MCP clients keep in their logs). */
+  log?: (message: string) => void;
   /** Streams for stdio transport (defaults to process.stdin / process.stdout). */
   input?: Readable;
   output?: Writable;
@@ -55,6 +57,9 @@ interface JsonRpcResponse {
   error?: { code: number; message: string };
 }
 
+/** Kept short: it is repeated in all seven tool schemas. */
+const ROOT_DESCRIPTION = 'Absolute project path; pass it when Atlas asks for it.';
+
 export const MCP_TOOLS = [
   {
     name: 'map',
@@ -62,6 +67,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
         folder: { type: 'string', description: 'Optional subfolder or file path relative to repo root.' },
         zoom: { type: 'integer', enum: [0, 1, 2], description: '0: folders with counts & roles; 1: files + top-level symbols (default); 2: method-level compact map.' },
         includeTests: { type: 'boolean', description: 'Include test/spec files in zoom 0/1 maps (default: false).' },
@@ -79,6 +85,7 @@ export const MCP_TOOLS = [
       type: 'object',
       required: ['files'],
       properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
         files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Project-relative file paths.' },
       },
     },
@@ -90,6 +97,7 @@ export const MCP_TOOLS = [
       type: 'object',
       required: ['files'],
       properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
         files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Project-relative target file paths.' },
         budget: { type: 'integer', minimum: 1, description: 'Optional token budget to include second-ring dependencies.' },
         list: { type: 'boolean', description: 'Return only file paths and token counts without briefs.' },
@@ -103,6 +111,7 @@ export const MCP_TOOLS = [
       type: 'object',
       required: ['symbol'],
       properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
         symbol: { type: 'string', description: 'Symbol name: Class.method, file#Class.method, functionName, event:<name>, or job:<name>.' },
         depth: { type: 'integer', minimum: 1, maximum: 10, description: 'Maximum traversal depth (default: 4).' },
         includeTests: { type: 'boolean', description: 'Include test files in traversal (default: false).' },
@@ -116,6 +125,7 @@ export const MCP_TOOLS = [
       type: 'object',
       required: ['symbol'],
       properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
         symbol: { type: 'string', description: 'Symbol name: Class.method, file#Class.method, functionName, event:<name>, or job:<name>.' },
         depth: { type: 'integer', minimum: 1, maximum: 10, description: 'Maximum traversal depth (default: 4).' },
         includeTests: { type: 'boolean', description: 'Include test files in traversal (default: false).' },
@@ -128,6 +138,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
         top: { type: 'integer', minimum: 1, maximum: 100, description: 'Number of top hubs to return (default: 10).' },
       },
     },
@@ -139,6 +150,7 @@ export const MCP_TOOLS = [
       type: 'object',
       required: ['maxFileLines', 'maxFunctionLines', 'hardFunctionLines', 'maxNestingDepth', 'minDuplicateLines'],
       properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
         maxFileLines: { type: 'integer', minimum: 1 },
         maxFunctionLines: { type: 'integer', minimum: 1 },
         hardFunctionLines: { type: 'integer', minimum: 1 },
@@ -168,8 +180,9 @@ export function projectRootFrom(start: string): string {
 export class NoProjectError extends Error {
   constructor(folder: string) {
     super(
-      `${folder} is not a project folder, so Atlas will not map it. Open your AI tool in a project folder ` +
-        '(or start the server with --root <folder>).',
+      `${folder} is not a project folder, so Atlas will not map it. ` +
+        'AI agent: call this tool again with "root" set to the absolute path of the project you are working in. ' +
+        '(Or open your AI tool in a project folder, or start the server with --root <folder>.)',
     );
   }
 }
@@ -241,15 +254,49 @@ export class McpHandler {
    * root (the one holding the start folder, or the first), or above the folder the tool started the server in.
    */
   get root(): string {
+    return this.resolveRoot();
+  }
+
+  get out(): string {
+    return this.outFor();
+  }
+
+  /**
+   * The project a call maps (02/AC-18, 02/AC-20): `--root`; else the call's own `root` argument; else the git root
+   * at or above the client's workspace root (the one holding the start folder, or the first), or above the folder
+   * the tool started the server in. Never the home folder or `/`.
+   */
+  resolveRoot(argRoot?: unknown): string {
     if (this.explicitRoot) return this.explicitRoot;
+    if (typeof argRoot === 'string' && argRoot.trim()) {
+      const given = argRoot.trim();
+      if (!path.isAbsolute(given)) throw new Error(`root must be an absolute path (got "${given}").`);
+      if (!fs.existsSync(given) || !fs.statSync(given).isDirectory()) throw new Error(`root ${given} is not a folder.`);
+      return assertProject(projectRootFrom(given), this.userHome);
+    }
     const inside = this.clientRoots.find((r) => this.cwd === r || this.cwd.startsWith(`${r}${path.sep}`));
     // Claude Code reports the folder it was opened in, which can be a subfolder: go up to its git root too.
     const picked = projectRootFrom(inside ?? this.clientRoots[0] ?? this.cwd);
     return assertProject(picked, this.userHome);
   }
 
-  get out(): string {
-    return this.explicitOut ?? path.join(this.root, '.faber-atlas');
+  private outFor(argRoot?: unknown): string {
+    const hasArg = typeof argRoot === 'string' && argRoot.trim() !== '';
+    return this.explicitOut && (!hasArg || this.explicitRoot) ? this.explicitOut : path.join(this.resolveRoot(argRoot), '.faber-atlas');
+  }
+
+  /** Set by serveMcp: sends a new roots/list request (and makes calls wait for it). */
+  requestRoots?: () => void;
+
+  /** True when the project can only come from the client: no --root, no root argument, no roots yet, start folder not a project. */
+  private needsClientRoots(args: Record<string, unknown>): boolean {
+    if (this.explicitRoot || (typeof args.root === 'string' && args.root.trim()) || this.clientRoots.length) return false;
+    try {
+      this.resolveRoot();
+      return false;
+    } catch {
+      return this.clientHasRoots;
+    }
   }
 
   /** A `roots/list` request is on its way; tool calls wait for its answer (at most `timeoutMs`). */
@@ -268,14 +315,16 @@ export class McpHandler {
     this.releaseRoots?.();
   }
 
-  private async loadIndex(): Promise<{ map: CodeMap; topology: Topology }> {
-    if (this.fresh) return ensureFreshIndex(this.root, this.out);
-    return { map: readCodeMap(this.out), topology: readTopology(this.out) };
+  private async loadIndex(root: string, out: string): Promise<{ map: CodeMap; topology: Topology }> {
+    if (this.fresh) return ensureFreshIndex(root, out);
+    return { map: readCodeMap(out), topology: readTopology(out) };
   }
 
   /** Tool calls run one at a time, so two scans never write the same index together. */
   callToolQueued(name: string, args: Record<string, unknown> = {}) {
     const run = this.queue.then(async () => {
+      // Roots that came late, or empty at first: ask again before giving up on the project.
+      if (this.needsClientRoots(args)) this.requestRoots?.();
       await this.rootsWaiter;
       return this.callTool(name, args);
     });
@@ -283,10 +332,10 @@ export class McpHandler {
     return run;
   }
 
-  private record(data: { tool: string; zoom?: number; durationMs: number; responseTokens: number; ok: boolean }): void {
+  private record(argRoot: unknown, data: { tool: string; zoom?: number; durationMs: number; responseTokens: number; ok: boolean }): void {
     let out: string;
     try {
-      out = this.out;
+      out = this.outFor(argRoot);
     } catch {
       return; // No project folder: nothing to log into.
     }
@@ -297,7 +346,8 @@ export class McpHandler {
     const started = Date.now();
     const zoom = name === 'map' ? (asNumber(args.zoom) ?? 1) : undefined;
     try {
-      const { map, topology } = await this.loadIndex();
+      const root = this.resolveRoot(args.root);
+      const { map, topology } = await this.loadIndex(root, this.outFor(args.root));
       let text: string;
       switch (name) {
         case 'map': {
@@ -351,14 +401,14 @@ export class McpHandler {
             maxNestingDepth: asNumber(args.maxNestingDepth),
             minDuplicateLines: asNumber(args.minDuplicateLines),
           });
-          const report = health(map, topology, this.root, limits, PACKS);
+          const report = health(map, topology, root, limits, PACKS);
           text = JSON.stringify(report, null, 2);
           break;
         }
         default:
           throw new Error(`Unknown tool: ${name}`);
       }
-      this.record({
+      this.record(args.root, {
         tool: metricToolName(name),
         zoom,
         durationMs: Date.now() - started,
@@ -368,7 +418,7 @@ export class McpHandler {
       return { content: [{ type: 'text', text }] };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.record({
+      this.record(args.root, {
         tool: metricToolName(name),
         zoom,
         durationMs: Date.now() - started,
@@ -426,11 +476,14 @@ export async function serveMcp(options: McpServerOptions = {}): Promise<void> {
   const send = (msg: unknown) => output.write(`${JSON.stringify(msg)}\n`);
   const pending: Array<Promise<void>> = [];
   let rootsRequest = 0;
+  const log = (msg: string) => (options.log ?? ((m: string) => process.stderr.write(`faber-atlas mcp: ${m}\n`)))(msg);
   const askRoots = () => {
     if (!handler.clientHasRoots || options.root !== undefined) return;
     handler.expectRoots();
     send({ jsonrpc: '2.0', id: `faber-atlas-roots-${++rootsRequest}`, method: 'roots/list' });
   };
+  handler.requestRoots = askRoots;
+  log(`started in ${options.cwd ?? process.cwd()}${options.root ? ` (--root ${options.root})` : ''}`);
 
   for await (const rawLine of rl) {
     const line = rawLine.trim();
@@ -445,11 +498,16 @@ export async function serveMcp(options: McpServerOptions = {}): Promise<void> {
     // The client's answer to our roots/list request.
     if (req.method === undefined && typeof req.id === 'string' && req.id.startsWith('faber-atlas-roots-')) {
       handler.setClientRoots(req.error ? {} : req.result);
+      log(req.error ? 'the client could not list its workspace roots' : `client workspace roots: ${rootsToPaths(req.result).join(', ') || '(none)'}`);
       continue;
     }
     if (req.method === 'notifications/initialized' || req.method === 'notifications/roots/list_changed') {
       askRoots();
       continue;
+    }
+    if (req.method === 'initialize') {
+      const caps = (req.params?.capabilities ?? {}) as { roots?: unknown };
+      log(caps.roots ? 'client can list workspace roots' : 'client does not list workspace roots; calls need a root argument outside a project');
     }
     // Answered without blocking the reader, so a roots/list answer can arrive while a tool call waits for it.
     const done = handler.handleMessage(req).then((resp) => {

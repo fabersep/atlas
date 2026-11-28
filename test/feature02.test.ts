@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { BACKUP_SUFFIX, BLOCK_END, BLOCK_START, entryRoot, planOrApplyInit } from '../src/init/init.js';
 import { claudeScoutFilePath, readCurrentScoutConfigs, SCOUT_BLOCK_START, setScoutConfig } from '../src/init/scout.js';
-import { McpHandler, projectRootFrom, serveMcp } from '../src/mcp/server.js';
+import { MCP_TOOLS, McpHandler, projectRootFrom, serveMcp } from '../src/mcp/server.js';
 import { runDoctor } from '../src/metrics/doctor.js';
 import { appendMetric, metricsPath, readMetrics } from '../src/metrics/log.js';
 import { computeStats, formatShareCard } from '../src/metrics/stats.js';
@@ -366,4 +366,56 @@ test('02/AC-16: a tool name Atlas does not know is logged as "unknown"', async (
 test('02/AC-17: --version prints the package version', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')) as { version: string };
   assert.equal(execFileSync('node', [CLI, '--version'], { encoding: 'utf8' }).trim(), pkg.version);
+});
+
+test('02/AC-20: a call can name its project with "root" when the server starts outside it', async () => {
+  const home = tempDir();
+  const repo = fs.realpathSync(tempDir());
+  writeFiles(repo, { '.git/HEAD': 'ref: refs/heads/main\n', 'src/a.ts': 'export function alpha(): number { return 1; }\n' });
+  const handler = new McpHandler({ cwd: '/', userHome: home });
+
+  const refused = await handler.callTool('map', { zoom: 1 });
+  assert.equal(refused.isError, true);
+  assert.ok(refused.content[0].text.includes('call this tool again with "root"'), refused.content[0].text);
+
+  const named = await handler.callTool('map', { zoom: 1, root: path.join(repo, 'src') });
+  assert.equal(named.isError, undefined, named.content[0].text);
+  assert.ok(named.content[0].text.includes('a.ts'));
+  assert.ok(fs.existsSync(path.join(repo, '.faber-atlas', 'ast_code_map.json')), 'the index goes to the git root');
+
+  for (const bad of ['src', home, '/']) {
+    const res = await handler.callTool('map', { zoom: 0, root: bad });
+    assert.equal(res.isError, true, `root ${bad} is refused`);
+  }
+  assert.ok(MCP_TOOLS.every((t) => 'root' in t.inputSchema.properties), 'every tool takes root');
+});
+
+test('02/AC-20: roots that arrive empty at first are asked for again on the next call', async () => {
+  const home = tempDir();
+  const repo = fs.realpathSync(tempDir());
+  writeFiles(repo, { 'b.ts': 'export const b = 2;\n' });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const lines: Array<{ id?: unknown; method?: string; result?: { content?: Array<{ text: string }> } }> = [];
+  const logs: string[] = [];
+  output.on('data', (d: Buffer) => d.toString().split('\n').filter(Boolean).forEach((l) => lines.push(JSON.parse(l))));
+  const served = serveMcp({ input, output, cwd: '/', userHome: home, log: (m) => logs.push(m) });
+  const send = (m: unknown) => input.write(`${JSON.stringify(m)}\n`);
+  const tick = () => new Promise((r) => setTimeout(r, 50));
+  send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { capabilities: { roots: {} } } });
+  send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  await tick();
+  const first = lines.filter((l) => l.method === 'roots/list');
+  assert.equal(first.length, 1);
+  send({ jsonrpc: '2.0', id: first[0].id, result: { roots: [] } });
+  await tick();
+  send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'map', arguments: { zoom: 1 } } });
+  await tick();
+  const again = lines.filter((l) => l.method === 'roots/list');
+  assert.equal(again.length, 2, 'asked again when the call could not find a project');
+  send({ jsonrpc: '2.0', id: again[1].id, result: { roots: [{ uri: pathToFileURL(repo).href }] } });
+  input.end();
+  await served;
+  assert.ok(lines.find((l) => l.id === 2)?.result?.content?.[0].text.includes('b.ts'));
+  assert.ok(logs.some((m) => m.startsWith('started in /')) && logs.some((m) => m.includes('client workspace roots')), logs.join('\n'));
 });

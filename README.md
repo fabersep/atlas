@@ -102,7 +102,7 @@ TypeScript and JavaScript (including React), Dart and Flutter, C# and .NET, plus
 ## Common questions
 
 **Does it slow my assistant down or cost more?**
-It is meant to do the opposite: one short answer from the map replaces many file reads. Its tool descriptions add about 1,000 tokens to a chat.
+It is meant to do the opposite: one short answer from the map replaces many file reads. Its tool descriptions add about 1,200 tokens to a chat.
 
 **What does it put in my project?**
 Only a `.faber-atlas/` folder with the map, which git ignores. The setup itself lives in your user folder (your AI tools' settings and the Scout), not in your projects.

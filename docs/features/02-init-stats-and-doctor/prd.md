@@ -18,7 +18,8 @@ Developers adopting Atlas need three things beyond the core engine:
 - **FR-01 (Multi-Agent Init — Direct Apply, Preview, Scout & Undo):**
   - `faber-atlas init` auto-detects installed agent environments (Claude Code, Antigravity, Cursor) or accepts explicit `--engine` flags (also `claude-desktop`).
   - Init runs once and serves every project (`02/AC-12`): each tool gets one global entry with no project pinned (`npx -y @fabersep/atlas mcp`; Claude Code: top-level `mcpServers` in `~/.claude.json`, Antigravity: `~/.gemini/config/mcp_config.json`, Cursor: `~/.cursor/mcp.json`). Per-project entries an earlier build wrote (`projects[<root>].mcpServers` in `~/.claude.json`) are removed. Running init again, in any folder, changes nothing. Claude Desktop has no project folder, so its entry keeps `--root` and init says which project it maps and which it mapped before.
-  - The MCP server finds the project itself (`02/AC-18`): `--root` when given; else the nearest folder with `.git` at or above the client's workspace root from MCP `roots/list` (the one holding the start folder, or the first), or at or above the folder the tool started it in. It never maps the user's home folder or the file system root (`02/AC-19`): such a call returns an error that says to open a project folder.
+  - The MCP server finds the project itself (`02/AC-18`): `--root` when given; else the nearest folder with `.git` at or above the client's workspace root from MCP `roots/list` (the one holding the start folder, or the first), or at or above the folder the tool started it in. It never maps the user's home folder or the file system root (`02/AC-19`): such a call returns an error that tells the agent to call again with `root`.
+  - Every MCP tool takes an optional `root` (absolute project path) for clients that start the server outside the project, such as the Antigravity app, which starts it in `/` (`02/AC-20`). It goes up to the git root like any other start folder and is refused when relative, missing, the home folder or `/`. When the client can list roots but none have given a project yet, the server asks again before the call. The server writes its start folder and the client's roots to stderr, which clients keep in their MCP logs. The Antigravity Scout block tells the agent to always pass `root`.
   - A config file that is not plain JSON (comments, a half-written file) is never rewritten: init leaves it as it is and prints the entry to add by hand (`02/AC-13`). The `.bak` backup keeps the original file's permissions (`02/AC-14`).
   - Applies directly by default (creating a `<file>.faber-atlas.bak` backup on first edit of any existing file), wiring the `faber-atlas` MCP server and installing default read-only Scout configs in the user's own folders, so they apply in every project (`claude-code`: `~/.claude/agents/atlas-scout.md` with `model: haiku`, `effort: low`; `antigravity`: managed Scout block in its global rules `~/.gemini/GEMINI.md` with `Model: "flash"`). Pass `--no-scout` to skip Scout setup.
   - `--preview` (alias `--dry-run`) prints planned Before/After changes without modifying files.
@@ -54,7 +55,7 @@ Developers adopting Atlas need three things beyond the core engine:
 
 | Requirement | Acceptance Criteria |
 | :--- | :--- |
-| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19` |
+| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20` |
 | FR-01b | `02/AC-11` |
 | FR-02 | `02/AC-05`, `02/AC-06`, `02/AC-15` |
 | FR-03 | `02/AC-07`, `02/AC-08`, `02/AC-16` |

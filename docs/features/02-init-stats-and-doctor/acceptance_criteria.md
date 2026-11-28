@@ -58,7 +58,13 @@ last_updated: 2026-11-28
 ### 02/AC-19: The server never maps the whole home folder
 - **GIVEN** an AI tool started in the user's home folder (or the file system root) outside any project
 - **WHEN** it calls an Atlas tool
-- **THEN** the call returns an error saying to open a project folder (or pass `--root`), and no index is written.
+- **THEN** the call returns an error that tells the agent to call again with `root` set to the project's absolute path (or to open a project folder, or pass `--root`), and no index is written.
+
+### 02/AC-20: A call can name its project when the server starts outside it
+- **GIVEN** a client that starts the server in `/` (as the Antigravity app does)
+- **WHEN** an agent calls a tool with `root` set to an absolute folder inside a project
+- **THEN** Atlas maps the git root at or above that folder and writes the index there; a relative path, a missing folder, the home folder or `/` is refused
+- **AND** when the client can list workspace roots but its first answer gave no project, the server asks again before the next call and uses the answer.
 
 ### 02/AC-17: The CLI prints its version
 - **GIVEN** an installed `faber-atlas`
