@@ -104,6 +104,10 @@ class Guards(unittest.TestCase):
                                                                        servers=[("faber-atlas", "connected")])))
         self.assertIsNone(suite.guard_session("D", self.S["D"], ev_init(tools=("Agent",), agents=("explore",))))
 
+    def test_ac35_other_servers_are_invalid(self):
+        self.assertIn("unexpected", suite.guard_session("C", self.S["C"], ev_init(
+            tools=("Agent",), agents=("atlas-scout",), servers=[("faber-atlas", "connected"), ("claude.ai Docs", "pending")])))
+
     def test_project_plugin_must_be_off(self):
         self.assertIn("plugin", suite.guard_session("A", self.S["A"], ev_init(plugins=("n8n",))))
 

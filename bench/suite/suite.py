@@ -172,6 +172,9 @@ def guard_session(setup_id, setup, init):
     d = scoring.diagnostics([init])
     servers = {s.get("name"): s.get("status") for s in init.get("mcp_servers") or []}
     atlas = "faber-atlas" in servers and servers["faber-atlas"] not in ("failed", "disconnected")
+    others = sorted(n for n in servers if n != "faber-atlas")
+    if others:
+        return f"unexpected tool servers in setup {setup_id}: {others}"
     if setup["atlas"] and not atlas:
         return f"Atlas tools missing in setup {setup_id} (servers: {servers})"
     if not setup["atlas"] and atlas:
@@ -250,7 +253,7 @@ def installed_fingerprints(home):
 
 # ---------- one session ----------
 
-def claude_cmd(suite, setup_id, prompt, pin):
+def claude_cmd(suite, setup_id, prompt, pin, home):
     setup = suite["setups"][setup_id]
     disallowed = list(suite["disallowed_tools"])
     if setup["subagent"] is None:
@@ -259,8 +262,12 @@ def claude_cmd(suite, setup_id, prompt, pin):
            "--output-format", "stream-json", "--verbose", "--include-hook-events", "--no-session-persistence",
            "--setting-sources", "user,project", "--permission-mode", "bypassPermissions",
            "--settings", json.dumps(pin.get("settings_override") or {}), "--disallowedTools", *disallowed]
-    if not setup["atlas"]:
-        cmd += ["--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {}})]
+    # Only the servers the setup defines: none for A/D, exactly the entry `init` wrote for B/C. Without this the
+    # account's claude.ai connectors would load in B/C only.
+    servers = {}
+    if setup["atlas"]:
+        servers = {"faber-atlas": json.load(open(os.path.join(home, ".claude.json")))["mcpServers"]["faber-atlas"]}
+    cmd += ["--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": servers})]
     return cmd
 
 
@@ -346,7 +353,7 @@ def do_run(suite, project, tasks, task, setup_id, checkout, out_dir, dry, tracke
                 return ("dry", "start event passed the setup guard")
             return None
 
-        cmd = claude_cmd(suite, setup_id, task["prompt"], pin)
+        cmd = claude_cmd(suite, setup_id, task["prompt"], pin, home)
         lines, status, reason, wall = run_session(cmd, checkout, clean_env(home), suite["run_timeout_s"], on_init)
         with gzip.open(os.path.join(out_dir, f"{task['id']}__{setup_id}.transcript.jsonl.gz"), "wt") as f:
             f.writelines(lines)
