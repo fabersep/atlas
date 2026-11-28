@@ -12,7 +12,7 @@ All query commands read artifacts from `--out` (default `./.faber-atlas`) withou
 
 ```bash
 # Auto-detect engines, wire MCP + default Scout (with .bak backups)
-faber-atlas init [--root <dir>] [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--agents-md]
+faber-atlas init [--root <dir>] [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--agents-md]
 faber-atlas init --preview          # dry-run diff without writing
 faber-atlas init --undo             # cleanly remove Atlas MCP, Scout & managed blocks
 
@@ -32,6 +32,9 @@ faber-atlas stats --share           # anonymized Markdown benchmark card
 ```bash
 # Incremental Tree-sitter scan (parses only modified files unless --full)
 faber-atlas scan <folder> [--out <dir>] [--exclude <path>]... [--full] [--json]
+
+# Fast structural search across symbols, files, routes, events, and jobs
+faber-atlas search <query> [--folder <dir>] [--limit <12>] [--include-tests] [--fresh] [--json]
 
 # Layered zoom map (0: folders + roles, 1: files + top-level symbols, 2: method-level)
 faber-atlas map [<subfolder or file>] [--zoom 0|1|2] [--include-tests] [--fields] [--full] [--depth <n>] [--folders] [--fresh]

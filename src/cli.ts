@@ -17,6 +17,7 @@ import {
   type EffortLevel,
   type ScoutEngine,
 } from './init/scout.js';
+import { preGrepEnrich, type PreToolUseInput } from './context/pre-grep.js';
 import { ensureFreshIndex, projectRootFrom, serveMcp } from './mcp/server.js';
 import { formatDoctor, runDoctor } from './metrics/doctor.js';
 import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
@@ -24,6 +25,7 @@ import { readCodeMap, readTopology } from './outputs.js';
 import { flow, impact, renderFlow, UnknownSymbolError } from './queries/flow.js';
 import { renderMap, type ZoomLevel } from './queries/map.js';
 import { neighborhood } from './queries/neighborhood.js';
+import { renderSearch, search } from './queries/search.js';
 import { scan } from './scan/scan.js';
 import { briefsText, neighborhoodList, neighborhoodText } from './text/briefs.js';
 import type { ScanSummary } from './model.js';
@@ -59,18 +61,23 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
   health-compare <before.json> <after.json> [--json]
         What changed between two health reports made with the same limits: limits crossed, new
         duplicates, new cycles, and the totals before and after.
+  search <query> [--folder <dir>] [--limit <n>] [--include-tests] [--out <dir>] [--fresh] [--json]
+        Fast structural search across symbols, files, HTTP routes, events, and jobs.
+  pre-grep
+        Claude Code PreToolUse hook for Grep: reads hook JSON on stdin and enriches Grep with Atlas matches.
   mcp [--root <folder>] [--out <dir>] [--no-fresh]
-        Start a stdio MCP server exposing map, brief, neighborhood, flow, impact, hubs, and health.
+        Start a stdio MCP server exposing search, map, brief, neighborhood, flow, impact, hubs, and health.
         Without --root it maps the project the AI tool has open (its workspace root, else the git
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
-  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
+  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
         One-time setup for every project: the MCP server and a read-only Scout for Claude Code,
         Antigravity and Cursor (Claude Desktop with --engine claude-desktop, mapping --root).
         Applies directly (with .faber-atlas.bak backups); --preview shows the changes without writing,
         --undo removes them. --agents-md also adds a navigation block to this project's AGENTS.md.
-        For Claude Code it also adds a short Atlas block to ~/.claude/CLAUDE.md (--no-rules skips it) and
-        allows Atlas's read-only tools in ~/.claude/settings.json (--no-allow skips it).
+        For Claude Code it also adds a short Atlas block to ~/.claude/CLAUDE.md (--no-rules skips it),
+        allows Atlas's read-only tools (--no-allow skips it), and installs a PreToolUse Grep enrich hook
+        in ~/.claude/settings.json (--no-hooks skips it).
   scout [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
         Inspect or configure the read-only Scout model and reasoning effort per environment.
         Run interactively without flags to pick from supported tiers, or pass --model/--effort directly.
@@ -90,7 +97,7 @@ const LIMIT_FLAGS = {
 } as const;
 const VALUE_FLAGS = new Set([
   'out', 'exclude', 'depth', 'budget', 'top', 'root', 'zoom', 'engine', 'days',
-  'model', 'effort', 'scout-model', 'scout-effort',
+  'model', 'effort', 'scout-model', 'scout-effort', 'limit', 'folder',
   ...Object.values(LIMIT_FLAGS),
 ]);
 
@@ -242,6 +249,32 @@ async function main(argv: string[]): Promise<number> {
     case 'hubs': return runHubs(args);
     case 'health': return runHealth(args);
     case 'health-compare': return runHealthCompare(args);
+    case 'search': {
+      const q = args.positional.slice(1).join(' ');
+      if (!q.trim()) { console.error('search needs a query.'); return 2; }
+      const result = search(await loadMap(args), q, {
+        folder: value(args, 'folder'),
+        limit: numberValue(args, 'limit'),
+        includeTests: args.flags.has('include-tests'),
+      });
+      if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
+      else console.log(renderSearch(result));
+      return 0;
+    }
+    case 'pre-grep': {
+      let input: PreToolUseInput = {};
+      if (!process.stdin.isTTY) {
+        try {
+          const raw = fs.readFileSync(0, 'utf8');
+          input = raw.trim() ? (JSON.parse(raw) as PreToolUseInput) : {};
+        } catch {
+          input = {};
+        }
+      }
+      if (input.cwd === undefined) input = { ...input, cwd: process.cwd() };
+      console.log(await preGrepEnrich(input));
+      return 0;
+    }
     case 'mcp':
       await serveMcp({
         root: value(args, 'root'),
@@ -264,6 +297,7 @@ async function main(argv: string[]): Promise<number> {
         agentsMd: args.flags.has('agents-md'),
         rules: !args.flags.has('no-rules'),
         allow: !args.flags.has('no-allow'),
+        hooks: !args.flags.has('no-hooks'),
         scout: !args.flags.has('no-scout'),
         scoutModel: value(args, 'scout-model'),
         scoutEffort,

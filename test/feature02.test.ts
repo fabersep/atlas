@@ -460,7 +460,7 @@ test('02/AC-22: Claude Code allows Atlas tools without a prompt; other rules are
   assert.deepEqual(undone.permissions.allow, ['Bash(ls:*)']);
 
   const skipped = tempDir();
-  planOrApplyInit({ userHome: skipped, engines: ['claude-code'], allow: false });
+  planOrApplyInit({ userHome: skipped, engines: ['claude-code'], allow: false, hooks: false });
   assert.equal(fs.existsSync(path.join(skipped, '.claude', 'settings.json')), false);
 
   const agy = planOrApplyInit({ userHome: tempDir(), engines: ['antigravity'], preview: true });
