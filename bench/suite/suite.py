@@ -221,7 +221,9 @@ def install_setup(suite, setup_id, home, project_dir):
         json.dump(conf, open(cj, "w"), indent=2)
         sp = os.path.join(cdir, "settings.json")
         if os.path.exists(sp):
-            open(sp, "w").write(open(sp).read().replace("npx -y @fabersep/atlas", f"{node} {ATLAS_CLI}"))
+            text = open(sp).read()
+            with open(sp, "w") as f:
+                f.write(text.replace("npx -y @fabersep/atlas", f"{node} {ATLAS_CLI}"))
     # static checks of what was installed
     rules = open(os.path.join(cdir, "CLAUDE.md")).read() if os.path.exists(os.path.join(cdir, "CLAUDE.md")) else ""
     settings = open(os.path.join(cdir, "settings.json")).read() if os.path.exists(os.path.join(cdir, "settings.json")) else ""
