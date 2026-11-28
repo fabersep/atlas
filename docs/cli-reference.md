@@ -77,6 +77,8 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 
 The entries carry no project path. The server works out which project to map each time a tool starts it: the workspace the tool reports (MCP `roots/list`), otherwise the git root above the folder the tool started in. It refuses to map your whole home folder. A tool that starts the server outside the project (the Antigravity app starts it in `/`) names the project per call: every MCP tool takes an optional `root` (absolute path), and the Scout instructions tell the agent to pass it. The server logs its start folder and the client's roots to stderr (the tool's MCP log). Claude Desktop has no project folder, so its entry is pinned with `--root`.
 
+Claude Code and Antigravity also get a session-start hook (`~/.claude/settings.json` `hooks.SessionStart`; `~/.gemini/config/hooks.json`) that runs `npx -y @fabersep/atlas context --hook <tool>` and puts the project's zoom 0 map in front of the model (`--no-hooks` skips it).
+
 Every edited file gets a `<file>.faber-atlas.bak` copy the first time (same permissions as the original). A config file with comments or broken JSON is never rewritten; init prints the entry to add by hand instead. `faber-atlas init --undo` removes only Atlas's entries. The index lives in `<project>/.faber-atlas/`, which ignores itself in git.
 
 ## Manual MCP Setup Snippets

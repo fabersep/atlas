@@ -60,9 +60,21 @@ interface JsonRpcResponse {
 /** Kept short: it is repeated in all seven tool schemas. */
 const ROOT_DESCRIPTION = 'Absolute project path; pass it when Atlas asks for it.';
 
+/** Shown by clients in the system prompt even while tool schemas are deferred (02/AC-23). */
+export const SERVER_INSTRUCTIONS =
+  'FaberSEP Atlas maps the project the tool has open: files, symbols with signatures, calls, events and jobs. ' +
+  'To find code, use these tools before Grep, Glob or reading files: map (zoom 0, then zoom 1 on a folder) to locate ' +
+  'files and symbols, flow to see what a function calls, impact to see what calls it and what a change breaks, brief ' +
+  'for signatures. Use Grep and Read for exact text or when Atlas has no answer. If a call says the folder is not a ' +
+  'project, call again with root set to the absolute project path.';
+
+/** Claude Code keeps tools marked like this loaded instead of deferring them behind ToolSearch. */
+const ALWAYS_LOAD = { 'anthropic/alwaysLoad': true } as const;
+
 export const MCP_TOOLS = [
   {
     name: 'map',
+    _meta: ALWAYS_LOAD,
     description: 'Layered structural map of the codebase. Start with zoom=0 (~200 tokens) to see folders and roles, then zoom=1 on relevant folders (files + top-level symbols, tests excluded) before calling brief, flow, or impact.',
     inputSchema: {
       type: 'object',
@@ -106,6 +118,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'flow',
+    _meta: ALWAYS_LOAD,
     description: 'Trace downstream execution flow from a symbol (e.g. "AuthController.changePassword", "OrderService.place", "event:OrderPlaced", "job:SendReceipt") across calls, inherited fields, interface implementations, @OnEvent, @OnJob, and C# MediatR handlers.',
     inputSchema: {
       type: 'object',
@@ -120,6 +133,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'impact',
+    _meta: ALWAYS_LOAD,
     description: 'Trace upstream callers and entrypoints (HTTP routes, events, jobs) that reach a symbol.',
     inputSchema: {
       type: 'object',
@@ -445,6 +459,7 @@ export class McpHandler {
           protocolVersion: clientVersion,
           capabilities: { tools: {} },
           serverInfo: { name: 'faber-atlas', version: GENERATOR_VERSION },
+          instructions: SERVER_INSTRUCTIONS,
         },
       };
     }

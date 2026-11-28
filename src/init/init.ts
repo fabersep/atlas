@@ -37,7 +37,7 @@ export interface EngineSpec {
 
 export interface FilePlan {
   filePath: string;
-  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules' | 'rules' | 'permissions';
+  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules' | 'rules' | 'permissions' | 'hooks';
   engine: EngineName | 'project';
   before: string | null;
   after: string;
@@ -68,6 +68,8 @@ export interface InitOptions {
   rules?: boolean;
   /** Let Atlas's read-only tools run without a prompt in Claude Code (default: true; `--no-allow`). */
   allow?: boolean;
+  /** Install the session-start hook that shows the project's map (default: true; `--no-hooks`). */
+  hooks?: boolean;
 }
 
 export interface InitResult {
@@ -164,20 +166,66 @@ export function removeBlock(existing: string, start: string, end: string): strin
   return next ? `${next}\n` : '';
 }
 
-/** `permissions.allow` with Atlas's rule added or removed; `before` itself when nothing changes. */
-function editAllowRule(before: string | null, obj: JsonObject, undo: boolean): string {
+export const HOOK_MARK = '@fabersep/atlas context';
+export const hookCommand = (engine: 'claude-code' | 'antigravity') => `npx -y ${HOOK_MARK} --hook ${engine}`;
+
+export function antigravityHooksPath(userHome: string): string {
+  return path.join(userHome, '.gemini', 'config', 'hooks.json');
+}
+
+const isAtlasHookGroup = (g: unknown): boolean =>
+  isObject(g) && Array.isArray(g.hooks) && g.hooks.some((h) => isObject(h) && typeof h.command === 'string' && h.command.includes(HOOK_MARK));
+
+/**
+ * Claude Code's settings: Atlas's allow rule (02/AC-22) and its SessionStart hook (02/AC-24), added or removed
+ * together in one edit of the file; `before` itself when nothing changes.
+ */
+function editClaudeSettings(before: string | null, obj: JsonObject, opts: { undo: boolean; allow: boolean; hook: boolean }): string {
+  let changed = false;
   const perms = isObject(obj.permissions) ? obj.permissions : undefined;
   const allow = perms && Array.isArray(perms.allow) ? (perms.allow as unknown[]) : undefined;
-  const has = !!allow?.includes(CLAUDE_ALLOW_RULE);
+  const hasRule = !!allow?.includes(CLAUDE_ALLOW_RULE);
+  if (opts.allow) {
+    if (opts.undo && hasRule) {
+      perms!.allow = allow!.filter((r) => r !== CLAUDE_ALLOW_RULE);
+      changed = true;
+    } else if (!opts.undo && !hasRule) {
+      const nextPerms: JsonObject = perms ?? {};
+      nextPerms.allow = [...(allow ?? []), CLAUDE_ALLOW_RULE];
+      obj.permissions = nextPerms;
+      changed = true;
+    }
+  }
+  if (opts.hook) {
+    const hooks = isObject(obj.hooks) ? obj.hooks : undefined;
+    const groups = hooks && Array.isArray(hooks.SessionStart) ? (hooks.SessionStart as unknown[]) : undefined;
+    const hasHook = !!groups?.some(isAtlasHookGroup);
+    if (opts.undo && hasHook) {
+      const rest = groups!.filter((g) => !isAtlasHookGroup(g));
+      if (rest.length) hooks!.SessionStart = rest;
+      else delete hooks!.SessionStart;
+      if (Object.keys(hooks!).length === 0) delete obj.hooks;
+      changed = true;
+    } else if (!opts.undo && !hasHook) {
+      const nextHooks: JsonObject = hooks ?? {};
+      nextHooks.SessionStart = [...(groups ?? []), { hooks: [{ type: 'command', command: hookCommand('claude-code'), timeout: 60 }] }];
+      obj.hooks = nextHooks;
+      changed = true;
+    }
+  }
+  return changed || before === null ? `${JSON.stringify(obj, null, 2)}\n` : before;
+}
+
+/** Antigravity's global hooks.json: one named "faber-atlas" hook with a SessionStart handler (02/AC-24). */
+function editAntigravityHooks(before: string | null, obj: JsonObject, undo: boolean): string {
   if (undo) {
-    if (!has || before === null) return before ?? '';
-    perms!.allow = allow!.filter((r) => r !== CLAUDE_ALLOW_RULE);
+    if (!('faber-atlas' in obj) || before === null) return before ?? '';
+    delete obj['faber-atlas'];
     return `${JSON.stringify(obj, null, 2)}\n`;
   }
-  if (has && before !== null) return before;
-  const nextPerms: JsonObject = perms ?? {};
-  nextPerms.allow = [...(allow ?? []), CLAUDE_ALLOW_RULE];
-  obj.permissions = nextPerms;
+  const want = { SessionStart: [{ type: 'command', command: hookCommand('antigravity'), timeout: 60 }] };
+  if (before !== null && JSON.stringify(obj['faber-atlas']) === JSON.stringify(want)) return before;
+  obj['faber-atlas'] = want;
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
@@ -398,14 +446,18 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       );
     }
 
-    if (engineName === 'claude-code' && options.allow !== false) {
+    const withHook = options.hooks !== false;
+    if (engineName === 'claude-code' && (options.allow !== false || withHook)) {
       const settingsFile = claudeSettingsPath(userHome);
       const sBefore = readOrNull(settingsFile);
       const sParsed = parseConfig(sBefore);
       if (sParsed === null) {
-        notes.push(`${settingsFile} is not plain JSON, so it was left unchanged. To skip Atlas's permission prompts, add "${CLAUDE_ALLOW_RULE}" to permissions.allow.`);
+        notes.push(
+          `${settingsFile} is not plain JSON, so it was left unchanged. To skip Atlas's permission prompts, add "${CLAUDE_ALLOW_RULE}" to permissions.allow; ` +
+            `for the map at session start, add a SessionStart hook running "${hookCommand('claude-code')}".`,
+        );
       } else {
-        const sAfter = editAllowRule(sBefore, sParsed, undo);
+        const sAfter = editClaudeSettings(sBefore, sParsed, { undo, allow: options.allow !== false, hook: withHook });
         plans.push({
           filePath: settingsFile,
           kind: 'permissions',
@@ -413,6 +465,25 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
           before: sBefore,
           after: sAfter,
           changed: (sBefore ?? '') !== sAfter && !(undo && sBefore === null),
+        });
+      }
+    }
+
+    if (engineName === 'antigravity' && withHook) {
+      const hooksFile = antigravityHooksPath(userHome);
+      const hBefore = readOrNull(hooksFile);
+      const hParsed = parseConfig(hBefore);
+      if (hParsed === null) {
+        notes.push(`${hooksFile} is not plain JSON, so it was left unchanged. For the map at session start, add a "faber-atlas" SessionStart hook running "${hookCommand('antigravity')}".`);
+      } else {
+        const hAfter = editAntigravityHooks(hBefore, hParsed, undo);
+        plans.push({
+          filePath: hooksFile,
+          kind: 'hooks',
+          engine: 'antigravity',
+          before: hBefore,
+          after: hAfter,
+          changed: (hBefore ?? '') !== hAfter && !(undo && hBefore === null),
         });
       }
     }

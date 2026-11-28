@@ -19,6 +19,7 @@ import {
 } from './init/scout.js';
 import { ensureFreshIndex, projectRootFrom, serveMcp } from './mcp/server.js';
 import { formatDoctor, runDoctor } from './metrics/doctor.js';
+import { sessionContext, type HookEngine, type HookInput } from './context/session.js';
 import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
 import { readCodeMap, readTopology } from './outputs.js';
 import { flow, impact, renderFlow, UnknownSymbolError } from './queries/flow.js';
@@ -64,16 +65,20 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
         Without --root it maps the project the AI tool has open (its workspace root, else the git
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
-  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
+  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
         One-time setup for every project: the MCP server and a read-only Scout for Claude Code,
         Antigravity and Cursor (Claude Desktop with --engine claude-desktop, mapping --root).
         Applies directly (with .faber-atlas.bak backups); --preview shows the changes without writing,
         --undo removes them. --agents-md also adds a navigation block to this project's AGENTS.md.
         For Claude Code it also adds a short Atlas block to ~/.claude/CLAUDE.md (--no-rules skips it) and
-        allows Atlas's read-only tools in ~/.claude/settings.json (--no-allow skips it).
+        allows Atlas's read-only tools in ~/.claude/settings.json (--no-allow skips it). Claude Code and
+        Antigravity get a session-start hook that shows the project's map (--no-hooks skips it).
   scout [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
         Inspect or configure the read-only Scout model and reasoning effort per environment.
         Run interactively without flags to pick from supported tiers, or pass --model/--effort directly.
+  context [--hook <claude-code|antigravity>]
+        Session-start hook: reads the tool's hook input on stdin, refreshes the project's index and prints
+        its zoom 0 map with how to dig deeper, in that tool's hook format. Prints {} outside a project.
   stats [--out <dir>] [--days <n>] [--share] [--json]
         Show local, zero-telemetry token compression, zoom sizes, scan latency, and MCP usage.
         Pass --share for a strictly anonymized Markdown benchmark card.
@@ -90,7 +95,7 @@ const LIMIT_FLAGS = {
 } as const;
 const VALUE_FLAGS = new Set([
   'out', 'exclude', 'depth', 'budget', 'top', 'root', 'zoom', 'engine', 'days',
-  'model', 'effort', 'scout-model', 'scout-effort',
+  'model', 'effort', 'scout-model', 'scout-effort', 'hook',
   ...Object.values(LIMIT_FLAGS),
 ]);
 
@@ -264,6 +269,7 @@ async function main(argv: string[]): Promise<number> {
         agentsMd: args.flags.has('agents-md'),
         rules: !args.flags.has('no-rules'),
         allow: !args.flags.has('no-allow'),
+        hooks: !args.flags.has('no-hooks'),
         scout: !args.flags.has('no-scout'),
         scoutModel: value(args, 'scout-model'),
         scoutEffort,
@@ -317,6 +323,25 @@ async function main(argv: string[]): Promise<number> {
       const configs = readCurrentScoutConfigs(userHome);
       if (args.flags.has('json')) console.log(JSON.stringify(configs, null, 2));
       else console.log(formatScoutStatus(configs));
+      return 0;
+    }
+    case 'context': {
+      const engine = (value(args, 'hook') ?? 'claude-code') as HookEngine;
+      if (engine !== 'claude-code' && engine !== 'antigravity') {
+        console.error('context --hook must be claude-code or antigravity.');
+        return 2;
+      }
+      let input: HookInput = {};
+      if (!process.stdin.isTTY) {
+        try {
+          const raw = fs.readFileSync(0, 'utf8');
+          input = raw.trim() ? (JSON.parse(raw) as HookInput) : {};
+        } catch {
+          input = {};
+        }
+      }
+      if (input.cwd === undefined && !Array.isArray(input.workspacePaths)) input = { ...input, cwd: process.cwd() };
+      console.log(await sessionContext(engine, input));
       return 0;
     }
     case 'stats': {

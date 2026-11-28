@@ -12,6 +12,7 @@ import { runDoctor } from '../src/metrics/doctor.js';
 import { appendMetric, metricsPath, readMetrics } from '../src/metrics/log.js';
 import { computeStats, formatShareCard } from '../src/metrics/stats.js';
 import { scan } from '../src/scan/scan.js';
+import { sessionContext } from '../src/context/session.js';
 import { PACKS } from '../packs/index.js';
 import { REPO, tempDir, writeFiles } from './helpers.js';
 
@@ -460,9 +461,72 @@ test('02/AC-22: Claude Code allows Atlas tools without a prompt; other rules are
   assert.deepEqual(undone.permissions.allow, ['Bash(ls:*)']);
 
   const skipped = tempDir();
-  planOrApplyInit({ userHome: skipped, engines: ['claude-code'], allow: false });
+  planOrApplyInit({ userHome: skipped, engines: ['claude-code'], allow: false, hooks: false });
   assert.equal(fs.existsSync(path.join(skipped, '.claude', 'settings.json')), false);
+  const hookOnly = tempDir();
+  planOrApplyInit({ userHome: hookOnly, engines: ['claude-code'], allow: false });
+  const hookOnlyCfg = JSON.parse(fs.readFileSync(path.join(hookOnly, '.claude', 'settings.json'), 'utf8')) as { permissions?: unknown };
+  assert.equal(hookOnlyCfg.permissions, undefined);
 
   const agy = planOrApplyInit({ userHome: tempDir(), engines: ['antigravity'], preview: true });
   assert.ok(agy.notes.some((n) => n.includes('Always allow')));
+});
+
+test('02/AC-23: the MCP server sends instructions and keeps map, flow and impact loaded', async () => {
+  const handler = new McpHandler({ cwd: tempDir(), userHome: tempDir() });
+  const init = (await handler.handleMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })) as { result: { instructions: string } };
+  assert.ok(init.result.instructions.includes('before Grep'));
+  const loaded = MCP_TOOLS.filter((t) => (t as { _meta?: Record<string, unknown> })._meta?.['anthropic/alwaysLoad'] === true).map((t) => t.name);
+  assert.deepEqual(loaded, ['map', 'flow', 'impact']);
+});
+
+test('02/AC-24: the session-start hook shows the project map, in each tool format, and nothing outside a project', async () => {
+  const home = tempDir();
+  const repo = fs.realpathSync(tempDir());
+  writeFiles(repo, { '.git/HEAD': 'ref: refs/heads/main\n', 'src/orders/service.ts': 'export function placeOrder(): void {}\n' });
+
+  const claude = JSON.parse(await sessionContext('claude-code', { cwd: path.join(repo, 'src') }, home)) as {
+    hookSpecificOutput: { hookEventName: string; additionalContext: string };
+  };
+  assert.equal(claude.hookSpecificOutput.hookEventName, 'SessionStart');
+  assert.ok(claude.hookSpecificOutput.additionalContext.includes('orders/'));
+  assert.ok(claude.hookSpecificOutput.additionalContext.includes('ToolSearch'));
+
+  const agy = JSON.parse(await sessionContext('antigravity', { cwd: '/', workspacePaths: [repo] }, home)) as {
+    injectSteps: Array<{ systemMessage: { systemMessage: string } }>;
+  };
+  const text = agy.injectSteps[0].systemMessage.systemMessage;
+  assert.ok(text.includes('orders/') && text.includes(`root="${repo}"`));
+
+  assert.equal(await sessionContext('claude-code', { cwd: home }, home), '{}');
+  assert.equal(await sessionContext('antigravity', { cwd: '/' }, home), '{}');
+});
+
+test('02/AC-24: init installs the session hooks once, keeps other hooks, and undo removes only them', () => {
+  const home = tempDir();
+  const settings = path.join(home, '.claude', 'settings.json');
+  const agyHooks = path.join(home, '.gemini', 'config', 'hooks.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  fs.mkdirSync(path.dirname(agyHooks), { recursive: true });
+  const mine = { hooks: [{ type: 'command', command: 'echo mine' }] };
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [mine] } }));
+  fs.writeFileSync(agyHooks, JSON.stringify({ linter: { PostToolUse: [] } }));
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity'] });
+  const again = planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity'] });
+  assert.ok(again.plans.every((p) => !p.changed), 'idempotent');
+  const cfg = JSON.parse(fs.readFileSync(settings, 'utf8')) as { hooks: { SessionStart: Array<{ hooks: Array<{ command: string }> }> } };
+  assert.equal(cfg.hooks.SessionStart.length, 2);
+  assert.ok(cfg.hooks.SessionStart[1].hooks[0].command.includes('@fabersep/atlas context --hook claude-code'));
+  const agy = JSON.parse(fs.readFileSync(agyHooks, 'utf8')) as Record<string, { SessionStart?: Array<{ command: string }> }>;
+  assert.ok(agy.linter);
+  assert.ok(agy['faber-atlas'].SessionStart![0].command.includes('--hook antigravity'));
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity'], undo: true });
+  assert.deepEqual((JSON.parse(fs.readFileSync(settings, 'utf8')) as { hooks: unknown }).hooks, { SessionStart: [mine] });
+  assert.deepEqual(JSON.parse(fs.readFileSync(agyHooks, 'utf8')), { linter: { PostToolUse: [] } });
+
+  const none = tempDir();
+  planOrApplyInit({ userHome: none, engines: ['antigravity'], hooks: false });
+  assert.equal(fs.existsSync(path.join(none, '.gemini', 'config', 'hooks.json')), false);
 });

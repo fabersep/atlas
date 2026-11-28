@@ -7,6 +7,7 @@ All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](
 ### Fixed
 - The Antigravity app starts MCP servers in `/`, where Atlas refused to work. Every MCP tool now takes an optional `root` (the project's absolute path), the refusal tells the agent to call again with it, the Antigravity Scout block says to always pass it, and the server asks the client for its workspace roots again when the first answer had none. Start folder and roots are logged to stderr.
 - Claude Code almost never used Atlas on its own (0 of 4 measured questions): it shows MCP tools by name only. `init` now adds a short Atlas block to `~/.claude/CLAUDE.md` (when to use it, how to load its tools; 2 of 4 and 2 of 6 with it) and allows Atlas's read-only tools in `~/.claude/settings.json`, so they run without a prompt. `--no-rules` and `--no-allow` skip either. For Antigravity, `init` says to choose "Always allow" at the first prompt.
+- The MCP server sends usage `instructions` and keeps `map`, `flow` and `impact` loaded in Claude Code. `init` adds a session-start hook to Claude Code and Antigravity (`faber-atlas context`) that shows the project's zoom 0 map at the start of each session; in Antigravity it also gives the project path. `--no-hooks` skips it.
 - After this update, run `npx @fabersep/atlas@latest init` once more so the new instructions and the permission rule are added.
 
 ## 0.1.0 (2026-11-28)

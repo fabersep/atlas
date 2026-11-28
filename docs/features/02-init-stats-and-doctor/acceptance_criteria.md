@@ -130,3 +130,15 @@ last_updated: 2026-11-28
 - **WHEN** the user runs `faber-atlas init --engine claude-code` (twice)
 - **THEN** `permissions.allow` holds `mcp__faber-atlas` once, every other setting and rule is kept, `init --undo` removes only that rule, and `--no-allow` leaves the file untouched
 - **AND** for Antigravity, whose permission file is not documented, init says to choose "Always allow" at the first prompt.
+
+### 02/AC-23: The MCP server tells the model how to use it
+- **GIVEN** a client that connects to `faber-atlas mcp`
+- **WHEN** it sends `initialize`
+- **THEN** the result carries `instructions` (use the Atlas tools before Grep, Glob or reading files; what each tool is for; retry with `root` outside a project), and `map`, `flow` and `impact` carry `_meta["anthropic/alwaysLoad"] = true` so Claude Code keeps them loaded instead of behind ToolSearch.
+
+### 02/AC-24: A session starts with the project's map
+- **GIVEN** `init` was run for Claude Code and Antigravity
+- **WHEN** a session starts in a project (Claude Code passes `cwd`; Antigravity passes `workspacePaths`)
+- **THEN** the session-start hook (`faber-atlas context --hook <tool>`) refreshes the index and adds the zoom 0 map and how to dig deeper, in that tool's format (Claude Code `hookSpecificOutput.additionalContext`, Antigravity `injectSteps` with the project path to pass as `root`), and adds nothing outside a project
+- **AND** init adds the hook once (Claude Code: `hooks.SessionStart` in `~/.claude/settings.json`; Antigravity: a `faber-atlas` hook in `~/.gemini/config/hooks.json`), keeps the user's other hooks, `init --undo` removes only Atlas's, and `--no-hooks` skips them.
+
