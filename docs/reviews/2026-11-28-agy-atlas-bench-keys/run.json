@@ -1,0 +1,21 @@
+{
+  "topic": "atlas-bench-keys",
+  "scenario": "atlas-bench-keys",
+  "started_at": 1795902762.64223,
+  "author": {
+    "model": "claude-opus-5-5",
+    "effort": "medium"
+  },
+  "reviewer": {
+    "cli": "agy",
+    "model": "gemini-4-neon-medium"
+  },
+  "budget": 200000,
+  "rounds_per_phase": 3,
+  "phase": "discuss",
+  "repos": {
+    "/Users/k/Projects/_isolated-projects/atlas-bench-suite": "c7bc692931f111e647fa336ab25ab6629b9bf07d"
+  },
+  "ended_at": 1795902988.051579,
+  "end_reason": "budget"
+}
