@@ -37,7 +37,7 @@ Your assistant asks the map instead of searching blindly:
 3. **"What breaks if I change this?"** `impact` lists every caller, every web route and job that reaches that code, and the tests to update.
 4. **Automatic enrichment, zero friction.** `init` installs lightweight, non-blocking hooks: in **Claude Code**, whenever the assistant runs `Grep` on code, Atlas attaches matching structural symbols and call/event/job links alongside the result; in **Antigravity**, a `PreInvocation` hook injects Atlas matches for each new prompt before the first tool call. Nothing is blocked, and the assistant can skip reading whole files.
 
-Atlas also sets up an optional **Scout** helper (`haiku` in Claude Code, `flash` in Antigravity) when you want a smaller model to handle multi-step exploration.
+Atlas also sets up an optional **Scout** helper (`haiku` in Claude Code, `flash` in Antigravity): your main model hands it the looking-up and gets back only the files and lines that matter. In our Claude Code measurement it cut the cost of code questions by 45%, but the answer took about twice as long (below).
 
 ## Why you can trust it
 
@@ -102,6 +102,16 @@ All numbers below count **total** tokens, time, and accuracy of the full multi-t
 | Flutter/Dart app (288 files) | `gemini-3.8-flash-low` | 3.86M | **2.10M** | **-46%** | 4/4 → 4/4 |
 | Flutter/Dart app (288 files) | `gemini-4-hydrogen-low` | 743k | **488k** | **-34%** (-13% time) | **3/4 → 4/4** |
 | TypeScript API (157 files) | `gemini-4-hydrogen-low` | 1.09M | **859k** | **-21%** | 4/4 → 4/4 |
+
+**Claude Code Scout (`Sonnet` low + `Haiku` low Scout)**: [Outline](https://github.com/outline/outline) (2,662 files) and a private Flutter + TypeScript app (992 files). 3 trace or impact questions and 1 edit per repo, each run twice, every run a fresh session:
+
+| | Sonnet alone (Grep + Read) | + Atlas | + Atlas + Haiku Scout | Scout vs alone |
+| :--- | ---: | ---: | ---: | ---: |
+| Total cost, Scout included | $2.14 | $2.28 | **$1.34** | **-37%** (questions -45%) |
+| Wall time | **467 s** | 422 s | 926 s | +98% |
+| Correct | 16/16 | 14/16 | 15/16 | |
+
+The Scout makes code questions cheaper, not faster: Haiku searches step by step while Sonnet waits. Use it when cost matters more than waiting; on small edits it saves nothing. Setup and every Outline run: [benchmark summary](bench/results/outline-227f85c-claude-scout/SUMMARY.md).
 
 Savings are largest on multi-turn sessions and larger multi-layer codebases; on small repos or one-off single questions, gains are smaller because plain `Grep` is already fast. Use `npx @fabersep/atlas stats` to inspect compression and latency on your own project.
 
