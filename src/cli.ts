@@ -64,11 +64,13 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
         Without --root it maps the project the AI tool has open (its workspace root, else the git
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
-  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
+  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
         One-time setup for every project: the MCP server and a read-only Scout for Claude Code,
         Antigravity and Cursor (Claude Desktop with --engine claude-desktop, mapping --root).
         Applies directly (with .faber-atlas.bak backups); --preview shows the changes without writing,
         --undo removes them. --agents-md also adds a navigation block to this project's AGENTS.md.
+        For Claude Code it also adds a short Atlas block to ~/.claude/CLAUDE.md (--no-rules skips it) and
+        allows Atlas's read-only tools in ~/.claude/settings.json (--no-allow skips it).
   scout [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
         Inspect or configure the read-only Scout model and reasoning effort per environment.
         Run interactively without flags to pick from supported tiers, or pass --model/--effort directly.
@@ -260,6 +262,8 @@ async function main(argv: string[]): Promise<number> {
         root: value(args, 'root') ?? args.positional[1],
         engines,
         agentsMd: args.flags.has('agents-md'),
+        rules: !args.flags.has('no-rules'),
+        allow: !args.flags.has('no-allow'),
         scout: !args.flags.has('no-scout'),
         scoutModel: value(args, 'scout-model'),
         scoutEffort,

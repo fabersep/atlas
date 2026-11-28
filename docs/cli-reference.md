@@ -70,7 +70,7 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 
 | Tool | MCP entry | Scout |
 | :--- | :--- | :--- |
-| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md` |
+| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it) and `mcp__faber-atlas` in `permissions.allow` of `~/.claude/settings.json` (`--no-allow` skips it) |
 | Antigravity | `~/.gemini/config/mcp_config.json` | a block in `~/.gemini/GEMINI.md` |
 | Cursor | `~/.cursor/mcp.json` | (none: the main model uses the tools) |
 | Claude Desktop (`--engine claude-desktop`) | `claude_desktop_config.json`, with `--root <folder>` | (none) |
