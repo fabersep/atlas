@@ -390,7 +390,7 @@ def cmd_prepare(a):
     sh(["npm", "run", "-s", "build"], cwd=ATLAS_ROOT)
     atlas_sha, _ = atlas_state()
     t0 = time.time()
-    sh(["node", ATLAS_CLI, "scan", os.path.join(a.checkout, pin["scan_folder"])], cwd=a.checkout, timeout=1800)
+    sh(["node", ATLAS_CLI, "scan", os.path.join(a.checkout, pin["scan_folder"]), "--full"], cwd=a.checkout, timeout=1800)
     scan_s = round(time.time() - t0, 1)
     tc = {pkg: typecheck(a.checkout, pin, pkg)["status"] for pkg in pin.get("typecheck", {})}
     stamp = {"project_commit": pin["commit"], "atlas_commit": atlas_sha, "scan_s": scan_s, "baseline_typecheck": tc,
