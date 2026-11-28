@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { BLOCK_END, BLOCK_START, entryRoot, planOrApplyInit } from '../src/init/init.js';
+import { pathToFileURL } from 'node:url';
+import { BACKUP_SUFFIX, BLOCK_END, BLOCK_START, entryRoot, planOrApplyInit } from '../src/init/init.js';
 import { claudeScoutFilePath, readCurrentScoutConfigs, SCOUT_BLOCK_START, setScoutConfig } from '../src/init/scout.js';
-import { McpHandler } from '../src/mcp/server.js';
+import { McpHandler, projectRootFrom, serveMcp } from '../src/mcp/server.js';
 import { runDoctor } from '../src/metrics/doctor.js';
 import { appendMetric, metricsPath, readMetrics } from '../src/metrics/log.js';
 import { computeStats, formatShareCard } from '../src/metrics/stats.js';
@@ -21,22 +23,21 @@ interface ClaudeJson {
 const CLI = path.join(REPO, 'dist', 'src', 'cli.js');
 
 test('02/AC-01: init --preview inspects changes without modifying files', () => {
-  const root = tempDir();
   const home = tempDir();
   const claudeCfg = path.join(home, '.claude.json');
   const initial = JSON.stringify({ mcpServers: { existing: { command: 'echo' } } }, null, 2);
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.writeFileSync(claudeCfg, initial, 'utf8');
 
-  const res = planOrApplyInit({ root, userHome: home, engines: ['claude-code'], preview: true });
+  const res = planOrApplyInit({ userHome: home, engines: ['claude-code'], preview: true });
   assert.equal(res.preview, true);
   assert.equal(res.applied, false);
   assert.equal(res.plans.length, 2); // mcp-config + claude-code scout agent
   assert.equal(fs.readFileSync(claudeCfg, 'utf8'), initial);
-  assert.equal(fs.existsSync(claudeScoutFilePath(root)), false);
+  assert.equal(fs.existsSync(claudeScoutFilePath(home)), false);
 });
 
-test('02/AC-02: init applies directly with backup, preserves other servers, and installs default Scout', () => {
+test('02/AC-02: init applies once for every project, with backup, other servers kept, and the default Scout', () => {
   const root = tempDir();
   const home = tempDir();
   const claudeCfg = path.join(home, '.claude.json');
@@ -46,67 +47,71 @@ test('02/AC-02: init applies directly with backup, preserves other servers, and 
   const res = planOrApplyInit({ root, userHome: home, engines: ['claude-code'] });
   assert.equal(res.applied, true);
   assert.equal(res.backups.length, 1);
-  assert.ok(fs.existsSync(`${claudeCfg}.bak`));
+  assert.ok(fs.existsSync(`${claudeCfg}${BACKUP_SUFFIX}`));
   const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as ClaudeJson;
   assert.ok(parsed.mcpServers['faber-memory']);
-  assert.equal(parsed.mcpServers['faber-atlas'], undefined, 'never a global entry pinned to one project');
-  assert.deepEqual(parsed.projects?.[res.root]?.mcpServers?.['faber-atlas'], {
-    type: 'stdio', command: 'npx', args: ['-y', '@fabersep/atlas', 'mcp', '--root', res.root],
-  });
+  assert.deepEqual(parsed.mcpServers['faber-atlas'], { type: 'stdio', command: 'npx', args: ['-y', '@fabersep/atlas', 'mcp'] });
 
-  // Default Claude Code Scout agent created with haiku + low effort
-  const scoutFile = claudeScoutFilePath(root);
-  assert.ok(fs.existsSync(scoutFile));
-  const scoutContent = fs.readFileSync(scoutFile, 'utf8');
+  // The Scout lives in the user's folder; nothing is written into the project.
+  const scoutContent = fs.readFileSync(claudeScoutFilePath(home), 'utf8');
   assert.ok(scoutContent.includes('model: haiku'));
   assert.ok(scoutContent.includes('effort: low'));
+  assert.deepEqual(fs.readdirSync(root), []);
 });
 
-test('02/AC-03: init --agents-md and Antigravity Scout block are idempotent and preserve custom rules', () => {
+test('02/AC-03: the Antigravity Scout block and --agents-md block are idempotent and keep custom rules', () => {
   const root = tempDir();
   const home = tempDir();
+  const rules = path.join(home, '.gemini', 'GEMINI.md');
   const agentsPath = path.join(root, 'AGENTS.md');
+  fs.mkdirSync(path.dirname(rules), { recursive: true });
+  fs.writeFileSync(rules, '# My global rules\n\nBe brief.\n', 'utf8');
   fs.writeFileSync(agentsPath, '# Custom Rules\n\nKeep tests green.\n', 'utf8');
 
   planOrApplyInit({ root, userHome: home, engines: ['antigravity'], agentsMd: true });
   planOrApplyInit({ root, userHome: home, engines: ['antigravity'], agentsMd: true });
 
-  const content = fs.readFileSync(agentsPath, 'utf8');
-  assert.ok(content.includes('Keep tests green.'));
-  assert.equal(content.split(BLOCK_START).length - 1, 1);
-  assert.equal(content.split(BLOCK_END).length - 1, 1);
-  assert.equal(content.split(SCOUT_BLOCK_START).length - 1, 1);
-  assert.ok(content.includes('Model: "flash"'));
+  const global = fs.readFileSync(rules, 'utf8');
+  assert.ok(global.includes('Be brief.'));
+  assert.equal(global.split(SCOUT_BLOCK_START).length - 1, 1);
+  assert.ok(global.includes('Model: "flash"'));
+  const agents = fs.readFileSync(agentsPath, 'utf8');
+  assert.ok(agents.includes('Keep tests green.'));
+  assert.equal(agents.split(BLOCK_START).length - 1, 1);
+  assert.equal(agents.split(BLOCK_END).length - 1, 1);
+  assert.equal(agents.includes(SCOUT_BLOCK_START), false, 'the Scout block is global, not per project');
 });
 
-test('02/AC-04: init --undo removes only Atlas MCP, Scout agent, and managed blocks', () => {
+test('02/AC-04: init --undo removes only Atlas MCP, Scout, and managed blocks', () => {
   const root = tempDir();
   const home = tempDir();
   const claudeCfg = path.join(home, '.claude.json');
+  const rules = path.join(home, '.gemini', 'GEMINI.md');
   const agentsPath = path.join(root, 'AGENTS.md');
   fs.writeFileSync(claudeCfg, JSON.stringify({ mcpServers: { other: { command: 'node' } } }, null, 2));
+  fs.mkdirSync(path.dirname(rules), { recursive: true });
+  fs.writeFileSync(rules, '# Mine\n', 'utf8');
   fs.writeFileSync(agentsPath, '# Custom Rules\n', 'utf8');
 
   planOrApplyInit({ root, userHome: home, engines: ['claude-code', 'antigravity'], agentsMd: true });
-  assert.ok(fs.existsSync(claudeScoutFilePath(root)));
+  assert.ok(fs.existsSync(claudeScoutFilePath(home)));
 
   planOrApplyInit({ root, userHome: home, engines: ['claude-code', 'antigravity'], agentsMd: true, undo: true });
 
   const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as ClaudeJson;
   assert.ok(parsed.mcpServers.other);
   assert.equal(parsed.mcpServers['faber-atlas'], undefined);
-  assert.equal(parsed.projects?.[fs.realpathSync(root)]?.mcpServers?.['faber-atlas'], undefined);
-  assert.equal(fs.existsSync(claudeScoutFilePath(root)), false);
-  const agents = fs.readFileSync(agentsPath, 'utf8');
-  assert.equal(agents.trim(), '# Custom Rules');
+  assert.equal(fs.existsSync(claudeScoutFilePath(home)), false);
+  assert.equal(fs.readFileSync(rules, 'utf8').trim(), '# Mine');
+  assert.equal(fs.readFileSync(agentsPath, 'utf8').trim(), '# Custom Rules');
 });
 
 test('02/AC-11: scout command updates model & effort per environment cleanly', () => {
-  const root = tempDir();
-  setScoutConfig({ root, engine: 'claude-code', model: 'sonnet', effort: 'medium' });
-  setScoutConfig({ root, engine: 'antigravity', model: 'flash_lite' });
+  const home = tempDir();
+  setScoutConfig({ userHome: home, engine: 'claude-code', model: 'sonnet', effort: 'medium' });
+  setScoutConfig({ userHome: home, engine: 'antigravity', model: 'flash_lite' });
 
-  const configs = readCurrentScoutConfigs(root);
+  const configs = readCurrentScoutConfigs(home);
   const claude = configs.find((c) => c.engine === 'claude-code')!;
   const agy = configs.find((c) => c.engine === 'antigravity')!;
   assert.equal(claude.installed, true);
@@ -115,10 +120,112 @@ test('02/AC-11: scout command updates model & effort per environment cleanly', (
   assert.equal(agy.installed, true);
   assert.equal(agy.model, 'flash_lite');
 
-  const cliOut = execFileSync('node', [CLI, 'scout', '--root', root, '--engine', 'claude-code', '--model', 'haiku', '--effort', 'low'], {
+  const cliOut = execFileSync('node', [CLI, 'scout', '--engine', 'claude-code', '--model', 'haiku', '--effort', 'low'], {
     encoding: 'utf8',
+    env: { ...process.env, FABER_USER_HOME: home },
   });
   assert.ok(cliOut.includes('model: haiku, effort: low'), cliOut);
+});
+
+test('02/AC-12: one init serves every project; per-project entries from an earlier build are removed', () => {
+  const home = tempDir();
+  const claudeCfg = path.join(home, '.claude.json');
+  fs.writeFileSync(claudeCfg, JSON.stringify({
+    mcpServers: {},
+    projects: { '/work/a': { mcpServers: { 'faber-atlas': { command: 'npx', args: ['--root', '/work/a'] }, keep: { command: 'x' } } } },
+  }));
+
+  const first = planOrApplyInit({ root: tempDir(), userHome: home, engines: ['claude-code', 'cursor', 'antigravity'], scout: false });
+  const again = planOrApplyInit({ root: tempDir(), userHome: home, engines: ['claude-code', 'cursor', 'antigravity'], scout: false });
+  assert.ok(first.plans.every((p) => p.changed));
+  assert.ok(again.plans.every((p) => !p.changed), 'running init again in another folder changes nothing');
+
+  const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as ClaudeJson;
+  assert.equal(parsed.projects?.['/work/a']?.mcpServers?.['faber-atlas'], undefined);
+  assert.ok(parsed.projects?.['/work/a']?.mcpServers?.keep);
+  for (const file of [path.join(home, '.cursor', 'mcp.json'), path.join(home, '.gemini', 'config', 'mcp_config.json')]) {
+    const cfg = JSON.parse(fs.readFileSync(file, 'utf8')) as ClaudeJson;
+    assert.equal(entryRoot(cfg.mcpServers['faber-atlas']), undefined, `${file} has no project pinned`);
+  }
+});
+
+test('02/AC-12: Claude Desktop, which has no project folder, maps --root and says so', () => {
+  const home = tempDir();
+  const first = fs.realpathSync(tempDir());
+  const second = fs.realpathSync(tempDir());
+  planOrApplyInit({ root: first, userHome: home, engines: ['claude-desktop'], scout: false });
+  const res = planOrApplyInit({ root: second, userHome: home, engines: ['claude-desktop'], scout: false });
+  assert.ok(res.notes.some((n) => n.includes(`now maps ${second}`) && n.includes(`it mapped ${first}`)), res.notes.join('\n'));
+});
+
+test('02/AC-13: a config that is not plain JSON is left untouched', () => {
+  const home = tempDir();
+  const cfg = path.join(home, '.gemini', 'config', 'mcp_config.json');
+  const jsonc = '// my servers\n{ "mcpServers": { "mine": { "command": "x" } } }\n';
+  fs.mkdirSync(path.dirname(cfg), { recursive: true });
+  fs.writeFileSync(cfg, jsonc);
+
+  const res = planOrApplyInit({ userHome: home, engines: ['antigravity'], scout: false });
+  assert.equal(fs.readFileSync(cfg, 'utf8'), jsonc);
+  assert.equal(fs.existsSync(`${cfg}${BACKUP_SUFFIX}`), false);
+  assert.ok(res.notes.some((n) => n.includes('left unchanged') && n.includes('"faber-atlas"')));
+});
+
+test('02/AC-14: the backup has its own name and keeps the original file permissions', () => {
+  const home = tempDir();
+  const claudeCfg = path.join(home, '.claude.json');
+  fs.writeFileSync(claudeCfg, '{"numStartups":1}', { mode: 0o600 });
+  fs.chmodSync(claudeCfg, 0o600);
+  fs.writeFileSync(`${claudeCfg}.bak`, 'another tool\'s backup');
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code'], scout: false });
+  assert.equal(fs.statSync(`${claudeCfg}${BACKUP_SUFFIX}`).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(`${claudeCfg}.bak`, 'utf8'), 'another tool\'s backup');
+});
+
+test('02/AC-18: the MCP server maps the project the tool has open', async () => {
+  const home = tempDir();
+  const repo = fs.realpathSync(tempDir());
+  writeFiles(repo, { '.git/HEAD': 'ref: refs/heads/main\n', 'src/deep/a.ts': 'export const a = 1;\n' });
+
+  // Started in a subfolder: the git root above it.
+  assert.equal(new McpHandler({ cwd: path.join(repo, 'src', 'deep'), userHome: home }).root, repo);
+  assert.equal(projectRootFrom(path.join(repo, 'src')), repo);
+
+  // A reported root inside a repository (Claude Code reports the folder it was opened in) goes up to the git root.
+  const sub = new McpHandler({ cwd: home, userHome: home });
+  sub.setClientRoots({ roots: [{ uri: pathToFileURL(path.join(repo, 'src')).href }] });
+  assert.equal(sub.root, repo);
+
+  // A client that reports its workspace through roots/list wins over the start folder.
+  const other = fs.realpathSync(tempDir());
+  writeFiles(other, { 'b.ts': 'export const b = 2;\n' });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const lines: Array<{ id?: unknown; method?: string; result?: { content?: Array<{ text: string }> } }> = [];
+  output.on('data', (d: Buffer) => d.toString().split('\n').filter(Boolean).forEach((l) => lines.push(JSON.parse(l))));
+  const served = serveMcp({ input, output, cwd: home, userHome: home });
+  input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { capabilities: { roots: { listChanged: true } } } })}\n`);
+  input.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+  input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'map', arguments: { zoom: 1 } } })}\n`);
+  await new Promise((r) => setTimeout(r, 50));
+  const ask = lines.find((l) => l.method === 'roots/list');
+  assert.ok(ask, 'the server asks the client for its roots');
+  input.write(`${JSON.stringify({ jsonrpc: '2.0', id: ask.id, result: { roots: [{ uri: pathToFileURL(other).href }] } })}\n`);
+  input.end();
+  await served;
+  const answer = lines.find((l) => l.id === 2);
+  assert.ok(answer?.result?.content?.[0].text.includes('b.ts'), JSON.stringify(answer));
+  assert.ok(fs.existsSync(path.join(other, '.faber-atlas', 'ast_code_map.json')));
+});
+
+test('02/AC-19: the server never maps the whole home folder', async () => {
+  const home = tempDir();
+  const handler = new McpHandler({ cwd: home, userHome: home });
+  const res = await handler.callTool('map', { zoom: 0 });
+  assert.equal(res.isError, true);
+  assert.ok(res.content[0].text.includes('not a project folder'), res.content[0].text);
+  assert.equal(fs.existsSync(path.join(home, '.faber-atlas')), false);
 });
 
 test('02/AC-05: doctor reports PASS on a healthy, freshly scanned repository', async () => {
@@ -232,60 +339,6 @@ test('02/AC-09 & 02/AC-10: stats reports compression/runtime and stats --share c
   // CLI smoke check
   const cliCard = execFileSync('node', [CLI, 'stats', '--out', out, '--share'], { encoding: 'utf8' });
   assert.ok(cliCard.includes('FaberSEP Atlas Benchmark Card'));
-});
-
-test('02/AC-12: Claude Code and Cursor get a per-project server, so a second project never repoints the first', () => {
-  const home = tempDir();
-  const first = fs.realpathSync(tempDir());
-  const second = fs.realpathSync(tempDir());
-  const claudeCfg = path.join(home, '.claude.json');
-  // A top-level entry from an earlier build is moved into the project.
-  fs.writeFileSync(claudeCfg, JSON.stringify({ mcpServers: { 'faber-atlas': { command: 'npx', args: ['old'] } } }));
-
-  planOrApplyInit({ root: first, userHome: home, engines: ['claude-code', 'cursor'], scout: false });
-  planOrApplyInit({ root: second, userHome: home, engines: ['claude-code', 'cursor'], scout: false });
-
-  const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as ClaudeJson;
-  assert.equal(parsed.mcpServers['faber-atlas'], undefined);
-  for (const root of [first, second]) {
-    assert.equal(entryRoot(parsed.projects?.[root]?.mcpServers?.['faber-atlas']), root);
-    const cursor = JSON.parse(fs.readFileSync(path.join(root, '.cursor', 'mcp.json'), 'utf8')) as ClaudeJson;
-    assert.equal(entryRoot(cursor.mcpServers['faber-atlas']), root);
-  }
-});
-
-test('02/AC-12: an engine with one global config says which project Atlas now maps', () => {
-  const home = tempDir();
-  const first = fs.realpathSync(tempDir());
-  const second = fs.realpathSync(tempDir());
-  planOrApplyInit({ root: first, userHome: home, engines: ['antigravity'], scout: false });
-  const res = planOrApplyInit({ root: second, userHome: home, engines: ['antigravity'], scout: false });
-  assert.ok(res.notes.some((n) => n.includes(`now maps ${second}`) && n.includes(`it mapped ${first}`)), res.notes.join('\n'));
-});
-
-test('02/AC-13: a config that is not plain JSON is left untouched', () => {
-  const home = tempDir();
-  const root = tempDir();
-  const cfg = path.join(home, '.gemini', 'config', 'mcp_config.json');
-  const jsonc = '// my servers\n{ "mcpServers": { "mine": { "command": "x" } } }\n';
-  fs.mkdirSync(path.dirname(cfg), { recursive: true });
-  fs.writeFileSync(cfg, jsonc);
-
-  const res = planOrApplyInit({ root, userHome: home, engines: ['antigravity'], scout: false });
-  assert.equal(fs.readFileSync(cfg, 'utf8'), jsonc);
-  assert.equal(fs.existsSync(`${cfg}.bak`), false);
-  assert.ok(res.notes.some((n) => n.includes('left unchanged') && n.includes('"faber-atlas"')));
-});
-
-test('02/AC-14: the backup keeps the original file permissions', () => {
-  const home = tempDir();
-  const root = tempDir();
-  const claudeCfg = path.join(home, '.claude.json');
-  fs.writeFileSync(claudeCfg, '{"numStartups":1}', { mode: 0o600 });
-  fs.chmodSync(claudeCfg, 0o600);
-
-  planOrApplyInit({ root, userHome: home, engines: ['claude-code'], scout: false });
-  assert.equal(fs.statSync(`${claudeCfg}.bak`).mode & 0o777, 0o600);
 });
 
 test('02/AC-15: the index folder ignores itself and doctor accepts that', async () => {

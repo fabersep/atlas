@@ -8,6 +8,7 @@ import { checkLimits, health } from './health/health.js';
 import { HealthLimitsError, type HealthReport } from './health/types.js';
 import { formatInitPlan, planOrApplyInit, type EngineName } from './init/init.js';
 import {
+  defaultUserHome,
   discoverLiveAgyModels,
   formatScoutStatus,
   readCurrentScoutConfigs,
@@ -16,7 +17,7 @@ import {
   type EffortLevel,
   type ScoutEngine,
 } from './init/scout.js';
-import { ensureFreshIndex, serveMcp } from './mcp/server.js';
+import { ensureFreshIndex, projectRootFrom, serveMcp } from './mcp/server.js';
 import { formatDoctor, runDoctor } from './metrics/doctor.js';
 import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
 import { readCodeMap, readTopology } from './outputs.js';
@@ -60,12 +61,15 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
         duplicates, new cycles, and the totals before and after.
   mcp [--root <folder>] [--out <dir>] [--no-fresh]
         Start a stdio MCP server exposing map, brief, neighborhood, flow, impact, hubs, and health.
-        Automatically runs an incremental scan before each query unless --no-fresh is given.
-  init [--root <folder>] [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--agents-md] [--preview | --undo] [--json]
-        Set up FaberSEP Atlas MCP + default Scout subagent for Claude Code, Antigravity, Cursor, and
-        Claude Desktop. Applies directly (with .bak backups); pass --preview to inspect without writing,
-        or --undo to revert cleanly.
-  scout [--root <folder>] [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
+        Without --root it maps the project the AI tool has open (its workspace root, else the git
+        root above the folder it starts in), never the whole home folder. Runs an incremental scan
+        before each query unless --no-fresh is given.
+  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
+        One-time setup for every project: the MCP server and a read-only Scout for Claude Code,
+        Antigravity and Cursor (Claude Desktop with --engine claude-desktop, mapping --root).
+        Applies directly (with .faber-atlas.bak backups); --preview shows the changes without writing,
+        --undo removes them. --agents-md also adds a navigation block to this project's AGENTS.md.
+  scout [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
         Inspect or configure the read-only Scout model and reasoning effort per environment.
         Run interactively without flags to pick from supported tiers, or pass --model/--effort directly.
   stats [--out <dir>] [--days <n>] [--share] [--json]
@@ -267,7 +271,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'scout': {
-      const root = value(args, 'root') ?? args.positional[1] ?? '.';
+      const userHome = defaultUserHome();
       const engine = value(args, 'engine') as ScoutEngine | undefined;
       if (engine && engine !== 'claude-code' && engine !== 'antigravity') {
         console.error('scout --engine must be claude-code or antigravity.');
@@ -293,7 +297,7 @@ async function main(argv: string[]): Promise<number> {
       if (model || effort) {
         const targetEngine: ScoutEngine = engine ?? 'claude-code';
         const saved = setScoutConfig({
-          root,
+          userHome,
           engine: targetEngine,
           model: model ?? (targetEngine === 'claude-code' ? 'haiku' : 'flash'),
           effort,
@@ -303,10 +307,10 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       if (process.stdin.isTTY && !args.flags.has('json') && !args.flags.has('status')) {
-        await runInteractiveScout(root, engine);
+        await runInteractiveScout(userHome, engine);
         return 0;
       }
-      const configs = readCurrentScoutConfigs(root);
+      const configs = readCurrentScoutConfigs(userHome);
       if (args.flags.has('json')) console.log(JSON.stringify(configs, null, 2));
       else console.log(formatScoutStatus(configs));
       return 0;
@@ -319,7 +323,7 @@ async function main(argv: string[]): Promise<number> {
       }
       const out = value(args, 'out')
         ? path.resolve(value(args, 'out')!)
-        : path.resolve(value(args, 'root') ?? '.', '.faber-atlas');
+        : path.resolve(value(args, 'root') ?? projectRootFrom('.'), '.faber-atlas');
       const stats = computeStats(out, { days });
       if (args.flags.has('share')) {
         if (args.flags.has('json')) console.log(JSON.stringify(stats, null, 2));
@@ -332,7 +336,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'doctor': {
-      const root = value(args, 'root') ?? args.positional[1] ?? '.';
+      const root = value(args, 'root') ?? args.positional[1] ?? projectRootFrom('.');
       const out = value(args, 'out');
       const report = runDoctor(root, out);
       if (args.flags.has('json')) console.log(JSON.stringify(report, null, 2));

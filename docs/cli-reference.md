@@ -66,14 +66,18 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 
 ## Where `init` writes
 
-| Tool | MCP entry | Scope |
-| :--- | :--- | :--- |
-| Claude Code | `~/.claude.json`, under `projects["<project>"].mcpServers` (what `claude mcp add` writes) | this project only |
-| Cursor | `<project>/.cursor/mcp.json` | this project only |
-| Antigravity | `~/.gemini/config/mcp_config.json` | every project: maps the last project init ran in |
-| Claude Desktop (`--engine claude-desktop`) | `claude_desktop_config.json` | every chat: maps the last project init ran in |
+`init` runs once per computer. Nothing is written into your projects.
 
-Every edited file gets a `.bak` copy the first time (same permissions as the original). A config file with comments or broken JSON is never rewritten; init prints the entry to add by hand instead. `faber-atlas init --undo` removes only Atlas's entries. The index lives in `<project>/.faber-atlas/`, which ignores itself in git.
+| Tool | MCP entry | Scout |
+| :--- | :--- | :--- |
+| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md` |
+| Antigravity | `~/.gemini/config/mcp_config.json` | a block in `~/.gemini/GEMINI.md` |
+| Cursor | `~/.cursor/mcp.json` | (none: the main model uses the tools) |
+| Claude Desktop (`--engine claude-desktop`) | `claude_desktop_config.json`, with `--root <folder>` | (none) |
+
+The entries carry no project path. The server works out which project to map each time a tool starts it: the workspace the tool reports (MCP `roots/list`), otherwise the git root above the folder the tool started in. It refuses to map your whole home folder. Claude Desktop has no project folder, so its entry is pinned with `--root`.
+
+Every edited file gets a `<file>.faber-atlas.bak` copy the first time (same permissions as the original). A config file with comments or broken JSON is never rewritten; init prints the entry to add by hand instead. `faber-atlas init --undo` removes only Atlas's entries. The index lives in `<project>/.faber-atlas/`, which ignores itself in git.
 
 ## Manual MCP Setup Snippets
 
@@ -81,13 +85,12 @@ If you prefer configuring MCP manually instead of running `faber-atlas init`:
 
 **Claude Code**
 ```bash
-# run inside the project; the default "local" scope keeps it to this project
-claude mcp add faber-atlas -- npx -y @fabersep/atlas mcp --root "$PWD"
+claude mcp add --scope user faber-atlas -- npx -y @fabersep/atlas mcp
 ```
 
 **Antigravity (`agy`)**
 ```bash
-agy mcp add faber-atlas -- npx -y @fabersep/atlas mcp --root /path/to/project
+agy mcp add faber-atlas -- npx -y @fabersep/atlas mcp
 ```
 
 **Cursor (`.cursor/mcp.json`) / Claude Desktop (`claude_desktop_config.json`)**

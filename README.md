@@ -53,15 +53,15 @@ Atlas also sets up a **Scout**: a small, cheap helper model (Haiku in Claude Cod
 
 You need **Node.js 20 or newer**. To check, run `node -v` in a terminal.
 
-**1. Set it up in your project**
+**1. Set it up**
 
-Open a terminal in your project's folder and run:
+Open a terminal and run:
 
 ```bash
 npx @fabersep/atlas init
 ```
 
-It finds the AI tools on your computer, connects Atlas to each of them for this project, adds the Scout helper, and prints what it changed. Want to see first? Add `--preview`: nothing is written.
+You do this **once per computer**, in any folder. It finds the AI tools on your computer, connects Atlas to each of them, adds the Scout helper, and prints what it changed. From then on Atlas works in every project you open: it sees which project your tool has open and maps that one. Want to see first? Add `--preview`: nothing is written.
 
 **2. Check it**
 
@@ -69,7 +69,7 @@ It finds the AI tools on your computer, connects Atlas to each of them for this 
 npx @fabersep/atlas doctor
 ```
 
-Right after setup it says the map is not built yet. That is expected: it is built the first time your assistant uses it (or run `npx @fabersep/atlas scan .` now).
+Run it inside a project. Right after setup it says the map is not built yet. That is expected: it is built the first time your assistant uses it in that project (or run `npx @fabersep/atlas scan .` now).
 
 **3. Start a new chat in your AI tool and ask normally**
 
@@ -105,10 +105,10 @@ TypeScript and JavaScript (including React), Dart and Flutter, C# and .NET, plus
 It is meant to do the opposite: one short answer from the map replaces many file reads. Its tool descriptions add about 1,000 tokens to a chat.
 
 **What does it put in my project?**
-A `.faber-atlas/` folder with the map (ignored by git), and `.claude/agents/atlas-scout.md` for Claude Code's Scout. For Antigravity it adds a short Scout section to `AGENTS.md`; for Cursor, `.cursor/mcp.json`.
+Only a `.faber-atlas/` folder with the map, which git ignores. The setup itself lives in your user folder (your AI tools' settings and the Scout), not in your projects.
 
-**I use it in several projects.**
-Run `init` in each one. Claude Code and Cursor keep a separate connection per project. Antigravity and Claude Desktop have one settings file for everything, so there Atlas follows the project where you last ran `init`, and `init` tells you so.
+**I use it in several projects. Do I set it up in each one?**
+No. One `init` covers all of them: each time you open a project in your AI tool, Atlas maps that project and keeps its map in that project's `.faber-atlas/` folder. If you open the tool in your home folder, outside any project, Atlas says so instead of mapping your whole disk. (Claude Desktop has no project folder; there you pick one with `init --engine claude-desktop --root <folder>`.)
 
 **Can I pick a different Scout model?**
 Yes: `npx @fabersep/atlas scout` shows the choices. See the [Scout guide](docs/scout-guide.md).
@@ -117,7 +117,7 @@ Yes: `npx @fabersep/atlas scout` shows the choices. See the [Scout guide](docs/s
 `npx @fabersep/atlas stats`. Add `--share` for a card with numbers only (no names, paths or code) that you can post.
 
 **How do I remove it?**
-Run `npx @fabersep/atlas init --undo` in the project, then delete the `.faber-atlas/` folder.
+Run `npx @fabersep/atlas init --undo`, then delete the `.faber-atlas/` folders in your projects.
 
 **Something went wrong.**
 Run `npx @fabersep/atlas doctor` first, then [open an issue](https://github.com/fabersep/atlas/issues).

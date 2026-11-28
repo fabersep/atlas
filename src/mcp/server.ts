@@ -1,5 +1,8 @@
-import readline from 'node:readline';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import type { Readable, Writable } from 'node:stream';
 import { PACKS } from '../../packs/index.js';
 import { rankHubs } from '../graph/topology.js';
@@ -22,8 +25,12 @@ import { GENERATOR_VERSION } from '../version.js';
  */
 
 export interface McpServerOptions {
-  /** Workspace root to scan and query (default: process.cwd()). */
+  /** Project to scan and query. Default: the client's workspace root, else the git root above the current folder. */
   root?: string;
+  /** Folder the server starts in (default: process.cwd()); tests set it. */
+  cwd?: string;
+  /** The user's home folder, which is never mapped as a whole (default: os.homedir()). */
+  userHome?: string;
   /** Output directory for `.faber-atlas` artifacts (default: `<root>/.faber-atlas`). */
   out?: string;
   /** Run incremental scan automatically before each query (default: true). */
@@ -43,6 +50,7 @@ interface JsonRpcRequest {
 interface JsonRpcResponse {
   jsonrpc: '2.0';
   id: string | number | null;
+  method?: string;
   result?: unknown;
   error?: { code: number; message: string };
 }
@@ -147,6 +155,50 @@ export async function ensureFreshIndex(root: string, out: string): Promise<{ map
   return { map: result.map, topology: result.topology };
 }
 
+/** The nearest folder at or above `start` that holds `.git`; `start` itself when there is none. */
+export function projectRootFrom(start: string): string {
+  const begin = path.resolve(start);
+  for (let dir = begin; ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+    if (path.dirname(dir) === dir) return begin;
+  }
+}
+
+/** Atlas refuses to map the whole home folder or the file system root (an AI tool opened outside any project). */
+export class NoProjectError extends Error {
+  constructor(folder: string) {
+    super(
+      `${folder} is not a project folder, so Atlas will not map it. Open your AI tool in a project folder ` +
+        '(or start the server with --root <folder>).',
+    );
+  }
+}
+
+function assertProject(root: string, userHome: string): string {
+  const real = (p: string) => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p));
+  const r = real(root);
+  if (r === real(userHome) || path.dirname(r) === r) throw new NoProjectError(root);
+  return root;
+}
+
+/** Workspace folders a client reported through MCP `roots/list` (file URIs only). */
+export function rootsToPaths(result: unknown): string[] {
+  const roots = (result as { roots?: unknown })?.roots;
+  if (!Array.isArray(roots)) return [];
+  const paths: string[] = [];
+  for (const r of roots) {
+    const uri = (r as { uri?: unknown })?.uri;
+    if (typeof uri === 'string' && uri.startsWith('file://')) {
+      try {
+        paths.push(fileURLToPath(uri));
+      } catch {
+        // Not a local file URI.
+      }
+    }
+  }
+  return paths;
+}
+
 function asStringArray(val: unknown, field: string): string[] {
   if (!Array.isArray(val) || val.length === 0 || !val.every((v) => typeof v === 'string')) {
     throw new Error(`${field} must be a non-empty array of strings.`);
@@ -164,19 +216,81 @@ const TOOL_NAMES = new Set<string>(MCP_TOOLS.map((t) => t.name));
 const metricToolName = (name: string): string => (TOOL_NAMES.has(name) ? name : 'unknown');
 
 export class McpHandler {
-  private readonly root: string;
-  private readonly out: string;
+  private readonly explicitRoot?: string;
+  private readonly explicitOut?: string;
+  private readonly cwd: string;
+  private readonly userHome: string;
   private readonly fresh: boolean;
+  private clientRoots: string[] = [];
+  private rootsWaiter: Promise<void> = Promise.resolve();
+  private releaseRoots?: () => void;
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Set by `initialize` when the client can answer `roots/list`. */
+  clientHasRoots = false;
 
   constructor(options: McpServerOptions = {}) {
-    this.root = path.resolve(options.root ?? process.cwd());
-    this.out = path.resolve(options.out ?? path.join(this.root, '.faber-atlas'));
+    this.explicitRoot = options.root === undefined ? undefined : path.resolve(options.root);
+    this.explicitOut = options.out === undefined ? undefined : path.resolve(options.out);
+    this.cwd = path.resolve(options.cwd ?? process.cwd());
+    this.userHome = options.userHome ?? os.homedir();
     this.fresh = options.fresh !== false;
+  }
+
+  /**
+   * The project this server maps (02/AC-18): `--root` when given; else the git root at or above the client's workspace
+   * root (the one holding the start folder, or the first), or above the folder the tool started the server in.
+   */
+  get root(): string {
+    if (this.explicitRoot) return this.explicitRoot;
+    const inside = this.clientRoots.find((r) => this.cwd === r || this.cwd.startsWith(`${r}${path.sep}`));
+    // Claude Code reports the folder it was opened in, which can be a subfolder: go up to its git root too.
+    const picked = projectRootFrom(inside ?? this.clientRoots[0] ?? this.cwd);
+    return assertProject(picked, this.userHome);
+  }
+
+  get out(): string {
+    return this.explicitOut ?? path.join(this.root, '.faber-atlas');
+  }
+
+  /** A `roots/list` request is on its way; tool calls wait for its answer (at most `timeoutMs`). */
+  expectRoots(timeoutMs = 2000): void {
+    this.rootsWaiter = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      this.releaseRoots = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  setClientRoots(result: unknown): void {
+    this.clientRoots = rootsToPaths(result).map((p) => path.resolve(p));
+    this.releaseRoots?.();
   }
 
   private async loadIndex(): Promise<{ map: CodeMap; topology: Topology }> {
     if (this.fresh) return ensureFreshIndex(this.root, this.out);
     return { map: readCodeMap(this.out), topology: readTopology(this.out) };
+  }
+
+  /** Tool calls run one at a time, so two scans never write the same index together. */
+  callToolQueued(name: string, args: Record<string, unknown> = {}) {
+    const run = this.queue.then(async () => {
+      await this.rootsWaiter;
+      return this.callTool(name, args);
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private record(data: { tool: string; zoom?: number; durationMs: number; responseTokens: number; ok: boolean }): void {
+    let out: string;
+    try {
+      out = this.out;
+    } catch {
+      return; // No project folder: nothing to log into.
+    }
+    recordMcpMetric(out, data);
   }
 
   async callTool(name: string, args: Record<string, unknown> = {}): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
@@ -244,7 +358,7 @@ export class McpHandler {
         default:
           throw new Error(`Unknown tool: ${name}`);
       }
-      recordMcpMetric(this.out, {
+      this.record({
         tool: metricToolName(name),
         zoom,
         durationMs: Date.now() - started,
@@ -254,7 +368,7 @@ export class McpHandler {
       return { content: [{ type: 'text', text }] };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      recordMcpMetric(this.out, {
+      this.record({
         tool: metricToolName(name),
         zoom,
         durationMs: Date.now() - started,
@@ -271,6 +385,8 @@ export class McpHandler {
       return undefined;
     }
     if (req.method === 'initialize') {
+      const caps = req.params?.capabilities as { roots?: unknown } | undefined;
+      this.clientHasRoots = !!caps && typeof caps === 'object' && !!caps.roots;
       const clientVersion = typeof req.params?.protocolVersion === 'string' ? req.params.protocolVersion : '2024-11-05';
       return {
         jsonrpc: '2.0',
@@ -293,7 +409,7 @@ export class McpHandler {
       const args = (req.params?.arguments && typeof req.params.arguments === 'object')
         ? req.params.arguments as Record<string, unknown>
         : {};
-      const result = await this.callTool(name, args);
+      const result = await this.callToolQueued(name, args);
       return { jsonrpc: '2.0', id, result };
     }
     if (req.id === undefined) return undefined;
@@ -307,19 +423,39 @@ export async function serveMcp(options: McpServerOptions = {}): Promise<void> {
   const output: Writable = options.output ?? process.stdout;
   const handler = new McpHandler(options);
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
+  const send = (msg: unknown) => output.write(`${JSON.stringify(msg)}\n`);
+  const pending: Array<Promise<void>> = [];
+  let rootsRequest = 0;
+  const askRoots = () => {
+    if (!handler.clientHasRoots || options.root !== undefined) return;
+    handler.expectRoots();
+    send({ jsonrpc: '2.0', id: `faber-atlas-roots-${++rootsRequest}`, method: 'roots/list' });
+  };
 
   for await (const rawLine of rl) {
     const line = rawLine.trim();
     if (!line) continue;
-    let req: JsonRpcRequest;
+    let req: JsonRpcRequest & { result?: unknown; error?: unknown };
     try {
-      req = JSON.parse(line) as JsonRpcRequest;
+      req = JSON.parse(line) as JsonRpcRequest & { result?: unknown; error?: unknown };
     } catch {
-      const errResp: JsonRpcResponse = { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } };
-      output.write(`${JSON.stringify(errResp)}\n`);
+      send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
       continue;
     }
-    const resp = await handler.handleMessage(req);
-    if (resp) output.write(`${JSON.stringify(resp)}\n`);
+    // The client's answer to our roots/list request.
+    if (req.method === undefined && typeof req.id === 'string' && req.id.startsWith('faber-atlas-roots-')) {
+      handler.setClientRoots(req.error ? {} : req.result);
+      continue;
+    }
+    if (req.method === 'notifications/initialized' || req.method === 'notifications/roots/list_changed') {
+      askRoots();
+      continue;
+    }
+    // Answered without blocking the reader, so a roots/list answer can arrive while a tool call waits for it.
+    const done = handler.handleMessage(req).then((resp) => {
+      if (resp) send(resp);
+    });
+    pending.push(done);
   }
+  await Promise.all(pending);
 }

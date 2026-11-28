@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  antigravityRulesPath,
   claudeScoutFilePath,
   defaultScoutEffort,
   defaultScoutModel,
@@ -20,20 +21,18 @@ export type EngineName = 'claude-code' | 'claude-desktop' | 'antigravity' | 'cur
 export interface EngineSpec {
   name: EngineName;
   gap: boolean;
-  /** The MCP config file this engine reads. */
-  mcpConfigFile?: (userHome: string, root: string) => string;
+  /** The tool's one MCP config file, shared by every project. */
+  mcpConfigFile?: (userHome: string) => string;
   /**
-   * Where the server entry goes: `project` (a per-project file, or Claude Code's per-project entry in
-   * `~/.claude.json`), or `global` (one config for every project, so it maps the last project init ran in).
+   * Claude Desktop has no project folder, so its entry needs `--root`. Every other tool starts the server in the
+   * project the user has open, and the server finds the project itself (02/AC-18).
    */
-  scope?: 'project' | 'global';
-  /** Claude Code keeps per-project ("local" scope) servers under `projects[<root>].mcpServers` in `~/.claude.json`. */
-  projectKeyed?: boolean;
+  needsRoot?: boolean;
 }
 
 export interface FilePlan {
   filePath: string;
-  kind: 'mcp-config' | 'agents-md' | 'scout-agent';
+  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules';
   engine: EngineName | 'project';
   before: string | null;
   after: string;
@@ -43,6 +42,7 @@ export interface FilePlan {
 }
 
 export interface InitOptions {
+  /** Only for Claude Desktop (which has no project folder) and `--agents-md`; default: the current folder. */
   root?: string;
   /** Preview changes without writing files (default: false — init applies directly). */
   preview?: boolean;
@@ -76,14 +76,12 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
     'claude-code': {
       name: 'claude-code',
       gap: false,
-      scope: 'project',
-      projectKeyed: true,
       mcpConfigFile: (home) => path.join(home, '.claude.json'),
     },
     'claude-desktop': {
       name: 'claude-desktop',
       gap: false,
-      scope: 'global',
+      needsRoot: true,
       mcpConfigFile: (home) =>
         process.platform === 'darwin'
           ? path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
@@ -92,14 +90,12 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
     antigravity: {
       name: 'antigravity',
       gap: false,
-      scope: 'global',
       mcpConfigFile: (home) => path.join(home, '.gemini', 'config', 'mcp_config.json'),
     },
     cursor: {
       name: 'cursor',
       gap: false,
-      scope: 'project',
-      mcpConfigFile: (_home, root) => path.join(root, '.cursor', 'mcp.json'),
+      mcpConfigFile: (home) => path.join(home, '.cursor', 'mcp.json'),
     },
     codex: {
       name: 'codex',
@@ -172,21 +168,7 @@ export function parseConfig(raw: string | null): JsonObject | null {
   }
 }
 
-/** The `mcpServers` object that holds the entry: top level, or `projects[<root>]` for Claude Code's local scope. */
-function serverTable(obj: JsonObject, projectKey: string | undefined, create: boolean): JsonObject | undefined {
-  let holder: JsonObject = obj;
-  if (projectKey !== undefined) {
-    if (!isObject(obj.projects)) {
-      if (!create) return undefined;
-      obj.projects = {};
-    }
-    const projects = obj.projects as JsonObject;
-    if (!isObject(projects[projectKey])) {
-      if (!create) return undefined;
-      projects[projectKey] = {};
-    }
-    holder = projects[projectKey] as JsonObject;
-  }
+function serverTable(holder: JsonObject, create: boolean): JsonObject | undefined {
   if (!isObject(holder.mcpServers)) {
     if (!create) return undefined;
     holder.mcpServers = {};
@@ -194,46 +176,57 @@ function serverTable(obj: JsonObject, projectKey: string | undefined, create: bo
   return holder.mcpServers as JsonObject;
 }
 
-/** The project root an existing `faber-atlas` entry points at, if any. */
+/** The project root an existing `faber-atlas` entry is pinned to, if any. */
 export function entryRoot(entry: unknown): string | undefined {
   if (!isObject(entry) || !Array.isArray(entry.args)) return undefined;
   const i = entry.args.indexOf('--root');
   return i >= 0 && typeof entry.args[i + 1] === 'string' ? (entry.args[i + 1] as string) : undefined;
 }
 
-/** A top-level `faber-atlas` entry in `~/.claude.json` written by an earlier build; init moves it to the project. */
-function removeLegacyTopLevel(obj: JsonObject): void {
-  if (isObject(obj.mcpServers) && 'faber-atlas' in obj.mcpServers) {
-    const servers = { ...obj.mcpServers };
-    delete servers['faber-atlas'];
-    obj.mcpServers = servers;
+/**
+ * Per-project `faber-atlas` entries an earlier build wrote into `~/.claude.json` (`projects[<root>].mcpServers`).
+ * One global entry now serves every project, so these are removed. Returns whether any was found.
+ */
+function removeProjectEntries(obj: JsonObject): boolean {
+  if (!isObject(obj.projects)) return false;
+  let found = false;
+  for (const project of Object.values(obj.projects)) {
+    if (isObject(project) && isObject(project.mcpServers) && 'faber-atlas' in project.mcpServers) {
+      delete project.mcpServers['faber-atlas'];
+      found = true;
+    }
   }
+  return found;
 }
 
-function upsertMcpJson(obj: JsonObject, root: string, projectKey?: string): string {
-  if (projectKey !== undefined) removeLegacyTopLevel(obj);
-  const servers = serverTable(obj, projectKey, true)!;
-  servers['faber-atlas'] = {
-    ...(projectKey !== undefined ? { type: 'stdio' } : {}),
+export function atlasEntry(engine: EngineSpec, root: string): JsonObject {
+  return {
+    ...(engine.name === 'claude-code' ? { type: 'stdio' } : {}),
     command: 'npx',
-    args: ['-y', '@fabersep/atlas', 'mcp', '--root', root],
+    args: ['-y', '@fabersep/atlas', 'mcp', ...(engine.needsRoot ? ['--root', root] : [])],
   };
+}
+
+function upsertMcpJson(obj: JsonObject, entry: JsonObject): string {
+  removeProjectEntries(obj);
+  serverTable(obj, true)!['faber-atlas'] = entry;
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
-/** The file without Atlas's entry; `before` itself when there is none, so an untouched file is never reformatted. */
-function removeMcpJson(before: string, obj: JsonObject, projectKey?: string): string {
-  const legacy = projectKey !== undefined && isObject(obj.mcpServers) && 'faber-atlas' in obj.mcpServers;
-  const servers = serverTable(obj, projectKey, false);
-  if (!legacy && !(servers && 'faber-atlas' in servers)) return before;
-  if (legacy) removeLegacyTopLevel(obj);
-  if (servers) delete servers['faber-atlas'];
-  return `${JSON.stringify(obj, null, 2)}\n`;
+/** The file without Atlas's entries; `before` itself when there is none, so an untouched file is never reformatted. */
+function removeMcpJson(before: string, obj: JsonObject): string {
+  const servers = serverTable(obj, false);
+  const top = !!servers && 'faber-atlas' in servers;
+  if (top) delete servers['faber-atlas'];
+  const projects = removeProjectEntries(obj);
+  return top || projects ? `${JSON.stringify(obj, null, 2)}\n` : before;
 }
 
-/** Writes a backup once, with the same permissions as the original (`~/.claude.json` is private). */
+/** Backups get Atlas's own suffix, so they never collide with another tool's `.bak`, and keep the original's permissions. */
+export const BACKUP_SUFFIX = '.faber-atlas.bak';
+
 function writeBackup(filePath: string, content: string): string | undefined {
-  const bakPath = `${filePath}.bak`;
+  const bakPath = `${filePath}${BACKUP_SUFFIX}`;
   if (fs.existsSync(bakPath)) return undefined;
   const mode = fs.statSync(filePath).mode & 0o777;
   fs.writeFileSync(bakPath, content, { encoding: 'utf8', mode });
@@ -241,10 +234,30 @@ function writeBackup(filePath: string, content: string): string | undefined {
   return bakPath;
 }
 
+function readOrNull(file: string): string | null {
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+}
+
+/** A managed Markdown block added to or removed from a file (Antigravity's global rules, a project's AGENTS.md). */
+function blockPlan(
+  filePath: string,
+  kind: FilePlan['kind'],
+  engine: FilePlan['engine'],
+  undo: boolean,
+  edit: (text: string) => string,
+): FilePlan {
+  const before = readOrNull(filePath);
+  const after = undo && before === null ? '' : edit(before ?? '');
+  return { filePath, kind, engine, before, after, changed: (before ?? '') !== after && !(undo && before === null) };
+}
+
+/**
+ * One-time setup (FR-01): every tool gets one global entry, the Scout goes to the user's own folders, and nothing is
+ * written into a project unless `--agents-md` asks for it. Running it again in any folder changes nothing.
+ */
 export function planOrApplyInit(options: InitOptions = {}): InitResult {
-  const resolved = path.resolve(options.root ?? process.cwd());
-  // Claude Code keys projects by the real path (macOS /tmp is /private/tmp).
-  const root = fs.existsSync(resolved) ? fs.realpathSync(resolved) : resolved;
+  // Only Claude Desktop's entry and --agents-md use a project folder.
+  const root = path.resolve(options.root ?? process.cwd());
   const userHome = options.userHome ?? process.env.FABER_USER_HOME ?? os.homedir();
   const preview = options.preview === true;
   const undo = options.undo === true;
@@ -263,95 +276,69 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       continue;
     }
     if (spec.gap || !spec.mcpConfigFile) {
-      notes.push(
-        `Engine "${engineName}" requires manual MCP wiring (GAP-02). Run: npx -y @fabersep/atlas mcp --root "${root}"`,
-      );
+      notes.push(`Engine "${engineName}" requires manual MCP wiring (GAP-02). Run: npx -y @fabersep/atlas mcp`);
       continue;
     }
-    const filePath = spec.mcpConfigFile(userHome, root);
-    const projectKey = spec.projectKeyed ? root : undefined;
-    const before = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
+    const filePath = spec.mcpConfigFile(userHome);
+    const entry = atlasEntry(spec, root);
+    const before = readOrNull(filePath);
     const parsed = parseConfig(before);
     if (parsed === null) {
       notes.push(
         `${filePath} is not plain JSON (comments or a half-written file?), so it was left unchanged. ` +
-          `Add the server by hand: "faber-atlas": { "command": "npx", "args": ["-y", "@fabersep/atlas", "mcp", "--root", "${root}"] }`,
+          `Add the server by hand: "faber-atlas": ${JSON.stringify(entry)}`,
       );
     } else {
-      if (spec.scope === 'global' && !undo) {
-        const previous = entryRoot(serverTable(parsed, undefined, false)?.['faber-atlas']);
+      if (spec.needsRoot && !undo) {
+        const previous = entryRoot(serverTable(parsed, false)?.['faber-atlas']);
         notes.push(
           previous && previous !== root
-            ? `${engineName} has one MCP config for every project: Atlas now maps ${root} (it mapped ${previous}).`
-            : `${engineName} has one MCP config for every project: Atlas maps ${root}. Run init in another project to point it there.`,
+            ? `${engineName} has no project folder: Atlas now maps ${root} (it mapped ${previous}).`
+            : `${engineName} has no project folder: Atlas maps ${root}. Run "init --engine ${engineName} --root <folder>" to change it.`,
         );
       }
-      const after = undo ? (before !== null ? removeMcpJson(before, parsed, projectKey) : '') : upsertMcpJson(parsed, root, projectKey);
+      const after = undo ? (before !== null ? removeMcpJson(before, parsed) : '') : upsertMcpJson(parsed, entry);
       const changed = (before ?? '') !== after && !(undo && before === null);
       plans.push({ filePath, kind: 'mcp-config', engine: engineName, before, after, changed });
     }
 
-    // Claude Code Scout subagent (.claude/agents/atlas-scout.md)
     if (includeScout && engineName === 'claude-code') {
-      const scoutFile = claudeScoutFilePath(root);
-      const sBefore = fs.existsSync(scoutFile) ? fs.readFileSync(scoutFile, 'utf8') : null;
-      if (undo) {
-        plans.push({
-          filePath: scoutFile,
-          kind: 'scout-agent',
-          engine: 'claude-code',
-          before: sBefore,
-          after: '',
-          changed: sBefore !== null,
-          deleted: sBefore !== null,
-        });
-      } else {
-        const model = options.scoutModel ?? defaultScoutModel('claude-code');
-        const effort = options.scoutEffort ?? defaultScoutEffort('claude-code') ?? 'low';
-        const sAfter = renderClaudeScoutAgent(model, effort);
-        plans.push({
-          filePath: scoutFile,
-          kind: 'scout-agent',
-          engine: 'claude-code',
-          before: sBefore,
-          after: sAfter,
-          changed: (sBefore ?? '') !== sAfter,
-        });
-      }
+      const scoutFile = claudeScoutFilePath(userHome);
+      const sBefore = readOrNull(scoutFile);
+      const sAfter = undo
+        ? ''
+        : renderClaudeScoutAgent(
+            options.scoutModel ?? defaultScoutModel('claude-code'),
+            options.scoutEffort ?? defaultScoutEffort('claude-code') ?? 'low',
+          );
+      plans.push({
+        filePath: scoutFile,
+        kind: 'scout-agent',
+        engine: 'claude-code',
+        before: sBefore,
+        after: sAfter,
+        changed: undo ? sBefore !== null : (sBefore ?? '') !== sAfter,
+        ...(undo && sBefore !== null ? { deleted: true } : {}),
+      });
+    }
+
+    if (includeScout && engineName === 'antigravity') {
+      const block = renderAntigravityScoutBlock(options.scoutModel ?? defaultScoutModel('antigravity'));
+      plans.push(
+        blockPlan(antigravityRulesPath(userHome), 'scout-rules', 'antigravity', undo, (text) =>
+          undo ? removeScoutBlock(text) : upsertScoutBlock(text, block),
+        ),
+      );
     }
   }
 
-  // Project AGENTS.md: handles Antigravity Scout block (when antigravity is targeted & scout enabled)
-  // and/or optional general navigation block (--agents-md).
-  const needsAntigravityScout = includeScout && engines.includes('antigravity');
-  if (needsAntigravityScout || options.agentsMd) {
-    const filePath = path.join(root, 'AGENTS.md');
-    const before = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
-    let after = before ?? '';
-    if (undo) {
-      if (before !== null) {
-        if (needsAntigravityScout) after = removeScoutBlock(after);
-        if (options.agentsMd) after = removeManagedBlock(after);
-      } else {
-        after = '';
-      }
-    } else {
-      if (needsAntigravityScout) {
-        const model = options.scoutModel ?? defaultScoutModel('antigravity');
-        after = upsertScoutBlock(after, renderAntigravityScoutBlock(model));
-      }
-      if (options.agentsMd) {
-        after = upsertManagedBlock(after, renderAgentsBlock());
-      }
-    }
-    plans.push({
-      filePath,
-      kind: 'agents-md',
-      engine: needsAntigravityScout && !options.agentsMd ? 'antigravity' : 'project',
-      before,
-      after,
-      changed: (before ?? '') !== after,
-    });
+  // Opt-in, per project: a short navigation block in the project's AGENTS.md.
+  if (options.agentsMd) {
+    plans.push(
+      blockPlan(path.join(root, 'AGENTS.md'), 'agents-md', 'project', undo, (text) =>
+        undo ? removeManagedBlock(text) : upsertManagedBlock(text, renderAgentsBlock()),
+      ),
+    );
   }
 
   if (shouldWrite) {

@@ -14,41 +14,51 @@ last_updated: 2026-11-28
 - **WHEN** the user runs `faber-atlas init --preview`
 - **THEN** the command prints a preview of planned MCP and Scout configuration changes and leaves all files on disk unmodified.
 
-### 02/AC-02: Init applies directly with backup, preserves other servers, and installs default Scout
+### 02/AC-02: Init applies once for every project, with backup, other servers kept, and the default Scout
 - **GIVEN** an agent MCP configuration file that already defines another MCP server
 - **WHEN** the user runs `faber-atlas init --engine claude-code`
-- **THEN** the existing server entry is preserved, a `.bak` backup is created, the `faber-atlas` MCP server entry is added for this project only (`projects[<root>].mcpServers` in `~/.claude.json`, never at the top level), and the default read-only Scout subagent is created with `haiku` and `low` effort.
+- **THEN** the existing server entry is preserved, a `.faber-atlas.bak` backup is created, one global `faber-atlas` entry is added with no project pinned (`npx -y @fabersep/atlas mcp`), the default read-only Scout is created in `~/.claude/agents/atlas-scout.md` with `haiku` and `low` effort, and nothing is written into the current folder.
 
-### 02/AC-03: Init managed blocks are idempotent and preserve custom rules
-- **GIVEN** a project directory with an existing `AGENTS.md` containing custom rules
+### 02/AC-03: Managed blocks are idempotent and preserve custom rules
+- **GIVEN** an Antigravity global rules file (`~/.gemini/GEMINI.md`) and a project `AGENTS.md`, both with custom rules
 - **WHEN** the user runs `faber-atlas init --engine antigravity --agents-md` twice
-- **THEN** the custom rules are preserved intact and exactly one Scout block (`flash`) and one navigation block appear in `AGENTS.md`.
+- **THEN** the custom rules are preserved intact, the global rules file has exactly one Scout block (`flash`), and `AGENTS.md` has exactly one navigation block and no Scout block.
 
 ### 02/AC-04: Init undo removes only Atlas MCP, Scout, and managed blocks
 - **GIVEN** an environment previously configured with `faber-atlas init --agents-md`
 - **WHEN** the user runs `faber-atlas init --undo --agents-md`
-- **THEN** the `faber-atlas` MCP server entry, Scout subagent file, and managed blocks are removed while all other servers and user instructions remain intact.
+- **THEN** the `faber-atlas` MCP server entry, the Scout subagent file, the Scout block in the global rules and the navigation block are removed while all other servers and user instructions remain intact.
 
 ### 02/AC-11: Scout command updates model and effort per environment
 - **GIVEN** a project directory
 - **WHEN** the user runs `faber-atlas scout --engine claude-code --model sonnet --effort medium` and `faber-atlas scout --engine antigravity --model flash_lite`
 - **THEN** each environment's Scout configuration is updated cleanly and reported accurately by `faber-atlas scout`.
 
-### 02/AC-12: Each project keeps its own server entry
-- **GIVEN** a user who runs `faber-atlas init` in one project and then in a second one
-- **WHEN** Claude Code or Cursor is targeted
-- **THEN** each project has its own `faber-atlas` entry whose `--root` is that project (Claude Code: `projects[<root>].mcpServers` in `~/.claude.json`, an older top-level entry moved there; Cursor: `<root>/.cursor/mcp.json`), and the first project still maps itself
-- **AND** for Antigravity and Claude Desktop, which read one global config, init says which project Atlas now maps and which it mapped before.
+### 02/AC-12: One init serves every project
+- **GIVEN** a user who ran `faber-atlas init` once (possibly with per-project entries left by an earlier build in `projects[<root>].mcpServers` of `~/.claude.json`)
+- **WHEN** they run `faber-atlas init` again in another folder
+- **THEN** nothing changes: Claude Code, Cursor and Antigravity each have one global `faber-atlas` entry with no `--root`, the old per-project entries are gone and other per-project servers are kept
+- **AND** for Claude Desktop, which has no project folder, the entry keeps `--root` and init says which project it now maps and which it mapped before.
 
 ### 02/AC-13: A config that is not plain JSON is left untouched
 - **GIVEN** an MCP config file with comments or broken JSON
 - **WHEN** the user runs `faber-atlas init` for that tool
 - **THEN** the file and its other servers are left exactly as they were, no backup is written, and init prints the `faber-atlas` entry to add by hand.
 
-### 02/AC-14: The backup keeps the original permissions
-- **GIVEN** a private config file (mode `0600`, as `~/.claude.json`)
+### 02/AC-14: The backup has its own name and keeps the original permissions
+- **GIVEN** a private config file (mode `0600`, as `~/.claude.json`) and a `.bak` another tool left next to it
 - **WHEN** init backs it up before its first edit
-- **THEN** the `.bak` file has the same mode, so it is no easier to read than the original.
+- **THEN** the backup is `<file>.faber-atlas.bak` with the same mode, and the other tool's `.bak` is left as it was.
+
+### 02/AC-18: The MCP server maps the project the tool has open
+- **GIVEN** a global `faber-atlas` entry with no `--root`
+- **WHEN** an AI tool starts the server in a project (or in a subfolder of it) and calls a tool
+- **THEN** Atlas maps the nearest folder with `.git` at or above the client's workspace root (reported through MCP `roots/list`), or at or above the start folder when the client reports none (that folder itself when there is no `.git`), and writes the index to that project's `.faber-atlas/`.
+
+### 02/AC-19: The server never maps the whole home folder
+- **GIVEN** an AI tool started in the user's home folder (or the file system root) outside any project
+- **WHEN** it calls an Atlas tool
+- **THEN** the call returns an error saying to open a project folder (or pass `--root`), and no index is written.
 
 ### 02/AC-17: The CLI prints its version
 - **GIVEN** an installed `faber-atlas`

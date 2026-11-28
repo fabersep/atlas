@@ -47,7 +47,7 @@ flowchart TD
 | `src/graph/` | Dependency graph construction, centrality score, PageRank, cluster grouping, import cycle detection | `src/model.ts` | Deterministic node/edge ordering |
 | `src/health/` | File/function line limits, nesting depth, duplicate block detection, report diffing (`health-compare`) | `src/model.ts`, `src/packs/` | Requires explicit limits; never assumes defaults |
 | `src/text/` | Compact text renderers (briefs, skeletons, JSON/YAML shape folding, `project_structure.md`) | `src/model.ts`, `src/packs/symbols.ts` | Keeps large enums/constants/data files bounded |
-| `src/init/` | Multi-agent MCP config & optional `AGENTS.md` managed-block planner/applier/undo | Node `fs`/`path`/`os` | Dry-run by default; `.bak` backup on first edit |
+| `src/init/` | One-time, global multi-agent MCP config, Scout files in the user's folders, optional project `AGENTS.md` block; planner/applier/undo | Node `fs`/`path`/`os` | `--preview` writes nothing; `<file>.faber-atlas.bak` backup on first edit; never rewrites a file that is not plain JSON |
 | `src/metrics/` | Privacy-first local `metrics.jsonl` logger, `stats` aggregator, `--share` anonymized card, read-only `doctor` | `src/outputs.ts`, `src/queries/map.ts`, `src/walk/`, `src/tokens.ts` | Strictly zero paths, code, or symbol names in metrics/share |
 | `packs/<lang>/` | Self-contained language pack implementing `LanguagePack` (WASM grammar, symbol/call/signal extraction, import resolution, fixtures) | `src/packs/`, `web-tree-sitter`, language grammar packages | Core never imports language-specific internals |
 | `schema/` | Versioned JSON Schemas (`ast_code_map.schema.json`, `topology.schema.json`) and schema lock | None | Verified in `test/schemas.test.ts` with `ajv` |
