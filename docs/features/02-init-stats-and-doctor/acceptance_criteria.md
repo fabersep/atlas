@@ -130,3 +130,14 @@ last_updated: 2026-11-28
 - **WHEN** the user runs `faber-atlas init --engine claude-code` (twice)
 - **THEN** `permissions.allow` holds `mcp__faber-atlas` once, every other setting and rule is kept, `init --undo` removes only that rule, and `--no-allow` leaves the file untouched
 - **AND** for Antigravity, whose permission file is not documented, init says to choose "Always allow" at the first prompt.
+
+### 02/AC-23: The MCP server exposes structural `search`, sends instructions, and marks core tools `alwaysLoad`
+- **GIVEN** an MCP client initializing `faber-atlas mcp`
+- **WHEN** the client sends `initialize` and `tools/list`, then calls `search`
+- **THEN** `initialize` returns non-empty `instructions`, `tools/list` includes `search` and marks `search`, `map`, `flow`, and `impact` with `_meta["anthropic/alwaysLoad"]: true`, and `search` returns ranked structural matches (file, line range, signature, entrypoints, call/event/job links).
+
+### 02/AC-24: `PreToolUse` Grep enrich hook attaches Atlas structural matches without blocking Grep
+- **GIVEN** a scanned git project and a Claude Code `PreToolUse` hook payload for `Grep`
+- **WHEN** `faber-atlas pre-grep` runs on a code search pattern matching symbols in the index
+- **THEN** it returns `permissionDecision: "allow"` with `additionalContext` listing matching Atlas symbols and a `flow`/`impact` hint; non-code files, non-Grep tools, misses, and folders outside a project return `{}` without throwing
+- **AND** `faber-atlas init --engine claude-code` installs the `PreToolUse` hook once in `~/.claude/settings.json` alongside existing hooks, `--no-hooks` skips it, and `init --undo` removes only Atlas's hook.

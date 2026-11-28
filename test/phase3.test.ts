@@ -8,7 +8,7 @@ import { REPO, tempDir, writeFiles } from './helpers.js';
 
 const CLI = path.join(REPO, 'dist', 'src', 'cli.js');
 
-test('Phase 3: MCP handler exposes all 7 tools and auto-refreshes when a file changes', async () => {
+test('Phase 3: MCP handler exposes all 8 tools and auto-refreshes when a file changes', async () => {
   const root = tempDir();
   writeFiles(root, {
     'src/repo.ts': 'export class OrderRepo { save(): void {} }\n',
@@ -28,7 +28,12 @@ test('Phase 3: MCP handler exposes all 7 tools and auto-refreshes when a file ch
   assert.equal((init?.result as { protocolVersion: string }).protocolVersion, '2025-03-26');
   const listed = await handler.handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const toolNames = (listed?.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
-  assert.deepEqual(toolNames, ['map', 'brief', 'neighborhood', 'flow', 'impact', 'hubs', 'health']);
+  assert.deepEqual(toolNames, ['search', 'map', 'brief', 'neighborhood', 'flow', 'impact', 'hubs', 'health']);
+
+  // Calling search works without a prior manual scan (auto-freshness scans on demand)
+  const searchRes = await handler.callTool('search', { query: 'OrderService place' });
+  assert.ok(!searchRes.isError);
+  assert.ok(searchRes.content[0].text.includes('OrderService.place'), searchRes.content[0].text);
 
   // Calling map works without a prior manual scan (auto-freshness scans on demand)
   const mapRes = await handler.callTool('map', { zoom: 1 });

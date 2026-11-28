@@ -68,6 +68,8 @@ export interface InitOptions {
   rules?: boolean;
   /** Let Atlas's read-only tools run without a prompt in Claude Code (default: true; `--no-allow`). */
   allow?: boolean;
+  /** Install the Claude Code PreToolUse Grep enrich hook (default: true; `--no-hooks`). */
+  hooks?: boolean;
 }
 
 export interface InitResult {
@@ -132,7 +134,7 @@ export function renderClaudeRulesBlock(): string {
     RULES_BLOCK_START,
     '## Code Navigation (FaberSEP Atlas)',
     '',
-    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `map` (zoom 0, then zoom 1 on a folder) to locate files and symbols, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures. For a search that needs several steps, delegate to the `atlas-scout` agent. Use Grep and Read for exact text, or when Atlas has no answer.',
+    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `search(query)` to locate symbols, files, routes, events and jobs in one step, `map` (zoom 0, then zoom 1 on a folder) for folder overviews, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures. For a search that needs several steps, delegate to the `atlas-scout` agent. Use Grep and Read for exact literal text, or when Atlas has no answer.',
     RULES_BLOCK_END,
   ].join('\n');
 }
@@ -164,21 +166,59 @@ export function removeBlock(existing: string, start: string, end: string): strin
   return next ? `${next}\n` : '';
 }
 
-/** `permissions.allow` with Atlas's rule added or removed; `before` itself when nothing changes. */
-function editAllowRule(before: string | null, obj: JsonObject, undo: boolean): string {
+export const PRE_GREP_HOOK_MARK = '@fabersep/atlas pre-grep';
+export const PRE_GREP_HOOK_COMMAND = `npx -y ${PRE_GREP_HOOK_MARK}`;
+
+const isAtlasPreGrepGroup = (g: unknown): boolean =>
+  isObject(g) &&
+  Array.isArray(g.hooks) &&
+  g.hooks.some((h) => isObject(h) && typeof h.command === 'string' && h.command.includes(PRE_GREP_HOOK_MARK));
+
+/**
+ * Claude Code's settings: Atlas's allow rule (02/AC-22) and its PreToolUse Grep enrich hook (02/AC-24),
+ * added or removed together in one edit of the file; `before` itself when nothing changes.
+ */
+function editClaudeSettings(
+  before: string | null,
+  obj: JsonObject,
+  opts: { undo: boolean; allow: boolean; hook: boolean },
+): string {
+  let changed = false;
   const perms = isObject(obj.permissions) ? obj.permissions : undefined;
   const allow = perms && Array.isArray(perms.allow) ? (perms.allow as unknown[]) : undefined;
-  const has = !!allow?.includes(CLAUDE_ALLOW_RULE);
-  if (undo) {
-    if (!has || before === null) return before ?? '';
-    perms!.allow = allow!.filter((r) => r !== CLAUDE_ALLOW_RULE);
-    return `${JSON.stringify(obj, null, 2)}\n`;
+  const hasRule = !!allow?.includes(CLAUDE_ALLOW_RULE);
+  if (opts.allow) {
+    if (opts.undo && hasRule) {
+      perms!.allow = allow!.filter((r) => r !== CLAUDE_ALLOW_RULE);
+      changed = true;
+    } else if (!opts.undo && !hasRule) {
+      const nextPerms: JsonObject = perms ?? {};
+      nextPerms.allow = [...(allow ?? []), CLAUDE_ALLOW_RULE];
+      obj.permissions = nextPerms;
+      changed = true;
+    }
   }
-  if (has && before !== null) return before;
-  const nextPerms: JsonObject = perms ?? {};
-  nextPerms.allow = [...(allow ?? []), CLAUDE_ALLOW_RULE];
-  obj.permissions = nextPerms;
-  return `${JSON.stringify(obj, null, 2)}\n`;
+  if (opts.hook) {
+    const hooks = isObject(obj.hooks) ? obj.hooks : undefined;
+    const groups = hooks && Array.isArray(hooks.PreToolUse) ? (hooks.PreToolUse as unknown[]) : undefined;
+    const hasHook = !!groups?.some(isAtlasPreGrepGroup);
+    if (opts.undo && hasHook) {
+      const rest = groups!.filter((g) => !isAtlasPreGrepGroup(g));
+      if (rest.length) hooks!.PreToolUse = rest;
+      else delete hooks!.PreToolUse;
+      if (Object.keys(hooks!).length === 0) delete obj.hooks;
+      changed = true;
+    } else if (!opts.undo && !hasHook) {
+      const nextHooks: JsonObject = hooks ?? {};
+      nextHooks.PreToolUse = [
+        ...(groups ?? []),
+        { matcher: 'Grep', hooks: [{ type: 'command', command: PRE_GREP_HOOK_COMMAND, timeout: 15 }] },
+      ];
+      obj.hooks = nextHooks;
+      changed = true;
+    }
+  }
+  return changed || before === null ? `${JSON.stringify(obj, null, 2)}\n` : before;
 }
 
 export function renderAgentsBlock(): string {
@@ -398,14 +438,18 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       );
     }
 
-    if (engineName === 'claude-code' && options.allow !== false) {
+    const withHook = options.hooks !== false;
+    if (engineName === 'claude-code' && (options.allow !== false || withHook)) {
       const settingsFile = claudeSettingsPath(userHome);
       const sBefore = readOrNull(settingsFile);
       const sParsed = parseConfig(sBefore);
       if (sParsed === null) {
-        notes.push(`${settingsFile} is not plain JSON, so it was left unchanged. To skip Atlas's permission prompts, add "${CLAUDE_ALLOW_RULE}" to permissions.allow.`);
+        notes.push(
+          `${settingsFile} is not plain JSON, so it was left unchanged. To skip Atlas's permission prompts, add "${CLAUDE_ALLOW_RULE}" to permissions.allow; ` +
+            `to enrich Grep with Atlas matches, add a PreToolUse hook for "Grep" running "${PRE_GREP_HOOK_COMMAND}".`,
+        );
       } else {
-        const sAfter = editAllowRule(sBefore, sParsed, undo);
+        const sAfter = editClaudeSettings(sBefore, sParsed, { undo, allow: options.allow !== false, hook: withHook });
         plans.push({
           filePath: settingsFile,
           kind: 'permissions',

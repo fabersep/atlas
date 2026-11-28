@@ -13,6 +13,7 @@ import { readCodeMap, readTopology } from '../outputs.js';
 import { flow, impact, renderFlow } from '../queries/flow.js';
 import { renderMap, type ZoomLevel } from '../queries/map.js';
 import { neighborhood } from '../queries/neighborhood.js';
+import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
 import { briefsText, neighborhoodList, neighborhoodText } from '../text/briefs.js';
 import { estimateTokens } from '../tokens.js';
@@ -57,12 +58,40 @@ interface JsonRpcResponse {
   error?: { code: number; message: string };
 }
 
-/** Kept short: it is repeated in all seven tool schemas. */
+/** Kept short: it is repeated in all eight tool schemas. */
 const ROOT_DESCRIPTION = 'Absolute project path; pass it when Atlas asks for it.';
+
+/** Shown by clients in the system prompt even while tool schemas are deferred (02/AC-23). */
+export const SERVER_INSTRUCTIONS =
+  'FaberSEP Atlas maps the project the tool has open: files, symbols with signatures, calls, events and jobs. ' +
+  'To find code, use these tools before Grep, Glob or reading files: search(query) to locate symbols, files, routes, ' +
+  'events and jobs in one step, map (zoom 0, then zoom 1 on a folder) for folder overviews, flow to see what a function ' +
+  'calls, impact to see what calls it and what a change breaks, brief for signatures. Use Grep and Read for exact literal ' +
+  'text or when Atlas has no answer. If a call says the folder is not a project, call again with root set to the absolute project path.';
+
+/** Claude Code keeps tools marked like this loaded instead of deferring them behind ToolSearch. */
+const ALWAYS_LOAD = { 'anthropic/alwaysLoad': true } as const;
 
 export const MCP_TOOLS = [
   {
+    name: 'search',
+    _meta: ALWAYS_LOAD,
+    description: 'Fast structural search across symbols, files, HTTP routes, events, and jobs. Returns file:line, signatures, entrypoints, and call/event/job links in one step. Use before Grep or Glob.',
+    inputSchema: {
+      type: 'object',
+      required: ['query'],
+      properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
+        query: { type: 'string', description: 'Keywords, symbol name, route, event, or job name (e.g. "validateApiKey", "storage path", "AssetExtractMetadata").' },
+        folder: { type: 'string', description: 'Optional subfolder prefix to restrict search.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum hits to return (default: 12).' },
+        includeTests: { type: 'boolean', description: 'Include test/spec files (default: false).' },
+      },
+    },
+  },
+  {
     name: 'map',
+    _meta: ALWAYS_LOAD,
     description: 'Layered structural map of the codebase. Start with zoom=0 (~200 tokens) to see folders and roles, then zoom=1 on relevant folders (files + top-level symbols, tests excluded) before calling brief, flow, or impact.',
     inputSchema: {
       type: 'object',
@@ -106,6 +135,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'flow',
+    _meta: ALWAYS_LOAD,
     description: 'Trace downstream execution flow from a symbol (e.g. "AuthController.changePassword", "OrderService.place", "event:OrderPlaced", "job:SendReceipt") across calls, inherited fields, interface implementations, @OnEvent, @OnJob, and C# MediatR handlers.',
     inputSchema: {
       type: 'object',
@@ -120,6 +150,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'impact',
+    _meta: ALWAYS_LOAD,
     description: 'Trace upstream callers and entrypoints (HTTP routes, events, jobs) that reach a symbol.',
     inputSchema: {
       type: 'object',
@@ -350,6 +381,16 @@ export class McpHandler {
       const { map, topology } = await this.loadIndex(root, this.outFor(args.root));
       let text: string;
       switch (name) {
+        case 'search': {
+          if (typeof args.query !== 'string' || !args.query.trim()) throw new Error('query is required.');
+          const result = search(map, args.query, {
+            folder: typeof args.folder === 'string' ? args.folder : undefined,
+            limit: asNumber(args.limit),
+            includeTests: args.includeTests === true,
+          });
+          text = renderSearch(result);
+          break;
+        }
         case 'map': {
           const z = (asNumber(args.zoom) ?? 1) as ZoomLevel;
           if (z !== 0 && z !== 1 && z !== 2) throw new Error('zoom must be 0, 1, or 2.');
@@ -445,6 +486,7 @@ export class McpHandler {
           protocolVersion: clientVersion,
           capabilities: { tools: {} },
           serverInfo: { name: 'faber-atlas', version: GENERATOR_VERSION },
+          instructions: SERVER_INSTRUCTIONS,
         },
       };
     }
