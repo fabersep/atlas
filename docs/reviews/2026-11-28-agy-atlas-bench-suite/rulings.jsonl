@@ -1,0 +1,20 @@
+{"at": 1795900524.4307241, "round": "p1-r1", "id": "F-1", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Throwaway HOME, real init, npx->local node rewrite, --setting-sources user,project"}
+{"at": 1795900524.457951, "round": "p1-r1", "id": "F-2", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "stream-json transcript + manifest with SHAs/versions/hashes of rendered files"}
+{"at": 1795900524.484305, "round": "p1-r1", "id": "F-3", "by": "author", "ruling": "PARTIAL", "reason": "wrong-claim", "note": "scan writes .faber-atlas/.gitignore '*' (src/outputs.ts:24) so clean keeps it; still add -e .faber-atlas and a pre-run index check"}
+{"at": 1795900524.510071, "round": "p1-r1", "id": "F-4", "by": "author", "ruling": "PARTIAL", "reason": "valid", "note": "B gets MCP-only rules block; no 5th arm in v1 (owner: lean start); C-B documented as hooks+Scout"}
+{"at": 1795900524.5349681, "round": "p1-r1", "id": "F-5", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "D rules derived mechanically from the same routing clause"}
+{"at": 1795900524.559859, "round": "p1-r1", "id": "F-6", "by": "author", "ruling": "OWNER", "reason": "owner-decides", "note": "Author recommends held-out TS repo, Outline as dev set"}
+{"at": 1795900524.584672, "round": "p1-r1", "id": "F-7", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Deterministic 4-check scoring; edit typecheck harness-side"}
+{"at": 1795900524.609437, "round": "p1-r1", "id": "F-8", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Cache-neutral primary; per-model token breakdown; n=1 flagged directional"}
+{"at": 1795900524.6352708, "round": "p1-r1", "id": "F-9", "by": "author", "ruling": "PARTIAL", "reason": "owner-decides", "note": "Versioning rule accepted; Flutter repo pick goes to owner"}
+{"at": 1795900593.629048, "round": "p1-r2", "id": "F-10", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "init only in B (--no-hooks --no-scout) and C; D hand-written rules+explore agent; no --strict-mcp-config in B/C; assert MCP presence from init event"}
+{"at": 1795900593.6562738, "round": "p1-r2", "id": "F-11", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Expected routing: delegate b,e; none a,d; direct impact c (delegation optional)"}
+{"at": 1795900819.2306502, "round": "p2-r1", "id": "F-12", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Abort at session start; add Atlas-missing-in-B scenario"}
+{"at": 1795900819.257687, "round": "p2-r1", "id": "F-13", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Index checked before any session"}
+{"at": 1795900819.282609, "round": "p2-r1", "id": "F-14", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "No combined score: separate columns; edit file scoring; cache-neutral defined; price table in suite"}
+{"at": 1795900819.307064, "round": "p2-r1", "id": "F-15", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Fingerprint drift detection for tasks, keys, commits, setups"}
+{"at": 1795900819.331472, "round": "p2-r1", "id": "F-16", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "init as shipped with only command repoint; A/D load no MCP servers"}
+{"at": 1795900819.355694, "round": "p2-r1", "id": "F-17", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Temp home in manifest; transcript scenario"}
+{"at": 1795900819.380241, "round": "p2-r1", "id": "F-18", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "NG for D-1, D-3, D-8; tokens"}
+{"at": 1795900819.40486, "round": "p2-r1", "id": "F-19", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Harness outside shipped runtime"}
+{"at": 1795900819.4303029, "round": "p2-r1", "id": "F-20", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "Split AC-16; default hooks; failed/invalid retried on resume"}

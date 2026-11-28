@@ -127,14 +127,19 @@ export function detectTargetEngines(userHome: string, requested?: EngineName[]):
 
 /**
  * Claude Code shows MCP tools by name only until the model loads them, so without this block it used Atlas in 0 of 4
- * measured questions (2026-11-28). The block says when to reach for Atlas and how to load its tools.
+ * measured questions (2026-11-28). The block says when to reach for Atlas and how to load its tools. Without the Scout
+ * (`--no-scout`) it leaves out the sentence that delegates to it (`04/FR-09`).
  */
-export function renderClaudeRulesBlock(): string {
+export function renderClaudeRulesBlock(options: { scout?: boolean } = {}): string {
+  const scoutSentence =
+    ' For multi-file trace/flow questions (e.g., how X works across layers) or open-ended, multi-file, cross-layer exploration, delegate to the `atlas-scout` agent first; skip it for a named file or single symbol, literal text, a local edit, or context already loaded.';
   return [
     RULES_BLOCK_START,
     '## Code Navigation (FaberSEP Atlas)',
     '',
-    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `investigate(query)` for a one-call context pack (search hits + flow/impact chains + budgeted code excerpts + related tests), `search(query)` to locate symbols, files, routes, events and jobs in one step, `map` (zoom 0, then zoom 1 on a folder) for folder overviews, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures. For multi-file trace/flow questions (e.g., how X works across layers) or open-ended, multi-file, cross-layer exploration, delegate to the `atlas-scout` agent first; skip it for a named file or single symbol, literal text, a local edit, or context already loaded. Use Grep and Read for exact literal text, or when Atlas has no answer.',
+    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `investigate(query)` for a one-call context pack (search hits + flow/impact chains + budgeted code excerpts + related tests), `search(query)` to locate symbols, files, routes, events and jobs in one step, `map` (zoom 0, then zoom 1 on a folder) for folder overviews, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures.' +
+      (options.scout === false ? '' : scoutSentence) +
+      ' Use Grep and Read for exact literal text, or when Atlas has no answer.',
     RULES_BLOCK_END,
   ].join('\n');
 }
@@ -477,7 +482,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
     }
 
     if (engineName === 'claude-code' && options.rules !== false) {
-      const block = renderClaudeRulesBlock();
+      const block = renderClaudeRulesBlock({ scout: includeScout });
       plans.push(
         blockPlan(claudeRulesPath(userHome), 'rules', 'claude-code', undo, (text) =>
           undo ? removeBlock(text, RULES_BLOCK_START, RULES_BLOCK_END) : upsertBlock(text, block, RULES_BLOCK_START, RULES_BLOCK_END),
