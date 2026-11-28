@@ -8,8 +8,15 @@ All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](
 - Structural `search` query (`faber-atlas search <query>` and MCP tool `search`) that locates symbols, files, HTTP routes, events, and jobs with signatures and call/event/job links in a single step.
 - MCP `initialize` `instructions` and `anthropic/alwaysLoad` on `search`, `map`, `flow`, and `impact` so Claude Code keeps core Atlas tools loaded without a `ToolSearch` turn.
 - Non-blocking Claude Code `PreToolUse` hook (`faber-atlas pre-grep`) installed by `init` (`--no-hooks` skips it, `--undo` removes it): whenever the model calls `Grep` on code, Atlas attaches matching structural symbols and call/event/job links as `additionalContext` without denying `Grep`. In a 6-question multi-turn Immich benchmark (Sonnet low), `search` + `enrich` raised Atlas adoption to 5–6/6 while cutting total tool calls by 45% (Reads 9→1), input tokens by 15%, output tokens by 30%, and latency by 21%.
+- Non-blocking Antigravity `PreInvocation` hook (`faber-atlas pre-invoke`) installed by `init` into `~/.gemini/config/hooks.json` (`--no-hooks` skips it, `--undo` removes only Atlas's hook): injects Atlas structural matches once per new user prompt via `injectSteps`. Measured on a 288-file Flutter/Dart app (`-46%` total tokens on `gemini-3.8-flash-low`, `-34%` total tokens and `3/4 → 4/4` accuracy on `gemini-4-hydrogen-low`) and a 157-file TypeScript API (`-21%` total tokens on `gemini-4-hydrogen-low`).
+
+### Changed
+- `README.md` benchmark section now reports full multi-turn totals (Claude Code and Antigravity) instead of primary-model-only Scout numbers, and documents `search` and the automatic enrich hooks.
+
+- Claude Code Scout benchmark (`bench/run-claude-scout.py`, `bench/results/outline-227f85c-claude-scout/`): 48 fresh sessions on Outline and a private Flutter + TypeScript app. Sonnet low with a Haiku low Scout cost 37% less than Sonnet alone (45% less on questions) but took about twice as long; the README and the Scout guide say so.
 
 ### Fixed
+- The Claude Code Scout (`~/.claude/agents/atlas-scout.md`) now has the `search` tool and starts with it; before, it could not use Atlas's one-step search.
 - The Antigravity app starts MCP servers in `/`, where Atlas refused to work. Every MCP tool now takes an optional `root` (the project's absolute path), the refusal tells the agent to call again with it, the Antigravity Scout block says to always pass it, and the server asks the client for its workspace roots again when the first answer had none. Start folder and roots are logged to stderr.
 - Claude Code almost never used Atlas on its own (0 of 4 measured questions): it shows MCP tools by name only. `init` now adds a short Atlas block to `~/.claude/CLAUDE.md` (when to use it, how to load its tools; 2 of 4 and 2 of 6 with it) and allows Atlas's read-only tools in `~/.claude/settings.json`, so they run without a prompt. `--no-rules` and `--no-allow` skip either. For Antigravity, `init` says to choose "Always allow" at the first prompt.
 - After this update, run `npx @fabersep/atlas@latest init` once more so the new instructions and the permission rule are added.

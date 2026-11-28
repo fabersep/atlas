@@ -5,7 +5,14 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { PACKS } from '../packs/index.js';
 import { preGrepEnrich } from '../src/context/pre-grep.js';
-import { claudeSettingsPath, planOrApplyInit, PRE_GREP_HOOK_COMMAND } from '../src/init/init.js';
+import { extractPromptKeywords, preInvokeEnrich } from '../src/context/pre-invoke.js';
+import {
+  antigravityHooksPath,
+  claudeSettingsPath,
+  planOrApplyInit,
+  PRE_GREP_HOOK_COMMAND,
+  PRE_INVOKE_HOOK_COMMAND,
+} from '../src/init/init.js';
 import { MCP_TOOLS, McpHandler, SERVER_INSTRUCTIONS } from '../src/mcp/server.js';
 import { renderSearch, search } from '../src/queries/search.js';
 import { scan } from '../src/scan/scan.js';
@@ -40,7 +47,7 @@ test('02/AC-23: MCP server sends instructions, marks core tools alwaysLoad, and 
   const alwaysLoaded = MCP_TOOLS.filter(
     (t) => '_meta' in t && (t._meta as Record<string, unknown>)['anthropic/alwaysLoad'] === true,
   ).map((t) => t.name);
-  assert.deepEqual(alwaysLoaded, ['search', 'map', 'flow', 'impact']);
+  assert.deepEqual(alwaysLoaded, ['investigate', 'search', 'map', 'flow', 'impact']);
 
   const { map } = await scan({ root, packs: PACKS });
   const res = search(map, 'validate api key');
@@ -141,4 +148,93 @@ test('02/AC-24: init installs PreToolUse Grep hook once, keeps other hooks, resp
   };
   assert.equal(afterUndo.hooks?.PreToolUse?.length, 1);
   assert.equal(afterUndo.hooks?.PreToolUse?.[0].matcher, 'Bash');
+});
+
+test('02/AC-25: Antigravity pre-invoke enriches once per new prompt and init manages ~/.gemini/config/hooks.json', async () => {
+  const home = tempDir();
+  const stateDir = tempDir();
+  const root = fs.realpathSync(tempDir());
+  writeFiles(root, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    'src/services/subscription.ts':
+      'export class SubscriptionService { syncWithQonversion(): Promise<void> { return Promise.resolve(); } }\n',
+    'src/services/paywall.ts':
+      'export class PaywallConfigService { getPaywallConfig(id: string): string { return id; } }\n',
+  });
+  await scan({ root, packs: PACKS });
+
+  assert.ok(extractPromptKeywords('Trace how syncWithQonversion updates the profile').includes('syncWithQonversion'));
+
+  // First invocation of prompt 1 -> injects matches + root
+  const first = JSON.parse(
+    await preInvokeEnrich(
+      {
+        conversationId: 'conv-1',
+        workspacePaths: [root],
+        lastUserInput: 'Where does syncWithQonversion run?',
+        invocationNum: 1,
+      },
+      { userHome: home, stateDir },
+    ),
+  ) as { injectSteps?: Array<{ systemMessage?: { systemMessage: string } }> };
+  const msg1 = first.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
+  assert.ok(msg1.includes('SubscriptionService.syncWithQonversion'), msg1);
+  assert.ok(msg1.includes(`root="${root}"`), msg1);
+
+  // Inner tool-loop re-invocation of the same prompt -> deduplicated ({})
+  assert.equal(
+    await preInvokeEnrich(
+      {
+        conversationId: 'conv-1',
+        workspacePaths: [root],
+        lastUserInput: 'Where does syncWithQonversion run?',
+        invocationNum: 2,
+      },
+      { userHome: home, stateDir },
+    ),
+    '{}',
+  );
+
+  // New user prompt in the same conversation -> fires again
+  const secondTurn = JSON.parse(
+    await preInvokeEnrich(
+      {
+        conversationId: 'conv-1',
+        workspacePaths: [root],
+        lastUserInput: 'Where is getPaywallConfig defined?',
+        invocationNum: 5,
+      },
+      { userHome: home, stateDir },
+    ),
+  ) as { injectSteps?: Array<{ systemMessage?: { systemMessage: string } }> };
+  assert.ok(secondTurn.injectSteps?.[0]?.systemMessage?.systemMessage.includes('PaywallConfigService.getPaywallConfig'));
+
+  // Home folder -> empty {}
+  assert.equal(
+    await preInvokeEnrich(
+      { conversationId: 'conv-2', workspacePaths: [home], lastUserInput: 'syncWithQonversion', invocationNum: 1 },
+      { userHome: home, stateDir },
+    ),
+    '{}',
+  );
+
+  // Init installs ~/.gemini/config/hooks.json once, keeps other hooks, respects --no-hooks, and undo removes only faber-atlas
+  const hooksFile = antigravityHooksPath(home);
+  fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
+  fs.writeFileSync(hooksFile, JSON.stringify({ 'other-hook': { Stop: [{ type: 'command', command: 'echo ok' }] } }, null, 2));
+
+  planOrApplyInit({ engines: ['antigravity'], userHome: home, hooks: false, scout: false });
+  assert.equal('faber-atlas' in JSON.parse(fs.readFileSync(hooksFile, 'utf8')), false);
+
+  planOrApplyInit({ engines: ['antigravity'], userHome: home, scout: false });
+  const secondInit = planOrApplyInit({ engines: ['antigravity'], userHome: home, scout: false });
+  assert.equal(secondInit.plans.find((p) => p.kind === 'hooks')?.changed, false, 'idempotent');
+  const afterInit = JSON.parse(fs.readFileSync(hooksFile, 'utf8')) as Record<string, { PreInvocation?: Array<{ command: string }> }>;
+  assert.ok('other-hook' in afterInit);
+  assert.equal(afterInit['faber-atlas']?.PreInvocation?.[0]?.command, PRE_INVOKE_HOOK_COMMAND);
+
+  planOrApplyInit({ engines: ['antigravity'], userHome: home, undo: true, scout: false });
+  const afterUndo = JSON.parse(fs.readFileSync(hooksFile, 'utf8')) as Record<string, unknown>;
+  assert.ok('other-hook' in afterUndo);
+  assert.equal('faber-atlas' in afterUndo, false);
 });

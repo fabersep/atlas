@@ -141,3 +141,9 @@ last_updated: 2026-11-28
 - **WHEN** `faber-atlas pre-grep` runs on a code search pattern matching symbols in the index
 - **THEN** it returns `permissionDecision: "allow"` with `additionalContext` listing matching Atlas symbols and a `flow`/`impact` hint; non-code files, non-Grep tools, misses, and folders outside a project return `{}` without throwing
 - **AND** `faber-atlas init --engine claude-code` installs the `PreToolUse` hook once in `~/.claude/settings.json` alongside existing hooks, `--no-hooks` skips it, and `init --undo` removes only Atlas's hook.
+
+### 02/AC-25: Antigravity `PreInvocation` enrich hook injects Atlas matches once per new prompt
+- **GIVEN** a scanned git project and an Antigravity `PreInvocation` hook payload with `conversationId`, `workspacePaths`, and `lastUserInput`
+- **WHEN** `faber-atlas pre-invoke` runs on a new user prompt matching symbols in the index
+- **THEN** it returns `injectSteps` with a `systemMessage` containing Atlas structural matches and the project `root`, skips duplicate re-invocations of the same `conversationId` + prompt, fires again when `lastUserInput` changes, and returns `{}` on misses or outside a project
+- **AND** `faber-atlas init --engine antigravity` installs `"faber-atlas"` under `~/.gemini/config/hooks.json` idempotently alongside other hooks, `--no-hooks` skips it, and `init --undo` removes only `"faber-atlas"`.

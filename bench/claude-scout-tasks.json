@@ -1,0 +1,24 @@
+{
+ "outline": [
+  {
+   "id": "suspend",
+   "kind": "qa",
+   "prompt": "When an admin suspends a user through the API, what exactly happens? Name the route handler, how the suspension is saved and turned into an event, and every background processor that reacts to that event with what each one does. Cite exact file paths, function names and line numbers."
+  },
+  {
+   "id": "webhook-fail",
+   "kind": "qa",
+   "prompt": "How does Outline deliver webhooks for an event, and what happens when deliveries to a webhook endpoint keep failing? Give the exact rule (thresholds, time window, defaults) that decides when a subscription is turned off, and what happens after that. Cite exact file paths, function names and line numbers."
+  },
+  {
+   "id": "matchevent-impact",
+   "kind": "qa",
+   "prompt": "I want to change the signature of WebhookSubscription.matchEvent. List every place that calls it (production code and tests), what each caller is doing, and what would need to change. Cite exact file paths and line numbers."
+  },
+  {
+   "id": "apikey-limit",
+   "kind": "edit",
+   "prompt": "Limit API keys: a user may own at most 25 API keys. When creating a new API key would exceed this, reject the request with a validation error whose message says how many keys the user already has and that the limit is 25. Make the edit directly in the codebase. Do not run builds or tests."
+  }
+ ]
+}

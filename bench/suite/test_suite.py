@@ -1,0 +1,151 @@
+"""Unit tests for the benchmark suite (feature 04). Run: python3 -m unittest bench/suite/test_suite.py"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scoring  # noqa: E402
+import suite  # noqa: E402
+
+PRICES = {"sonnet": (2.0, 10.0), "haiku": (0.1, 0.5)}
+
+
+def ev_init(tools=("Read",), agents=(), servers=(), plugins=()):
+    return {"type": "system", "subtype": "init", "tools": list(tools), "agents": list(agents),
+            "mcp_servers": [{"name": n, "status": s} for n, s in servers], "plugins": [{"name": p} for p in plugins]}
+
+
+def ev_tool(name, inp=None, parent=None):
+    return {"type": "assistant", "parent_tool_use_id": parent,
+            "message": {"content": [{"type": "tool_use", "name": name, "input": inp or {}}]}}
+
+
+class Scoring(unittest.TestCase):
+    def test_ac16_key_coverage(self):
+        ans = "See packages/cli/src/a/x.ts and src/b/y.ts."
+        key = {"paths": ["packages/cli/src/a/x.ts", "packages/cli/src/b/y.ts", "packages/cli/src/c/z.ts"]}
+        self.assertEqual(scoring.coverage(ans, key)["paths"]["hit"], 2)
+        self.assertEqual(scoring.coverage(ans, key)["paths"]["of"], 3)
+
+    def test_short_suffix_does_not_match(self):
+        self.assertFalse(scoring.path_found("look in x.ts", "packages/cli/src/a/x.ts"))
+
+    def test_ac28_cited_path_validity(self):
+        tracked = ["packages/cli/src/a.ts", "packages/cli/src/b.ts", "packages/core/src/c.ts"]
+        ans = "packages/cli/src/a.ts:10, src/b.ts, c.ts and packages/cli/src/missing.ts:3"
+        v = scoring.cited_validity(ans, tracked)
+        self.assertEqual((v["valid"], v["of"]), (3, 4))
+        self.assertEqual(v["invalid"], ["packages/cli/src/missing.ts"])
+
+    def test_symbols_whole_word_and_facts(self):
+        self.assertTrue(scoring.symbol_found("calls `throttle()` first", "throttle"))
+        self.assertFalse(scoring.symbol_found("throttled", "throttle"))
+        self.assertTrue(scoring.fact_found("max age is 336 hours", r"\b336\b"))
+
+    def test_ac17_named_file_delegation_is_wrong(self):
+        self.assertIs(scoring.routing_ok("a", True, True, delegated=True, impact_called=False), False)
+
+    def test_ac32_category_c_direct_impact_is_right(self):
+        self.assertIs(scoring.routing_ok("c", True, True, delegated=False, impact_called=True), True)
+        self.assertIs(scoring.routing_ok("c", True, True, delegated=False, impact_called=False), False)
+
+    def test_routing_not_scored_without_subagent(self):
+        self.assertIsNone(scoring.routing_ok("b", False, True, False, False))
+
+    def test_ac30_edit_changed_file_coverage(self):
+        e = scoring.edit_coverage(["a.ts"], ["a.ts", "b.ts"])
+        self.assertEqual((e["hit"], e["of"], e["missing"]), (1, 2, ["b.ts"]))
+
+    def test_ac34_cache_neutral_cost(self):
+        res = {"total_cost_usd": 0.01, "modelUsage": {"claude-sonnet-5-5": {
+            "inputTokens": 1000, "cacheReadInputTokens": 500_000, "cacheCreationInputTokens": 499_000,
+            "outputTokens": 100_000, "costUSD": 0.01}}}
+        c = scoring.costs(res, PRICES)
+        self.assertAlmostEqual(c["neutral_usd"], 1_000_000 / 1e6 * 2.0 + 100_000 / 1e6 * 10.0)
+        self.assertEqual(c["real_usd"], 0.01)
+
+    def test_ac19_cost_per_model(self):
+        res = {"modelUsage": {"claude-sonnet-5-5": {"inputTokens": 1, "outputTokens": 1},
+                              "claude-haiku-5-5": {"inputTokens": 2, "outputTokens": 2, "cacheReadInputTokens": 3}}}
+        by = scoring.costs(res, PRICES)["by_model"]
+        self.assertEqual(set(by), {"sonnet", "haiku"})
+        self.assertEqual(by["haiku"]["cache_read"], 3)
+
+    def test_ac15_diagnostics(self):
+        events = [ev_init(tools=("Read", "Agent", "ToolSearch"), agents=("atlas-scout",), servers=[("faber-atlas", "connected")]),
+                  {"type": "system", "subtype": "hook_response", "hook_event_name": "UserPromptSubmit", "output": "x" * 400},
+                  ev_tool("ToolSearch", {"query": "faber-atlas"}), ev_tool("Grep"), ev_tool("Read", parent="t1")]
+        d = scoring.diagnostics(events)
+        self.assertTrue(d["subagent_offered"] and d["atlas_connected"] and d["atlas_tools_loaded"])
+        self.assertEqual(d["delegations"], [])
+        self.assertEqual(d["hook_prompt_tokens_approx"], 100)
+        self.assertEqual(d["first_tool_calls"], ["ToolSearch", "Grep"])
+        self.assertEqual(d["sub_tool_calls"], 1)
+
+
+class Guards(unittest.TestCase):
+    S = {"A": {"atlas": False, "subagent": None}, "B": {"atlas": True, "subagent": None},
+         "C": {"atlas": True, "subagent": "atlas-scout"}, "D": {"atlas": False, "subagent": "explore"}}
+
+    def test_ac13_atlas_in_a_is_invalid(self):
+        self.assertIn("present", suite.guard_session("A", self.S["A"], ev_init(servers=[("faber-atlas", "connected")])))
+
+    def test_ac27_atlas_missing_in_b_is_invalid(self):
+        self.assertIn("missing", suite.guard_session("B", self.S["B"], ev_init()))
+
+    def test_ac09_subagent_in_a_is_invalid(self):
+        self.assertIn("subagent", suite.guard_session("A", self.S["A"], ev_init(tools=("Agent",))))
+
+    def test_c_and_d_pass(self):
+        self.assertIsNone(suite.guard_session("C", self.S["C"], ev_init(tools=("Agent",), agents=("atlas-scout",),
+                                                                       servers=[("faber-atlas", "connected")])))
+        self.assertIsNone(suite.guard_session("D", self.S["D"], ev_init(tools=("Agent",), agents=("explore",))))
+
+    def test_ac35_other_servers_are_invalid(self):
+        self.assertIn("unexpected", suite.guard_session("C", self.S["C"], ev_init(
+            tools=("Agent",), agents=("atlas-scout",), servers=[("faber-atlas", "connected"), ("claude.ai Docs", "pending")])))
+
+    def test_project_plugin_must_be_off(self):
+        self.assertIn("plugin", suite.guard_session("A", self.S["A"], ev_init(plugins=("n8n",))))
+
+    def test_ac04_missing_key_stops(self):
+        with self.assertRaises(suite.Stop):
+            suite.check_keys({"key_meta": {"checked_by": "x"}, "tasks": [{"id": "t", "key": {}}]})
+
+    def test_unchecked_keys_stop(self):
+        with self.assertRaises(suite.Stop):
+            suite.check_keys({"key_meta": {}, "tasks": [{"id": "t", "key": {"paths": ["a"]}}]})
+
+    def test_ac02_changed_task_under_same_major_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            fps = {"suite_version": "1.0", "project": "p", "setups": "s", "tasks": {"t1": "aaa"}}
+            suite.check_fingerprints(d, fps)
+            suite.check_fingerprints(d, dict(fps, tasks={"t1": "aaa", "t2": "bbb"}))  # a new task is fine
+            with self.assertRaises(suite.Stop):
+                suite.check_fingerprints(d, dict(fps, tasks={"t1": "changed"}))
+
+    def test_ac11_project_off_pin_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q",
+                            "--allow-empty", "-m", "x"], check=True)
+            with self.assertRaises(suite.Stop) as cm:
+                suite.check_project(d, {"commit": "0" * 40, "tag": "t"})
+            self.assertIn("expected", str(cm.exception))
+
+    def test_ac12_missing_index_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(suite.Stop):
+                suite.check_index(d, {"commit": "c"}, "a")
+            os.makedirs(os.path.join(d, ".faber-atlas"))
+            json.dump({"project_commit": "c", "atlas_commit": "old"}, open(os.path.join(d, suite.STAMP), "w"))
+            with self.assertRaises(suite.Stop):
+                suite.check_index(d, {"commit": "c"}, "new")
+            suite.check_index(d, {"commit": "c"}, "old")
+
+
+if __name__ == "__main__":
+    unittest.main()

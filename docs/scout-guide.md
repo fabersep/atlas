@@ -59,8 +59,28 @@ npx @fabersep/atlas init --no-scout
 
 The Scout does not design architecture or write code — it navigates a deterministic index (`map`, `flow`, `impact`, `brief`) and reports exact `file:line` findings.
 
-- On the `immich-server` benchmark (775 files), `low` effort achieved **4/4 accuracy** while cutting primary latency by **49%** (`61.8s -> 31.5s`).
+- On the `immich-server` benchmark (775 files), `low` effort achieved **4/4 accuracy** while cutting the primary model's own latency by **49%** (`61.8s -> 31.5s`). That count leaves out the Scout's time; the Claude Code benchmark below counts the whole run.
 - Raising to `--effort medium` adds thinking tokens and latency; only raise it if your repository relies heavily on indirect dynamic patterns where extra Scout reasoning helps.
+
+---
+
+## Claude Code Benchmark: Cost and Time of the Whole Run
+
+Measured 2026-11-28 on [Outline](https://github.com/outline/outline) (`227f85c`, 2,662 files) and a private Flutter + TypeScript app (992 files). Each repo had 3 trace or impact questions and 1 edit, each run twice in every arm, which makes 48 fresh `claude -p` sessions. Totals include every model, the Scout too.
+
+| | Sonnet low alone | + Atlas (MCP, Grep hook, rules) | + Atlas + Haiku low Scout |
+| :--- | ---: | ---: | ---: |
+| Cost | $2.14 | $2.28 | **$1.34** (-37%; questions -45%, edits +20%) |
+| Wall time | **467 s** | 422 s | 926 s (+98%) |
+| Main-model turns | 193 | 167 | **37** |
+| Correct | 16/16 | 14/16 | 15/16 |
+
+- **Cheaper:** Sonnet reads one Scout report instead of searching for 8 to 20 turns. Haiku's share of the bill is 12%.
+- **Slower:** Haiku calls its tools one after another while Sonnet waits, so an answer takes about twice as long.
+- **Edits:** no gain; a small edit does not need the Scout.
+- **Accuracy:** the Scout missed one of four event processors once. It has no Grep, and Atlas `search` did not surface that processor.
+
+Runner `bench/run-claude-scout.py`; setup and per-run table: [SUMMARY](../bench/results/outline-227f85c-claude-scout/SUMMARY.md).
 
 ---
 

@@ -1,0 +1,213 @@
+"""Pure scoring and transcript helpers for the benchmark suite (feature 04, FR-06 to FR-08).
+
+No I/O except what callers pass in, so every rule here is unit-tested in test_scoring.py.
+"""
+import hashlib
+import json
+import re
+
+CATEGORIES = {
+    "a": "named file or symbol",
+    "b": "behaviour, unknown entry points",
+    "c": "impact of a named symbol",
+    "d": "small edit",
+    "e": "vague bug report",
+}
+EXPECTED_ROUTING = {"a": "no delegation", "b": "delegate", "c": "impact lookup or delegate", "d": "no delegation", "e": "delegate"}
+SUBAGENT_TOOLS = {"Agent", "Task"}
+ATLAS_PREFIX = "mcp__faber-atlas__"
+PATH_RE = re.compile(r"(?<![\w/@.-])((?:[\w@.\-\[\]]+/)*[\w@.\-\[\]]+\.(?:ts|tsx|js|mjs|cjs|vue|json|ya?ml))(?::\d+(?:-\d+)?)?")
+
+
+def fingerprint(obj) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+# ---------- transcript ----------
+
+def parse_events(lines):
+    out = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            out.append({"type": "_unparsed", "text": line[:500]})
+    return out
+
+
+def init_event(events):
+    return next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
+
+
+def result_event(events):
+    return next((e for e in reversed(events) if e.get("type") == "result"), None)
+
+
+def main_tool_calls(events):
+    """Tool calls made by the main model (not inside a subagent), in order."""
+    calls = []
+    for e in events:
+        if e.get("type") != "assistant" or e.get("parent_tool_use_id"):
+            continue
+        for c in (e.get("message") or {}).get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "tool_use":
+                calls.append({"name": c.get("name"), "input": c.get("input") or {}})
+    return calls
+
+
+def all_tool_calls(events):
+    calls = []
+    for e in events:
+        if e.get("type") != "assistant":
+            continue
+        for c in (e.get("message") or {}).get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "tool_use":
+                calls.append({"name": c.get("name"), "sub": bool(e.get("parent_tool_use_id"))})
+    return calls
+
+
+def hook_prompt_text(events):
+    """Text the UserPromptSubmit hooks returned (needs --include-hook-events)."""
+    parts = []
+    for e in events:
+        if e.get("type") != "system" or "hook" not in str(e.get("subtype", "")):
+            continue
+        if e.get("hook_event_name", e.get("hook_event")) != "UserPromptSubmit":
+            continue
+        if e.get("subtype") not in ("hook_response", "hook_completed", "hook_result"):
+            continue
+        for k in ("output", "stdout", "additionalContext", "additional_context"):
+            v = e.get(k)
+            if isinstance(v, str) and v.strip():
+                parts.append(v)
+    return "\n".join(parts)
+
+
+def approx_tokens(text: str) -> int:
+    return (len(text) + 3) // 4
+
+
+def diagnostics(events):
+    init = init_event(events) or {}
+    tools = init.get("tools") or []
+    main = main_tool_calls(events)
+    delegations = [c for c in main if c["name"] in SUBAGENT_TOOLS]
+    hook_text = hook_prompt_text(events)
+    return {
+        "subagent_offered": any(t in SUBAGENT_TOOLS for t in tools),
+        "agents_listed": init.get("agents") or [],
+        "atlas_connected": any(s.get("name") == "faber-atlas" and s.get("status") == "connected"
+                               for s in init.get("mcp_servers") or []),
+        "delegations": [c["input"].get("subagent_type") or c["input"].get("agent") or "?" for c in delegations],
+        "hook_prompt_tokens_approx": approx_tokens(hook_text) if hook_text else 0,
+        "atlas_tools_loaded": any(c["name"] == "ToolSearch" and "faber-atlas" in json.dumps(c["input"]) for c in main)
+                              or any(str(c["name"]).startswith(ATLAS_PREFIX) for c in main),
+        "main_atlas_calls": sum(1 for c in main if str(c["name"]).startswith(ATLAS_PREFIX)),
+        "sub_tool_calls": sum(1 for c in all_tool_calls(events) if c["sub"]),
+        "first_tool_calls": [c["name"] for c in main[:5]],
+    }
+
+
+# ---------- scoring ----------
+
+def path_variants(path: str):
+    parts = path.split("/")
+    if len(parts) < 3:
+        return [path]
+    return ["/".join(parts[i:]) for i in range(0, len(parts) - 2)]
+
+
+def path_found(answer: str, path: str) -> bool:
+    return any(v in answer for v in path_variants(path))
+
+
+def symbol_found(answer: str, sym: str) -> bool:
+    return re.search(r"(?<![\w$])" + re.escape(sym) + r"(?![\w$])", answer) is not None
+
+
+def fact_found(answer: str, pattern: str) -> bool:
+    return re.search(pattern, answer, re.IGNORECASE | re.DOTALL) is not None
+
+
+def coverage(answer: str, key: dict) -> dict:
+    def frac(items, fn):
+        if not items:
+            return None
+        hit = [i for i in items if fn(answer, i)]
+        return {"hit": len(hit), "of": len(items), "missing": [i for i in items if i not in hit]}
+
+    return {
+        "paths": frac(key.get("paths") or [], path_found),
+        "symbols": frac(key.get("symbols") or [], symbol_found),
+        "facts": frac([f["pattern"] for f in key.get("facts") or []], fact_found),
+    }
+
+
+def cited_paths(answer: str):
+    seen = []
+    for m in PATH_RE.finditer(answer):
+        p = m.group(1).lstrip("./")
+        if p not in seen and not p.startswith(("http", "www.")):
+            seen.append(p)
+    return seen
+
+
+def cited_validity(answer: str, tracked_files) -> dict:
+    tracked = set(tracked_files)
+    basenames = {f.rsplit("/", 1)[-1] for f in tracked}
+    cited = cited_paths(answer)
+    bad = []
+    for p in cited:
+        if p in tracked:
+            continue
+        if "/" in p and any(f.endswith("/" + p) for f in tracked):
+            continue
+        if "/" not in p and p in basenames:
+            continue
+        bad.append(p)
+    return {"valid": len(cited) - len(bad), "of": len(cited), "invalid": bad}
+
+
+def routing_ok(category: str, has_subagent: bool, has_atlas: bool, delegated: bool, impact_called: bool):
+    """None when the setup offers no subagent (routing is not a choice there)."""
+    if not has_subagent:
+        return None
+    if category in ("a", "d"):
+        return not delegated
+    if category in ("b", "e"):
+        return delegated
+    if category == "c":
+        return delegated or impact_called or not has_atlas
+    raise ValueError(f"unknown category {category}")
+
+
+def edit_coverage(changed_files, must_change) -> dict:
+    hit = [f for f in must_change if f in set(changed_files)]
+    return {"hit": len(hit), "of": len(must_change), "missing": [f for f in must_change if f not in hit],
+            "extra": [f for f in changed_files if f not in set(must_change)]}
+
+
+def model_family(model_id: str) -> str:
+    for fam in ("opus", "sonnet", "haiku", "fable"):
+        if fam in model_id:
+            return fam
+    return model_id
+
+
+def costs(result: dict, prices: dict) -> dict:
+    """Real cost from the CLI, and cache-neutral cost: every input token at the base input price."""
+    by_model, neutral = {}, 0.0
+    for mid, u in (result.get("modelUsage") or {}).items():
+        fam = model_family(mid)
+        pin, pout = prices[fam]
+        inp, cr, cw, out = (u.get("inputTokens", 0), u.get("cacheReadInputTokens", 0),
+                            u.get("cacheCreationInputTokens", 0), u.get("outputTokens", 0))
+        n = (inp + cr + cw) / 1e6 * pin + out / 1e6 * pout
+        neutral += n
+        by_model[fam] = {"model": mid, "input": inp, "cache_write": cw, "cache_read": cr, "output": out,
+                         "real_usd": round(u.get("costUSD", 0.0), 5), "neutral_usd": round(n, 5)}
+    return {"real_usd": round(result.get("total_cost_usd") or 0.0, 5), "neutral_usd": round(neutral, 5),
+            "by_model": by_model}

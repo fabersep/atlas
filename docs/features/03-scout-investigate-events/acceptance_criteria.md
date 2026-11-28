@@ -1,0 +1,22 @@
+# Feature 03 — Acceptance Criteria (BDD)
+
+## FR-01: Tightened Scout Protocol & Routing
+
+- **03/AC-01:** `renderClaudeScoutAgent` includes `mcp__faber-atlas__investigate`, `Grep`, and `Glob` in its `tools:` frontmatter, requires parallel batching per turn, targets <= 4 turns (hard stop at 5), specifies `Grep`/`Glob` as fallback, and caps the final report at 400 words with a 1-line `Coverage` note.
+- **03/AC-02:** `renderClaudeRulesBlock` and `renderAntigravityScoutBlock` route to the Scout only for open-ended, multi-file, cross-layer exploration with unknown entry points, and explicitly skip it for a named file/symbol, literal text, a local edit, or already-loaded context.
+
+## FR-02: One-Call Context Pack (`investigate`)
+
+- **03/AC-03:** `investigate(map, root, query, { budget })` returns structural search hits, non-empty `flow`/`impact` chains for top hits, line-numbered source excerpts respecting `budget`, and related test files.
+- **03/AC-04:** `investigate` is exposed as an MCP tool (with `anthropic/alwaysLoad: true` and `root` parameter) and CLI command `faber-atlas investigate <query>` (supporting text and `--json`), and logs privacy-safe metrics (`tool: "investigate"`).
+
+## FR-03: TypeScript Event-Listener Indexing
+
+- **03/AC-05:** A TypeScript class with `static applicableEvents = ["users.demote", "users.suspend"]` and an `onEvent` / `handle` / `process` method gets `event:users.demote` and `event:users.suspend` entrypoints, appears in `search(map, "users.suspend")`, and connects in `flow` / `impact` from an emitter (`emit("users.suspend")` or `Event.create({ name: "users.suspend" })`).
+- **03/AC-06:** A TypeScript method containing `switch (event.name) { case "users.suspend": ... }` gets `event:users.suspend` entrypoints and connects in `search`, `flow`, and `impact`.
+- **03/AC-07:** Lowercase dot-namespaced events (`users.suspend` vs `documents.suspend`) do not collide in `flow`/`impact`, while PascalCase enum prefixes (`JobName.SendReceipt` vs `SendReceipt`) still match.
+
+## FR-04: Claude Code `UserPromptSubmit` Enrich Hook (`pre-prompt`)
+
+- **03/AC-08:** `prePromptEnrich` extracts keywords from Claude Code `UserPromptSubmit` stdin JSON (`{ prompt, cwd }`), returns `hookSpecificOutput` with `hookEventName: "UserPromptSubmit"` and `additionalContext` on hit, and returns `{}` on empty prompt, miss, or outside-project `cwd` (home folder or `/`).
+- **03/AC-09:** `faber-atlas init` installs `UserPromptSubmit` (`npx -y @fabersep/atlas pre-prompt`) alongside `PreToolUse` (`pre-grep`) in `~/.claude/settings.json` idempotently, preserves existing user hooks, respects `--no-hooks`, and `init --undo` removes only Atlas hooks.

@@ -1,0 +1,307 @@
+{
+  "project": "n8n",
+  "key_meta": {
+    "written_by": "claude-opus-5-5 (Grep/Read on n8n@2.49.8, no Atlas), 2026-11-28",
+    "checked_by": "agy gemini-4-neon-medium, 2026-11-28 (docs/reviews/2026-11-28-agy-atlas-bench-keys): 0 blockers, 7 findings applied (F-7 narrowed)",
+    "note": "Paths are repo-relative; an answer matches a path when it contains the path or any suffix of it with at least three segments. Symbols match as whole words, facts as case-insensitive patterns."
+  },
+  "tasks": [
+    {
+      "id": "a-webhook-sanitizer",
+      "category": "a",
+      "prompt": "In packages/cli/src/webhooks/webhook-request-sanitizer.ts, what does sanitizeWebhookRequest remove from an incoming webhook request, and how does it decide which cookies to remove (exact names versus prefixes)? Cite exact function names and line numbers.",
+      "key": {
+        "paths": [
+          "packages/cli/src/webhooks/webhook-request-sanitizer.ts"
+        ],
+        "symbols": [
+          "sanitizeWebhookRequest",
+          "isDisallowedCookie",
+          "removeCookiesFromHeader",
+          "removeCookiesFromParsedCookies",
+          "DISALLOWED_COOKIES"
+        ],
+        "facts": [
+          {
+            "id": "auth-cookie",
+            "pattern": "n8n-auth\\b|AUTH_COOKIE_NAME"
+          },
+          {
+            "id": "browser-id",
+            "pattern": "n8n-browserId|BROWSER_ID_COOKIE_NAME"
+          },
+          {
+            "id": "prefix-match",
+            "pattern": "n8n-form-auth|FORM_AUTH_COOKIE_PREFIX|OAUTH_SESSION_COOKIE_PREFIX"
+          },
+          {
+            "id": "header-and-parsed",
+            "pattern": "header[\\s\\S]{0,400}(parsed|req\\.cookies)|(parsed|req\\.cookies)[\\s\\S]{0,400}header"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-instance-base-url",
+      "category": "a",
+      "prompt": "What does UrlService.getInstanceBaseUrl return, and in what order does it fall back through configuration values? Also explain how the default base URL is built from protocol, host, port and path. Cite exact file paths, function names and line numbers.",
+      "key": {
+        "paths": [
+          "packages/@n8n/backend-services/src/services/url.service.ts"
+        ],
+        "symbols": [
+          "getInstanceBaseUrl",
+          "getWebhookBaseUrl",
+          "generateBaseUrl",
+          "trimQuotes"
+        ],
+        "facts": [
+          {
+            "id": "editor-base-url",
+            "pattern": "editorBaseUrl|N8N_EDITOR_BASE_URL"
+          },
+          {
+            "id": "webhook-url",
+            "pattern": "N8N_WEBHOOK_URL|webhookUrl"
+          },
+          {
+            "id": "legacy-webhook-url",
+            "pattern": "(?<![A-Z_])WEBHOOK_URL"
+          },
+          {
+            "id": "default-ports",
+            "pattern": "\\b80\\b[\\s\\S]{0,200}\\b443\\b|\\b443\\b[\\s\\S]{0,200}\\b80\\b"
+          },
+          {
+            "id": "trailing-slash",
+            "pattern": "trailing slash|without (a |the )?trailing|strips? (the )?(trailing )?['\"`]?/"
+          }
+        ]
+      }
+    },
+    {
+      "id": "b-execution-pruning",
+      "category": "b",
+      "prompt": "How does n8n automatically delete old workflow executions? Explain the whole mechanism: what schedules it and how often, which executions qualify and which are exempt, the default limits, and how the actual deletion happens. Cite exact file paths, function names and line numbers.",
+      "key": {
+        "paths": [
+          "packages/cli/src/services/pruning/executions-pruning.service.ts",
+          "packages/cli/src/services/pruning/execution-pruning-soft-delete.task.ts",
+          "packages/cli/src/services/pruning/execution-pruning-hard-delete.task.ts",
+          "packages/@n8n/db/src/repositories/execution.repository.ts",
+          "packages/@n8n/config/src/configs/executions.config.ts"
+        ],
+        "symbols": [
+          "ExecutionsPruningService",
+          "softDeletePrunableExecutions",
+          "findSoftDeletedExecutions",
+          "ExecutionPruningSoftDeleteTask",
+          "ExecutionPruningHardDeleteTask"
+        ],
+        "facts": [
+          {
+            "id": "max-age-336h",
+            "pattern": "\\b336\\b"
+          },
+          {
+            "id": "max-count-10000",
+            "pattern": "10[,_. ]?000"
+          },
+          {
+            "id": "hard-interval-15m",
+            "pattern": "\\b15[- ]?(m|min|minutes?)\\b"
+          },
+          {
+            "id": "soft-interval-60m",
+            "pattern": "\\b60[- ]?(m|min|minutes?)\\b|\\b1[- ]?(h|hr|hour)\\b|hourly|every hour"
+          },
+          {
+            "id": "annotated-exempt",
+            "pattern": "annotat"
+          },
+          {
+            "id": "batch-100",
+            "pattern": "batch(es)? of 100|\\b100\\b[\\s\\S]{0,80}batch|batch[\\s\\S]{0,80}\\b100\\b"
+          }
+        ]
+      }
+    },
+    {
+      "id": "b-error-workflow",
+      "category": "b",
+      "prompt": "When a production workflow execution fails, how does n8n start the error workflow configured in that workflow's settings? Trace it from the end of the failed execution to the error workflow's first node, including what happens when no error workflow is configured, how an endless loop is prevented, and which permission check can block it. Cite exact file paths, function names and line numbers.",
+      "key": {
+        "paths": [
+          "packages/cli/src/execution-lifecycle/execute-error-workflow.ts",
+          "packages/cli/src/workflows/workflow-execution.service.ts",
+          "packages/cli/src/execution-lifecycle/execution-lifecycle-hooks.ts"
+        ],
+        "symbols": [
+          "executeErrorWorkflow",
+          "WorkflowExecutionService"
+        ],
+        "facts": [
+          {
+            "id": "error-trigger",
+            "pattern": "error ?trigger"
+          },
+          {
+            "id": "loop-guard",
+            "pattern": "infinite loop|endless loop|own error[- ]workflow|itself"
+          },
+          {
+            "id": "mode-error",
+            "pattern": "['\"`]error['\"`]|\\berror mode\\b|\\bmode\\s*[:=]+\\s*['\"`]?error\\b(?!\\s*workflow)"
+          },
+          {
+            "id": "subworkflow-policy",
+            "pattern": "sub-?workflow ?polic|callerPolicy|SubworkflowOperationError"
+          }
+        ]
+      }
+    },
+    {
+      "id": "c-static-error-workflow-id",
+      "category": "c",
+      "prompt": "I want to change the signature of staticErrorWorkflowId so it takes the whole workflow settings object instead of the errorWorkflow value. List every place that calls it (production code and tests), what each caller passes, and what would need to change. Cite exact file paths and line numbers.",
+      "key": {
+        "paths": [
+          "packages/cli/src/workflows/error-workflow-id.ts",
+          "packages/cli/src/execution-lifecycle/execute-error-workflow.ts",
+          "packages/cli/src/workflows/workflow.service.ts",
+          "packages/cli/src/modules/mcp/tools/workflow-builder/update-workflow.tool.ts",
+          "packages/cli/src/workflows/__tests__/error-workflow-id.test.ts"
+        ],
+        "symbols": [
+          "executeErrorWorkflow",
+          "assertErrorWorkflowChangeAllowed",
+          "assertErrorWorkflowIsUsable"
+        ],
+        "facts": []
+      }
+    },
+    {
+      "id": "c-error-workflow-context",
+      "category": "c",
+      "prompt": "What breaks if I change the return type of toErrorWorkflowContext from n8n-workflow? List every caller across all packages, including tests, explain what each one relies on, and say what would need to change. Cite exact file paths and line numbers.",
+      "key": {
+        "paths": [
+          "packages/workflow/src/execution-context.ts",
+          "packages/core/src/execution-engine/execution-context.ts",
+          "packages/cli/src/execution-lifecycle/execute-error-workflow.ts",
+          "packages/workflow/test/execution-context.test.ts"
+        ],
+        "symbols": [
+          "contextAllowedFor",
+          "executeErrorWorkflow"
+        ],
+        "facts": [
+          {
+            "id": "overloads",
+            "pattern": "overload|two (call )?signatures|both signatures"
+          },
+          {
+            "id": "undefined-input",
+            "pattern": "IExecutionContext\\s*\\|\\s*undefined|undefined[\\s\\S]{0,60}(input|param|context|return)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "d-policy-refusal-log",
+      "category": "d",
+      "prompt": "When a failed execution's error is a policy refusal, n8n silently skips starting the error workflow. Add a debug log at exactly that point with the message 'Skipping error workflow for policy refusal' and the workflow id and execution id as metadata, using the logger that is already available there. Make the edit directly in the codebase. Do not run builds or tests.",
+      "key": {
+        "paths": [],
+        "symbols": [],
+        "facts": [],
+        "edit_files": [
+          "packages/cli/src/execution-lifecycle/execute-error-workflow.ts"
+        ],
+        "typecheck_package": "packages/cli"
+      }
+    },
+    {
+      "id": "d-concurrency-limit",
+      "category": "d",
+      "prompt": "Concurrency limits below -1 (for example N8N_CONCURRENCY_PRODUCTION_LIMIT=-5) are currently treated as unlimited without any warning. Change this so that any value below -1 is rejected at startup with the same error n8n already throws for a limit of 0. Make the edit directly in the codebase. Do not run builds or tests.",
+      "key": {
+        "paths": [],
+        "symbols": [],
+        "facts": [],
+        "edit_files": [
+          "packages/cli/src/concurrency/concurrency-control.service.ts"
+        ],
+        "typecheck_package": "packages/cli"
+      }
+    },
+    {
+      "id": "e-wait-multi-main",
+      "category": "e",
+      "prompt": "We run n8n with two main instances. When we take one of them down for maintenance, executions paused on a Wait node sometimes stop resuming for a while and then all continue at once. Why does this happen? Point to the code that decides which instance resumes waiting executions and how often it looks for them. Cite exact file paths, function names and line numbers.",
+      "key": {
+        "paths": [
+          "packages/cli/src/wait-tracker.ts",
+          "packages/@n8n/db/src/repositories/execution.repository.ts"
+        ],
+        "symbols": [
+          "WaitTracker",
+          "getWaitingExecutions",
+          "startTracking",
+          "stopTracking"
+        ],
+        "facts": [
+          {
+            "id": "leader",
+            "pattern": "leader"
+          },
+          {
+            "id": "poll-60s",
+            "pattern": "60[ ,_]?000|\\b60\\s*(s|sec|seconds)\\b|every minute"
+          },
+          {
+            "id": "lookahead-70s",
+            "pattern": "70[ ,_]?000|\\b70\\s*(s|sec|seconds?)\\b|\\b70\\b"
+          },
+          {
+            "id": "takeover-decorator",
+            "pattern": "OnLeaderTakeover|OnLeaderStepdown"
+          }
+        ]
+      }
+    },
+    {
+      "id": "e-concurrency-queued",
+      "category": "e",
+      "prompt": "On our self-hosted n8n we set a production concurrency limit of 5. Since then some webhook and trigger executions sit in the queued state for minutes, while test runs from the editor start immediately. Is something broken? Explain what decides this and when a queued execution gets to run. Cite exact file paths, function names and line numbers.",
+      "key": {
+        "paths": [
+          "packages/cli/src/concurrency/concurrency-control.service.ts",
+          "packages/cli/src/concurrency/concurrency-queue.ts",
+          "packages/cli/src/active-executions.ts"
+        ],
+        "symbols": [
+          "ConcurrencyControlService",
+          "ConcurrencyQueue",
+          "throttle",
+          "release",
+          "getQueue"
+        ],
+        "facts": [
+          {
+            "id": "manual-unlimited",
+            "pattern": "manual[\\s\\S]{0,120}(unlimit|undefined|not throttled|exempt|no (queue|limit)|bypass|immediate)|(unlimit|undefined|exempt)[\\s\\S]{0,120}manual"
+          },
+          {
+            "id": "env-var",
+            "pattern": "N8N_CONCURRENCY_PRODUCTION_LIMIT|productionLimit"
+          },
+          {
+            "id": "released-on-finish",
+            "pattern": "(finish|complet|end|settl|finaliz)[\\s\\S]{0,200}(release|dequeue)|(release|dequeue)[\\s\\S]{0,200}(finish|complet|end|settl|finaliz)"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -77,8 +77,11 @@ interface VirtualNodeInfo {
 }
 
 function normKey(key: string): string {
-  const tail = key.includes('.') ? key.split('.').pop()! : key;
-  return tail.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  const parts = key.split('.');
+  // Strip PascalCase/UPPER enum prefixes (e.g. `JobName.SendReceipt` -> `SendReceipt`),
+  // but preserve lowercase dot-namespaced event keys (e.g. `users.suspend` vs `documents.suspend`).
+  const target = parts.length > 1 && /^[A-Z]/.test(parts[0]) ? parts[parts.length - 1] : key;
+  return target.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 }
 
 function simpleType(ref: string): string {
@@ -449,7 +452,12 @@ export function impact(map: CodeMap, symbolQuery: string, options: FlowOptions =
 function formatNodeMeta(node: FlowNode): string {
   const parts: string[] = [];
   if (node.file && node.line) parts.push(`(${node.file}:${node.line})`);
-  if (node.entrypoints?.length) parts.push(`[${node.entrypoints.join(', ')}]`);
+  if (node.entrypoints?.length) {
+    const eps = node.entrypoints.length <= 5
+      ? node.entrypoints.join(', ')
+      : `${node.entrypoints.slice(0, 4).join(', ')}, +${node.entrypoints.length - 4} more`;
+    parts.push(`[${eps}]`);
+  }
   if (node.throws?.length) parts.push(`[throws: ${node.throws.join(', ')}]`);
   if (node.boundary) parts.push(`[${node.boundary}]`);
   if (node.cycle) parts.push('(cycle)');
