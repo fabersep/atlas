@@ -2,7 +2,13 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.1.0 (unreleased)
+## 0.1.1 (unreleased)
+
+### Fixed
+- The Antigravity app starts MCP servers in `/`, where Atlas refused to work. Every MCP tool now takes an optional `root` (the project's absolute path), the refusal tells the agent to call again with it, the Antigravity Scout block says to always pass it, and the server asks the client for its workspace roots again when the first answer had none. Start folder and roots are logged to stderr.
+- After this update, run `npx @fabersep/atlas@latest init` once more so the Antigravity Scout block gets the new instruction.
+
+## 0.1.0 (2026-11-28)
 
 First release of FaberSEP Atlas, the successor of the private `code-intelligence` 0.8.0.
 
