@@ -64,13 +64,25 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 
 ---
 
+## Where `init` writes
+
+| Tool | MCP entry | Scope |
+| :--- | :--- | :--- |
+| Claude Code | `~/.claude.json`, under `projects["<project>"].mcpServers` (what `claude mcp add` writes) | this project only |
+| Cursor | `<project>/.cursor/mcp.json` | this project only |
+| Antigravity | `~/.gemini/config/mcp_config.json` | every project: maps the last project init ran in |
+| Claude Desktop (`--engine claude-desktop`) | `claude_desktop_config.json` | every chat: maps the last project init ran in |
+
+Every edited file gets a `.bak` copy the first time (same permissions as the original). A config file with comments or broken JSON is never rewritten; init prints the entry to add by hand instead. `faber-atlas init --undo` removes only Atlas's entries. The index lives in `<project>/.faber-atlas/`, which ignores itself in git.
+
 ## Manual MCP Setup Snippets
 
 If you prefer configuring MCP manually instead of running `faber-atlas init`:
 
 **Claude Code**
 ```bash
-claude mcp add faber-atlas -- npx -y @fabersep/atlas mcp --root /path/to/project
+# run inside the project; the default "local" scope keeps it to this project
+claude mcp add faber-atlas -- npx -y @fabersep/atlas mcp --root "$PWD"
 ```
 
 **Antigravity (`agy`)**

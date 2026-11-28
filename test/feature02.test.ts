@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BLOCK_END, BLOCK_START, planOrApplyInit } from '../src/init/init.js';
+import { BLOCK_END, BLOCK_START, entryRoot, planOrApplyInit } from '../src/init/init.js';
 import { claudeScoutFilePath, readCurrentScoutConfigs, SCOUT_BLOCK_START, setScoutConfig } from '../src/init/scout.js';
 import { McpHandler } from '../src/mcp/server.js';
 import { runDoctor } from '../src/metrics/doctor.js';
@@ -12,6 +12,11 @@ import { computeStats, formatShareCard } from '../src/metrics/stats.js';
 import { scan } from '../src/scan/scan.js';
 import { PACKS } from '../packs/index.js';
 import { REPO, tempDir, writeFiles } from './helpers.js';
+
+interface ClaudeJson {
+  mcpServers: Record<string, unknown>;
+  projects?: Record<string, { mcpServers?: Record<string, unknown> }>;
+}
 
 const CLI = path.join(REPO, 'dist', 'src', 'cli.js');
 
@@ -42,9 +47,12 @@ test('02/AC-02: init applies directly with backup, preserves other servers, and 
   assert.equal(res.applied, true);
   assert.equal(res.backups.length, 1);
   assert.ok(fs.existsSync(`${claudeCfg}.bak`));
-  const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as { mcpServers: Record<string, unknown> };
+  const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as ClaudeJson;
   assert.ok(parsed.mcpServers['faber-memory']);
-  assert.ok(parsed.mcpServers['faber-atlas']);
+  assert.equal(parsed.mcpServers['faber-atlas'], undefined, 'never a global entry pinned to one project');
+  assert.deepEqual(parsed.projects?.[res.root]?.mcpServers?.['faber-atlas'], {
+    type: 'stdio', command: 'npx', args: ['-y', '@fabersep/atlas', 'mcp', '--root', res.root],
+  });
 
   // Default Claude Code Scout agent created with haiku + low effort
   const scoutFile = claudeScoutFilePath(root);
@@ -84,9 +92,10 @@ test('02/AC-04: init --undo removes only Atlas MCP, Scout agent, and managed blo
 
   planOrApplyInit({ root, userHome: home, engines: ['claude-code', 'antigravity'], agentsMd: true, undo: true });
 
-  const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as { mcpServers: Record<string, unknown> };
+  const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as ClaudeJson;
   assert.ok(parsed.mcpServers.other);
   assert.equal(parsed.mcpServers['faber-atlas'], undefined);
+  assert.equal(parsed.projects?.[fs.realpathSync(root)]?.mcpServers?.['faber-atlas'], undefined);
   assert.equal(fs.existsSync(claudeScoutFilePath(root)), false);
   const agents = fs.readFileSync(agentsPath, 'utf8');
   assert.equal(agents.trim(), '# Custom Rules');
@@ -126,7 +135,7 @@ test('02/AC-05: doctor reports PASS on a healthy, freshly scanned repository', a
   assert.ok(report.checks.every((c) => c.status === 'PASS'), JSON.stringify(report.checks));
 });
 
-test('02/AC-06: doctor reports FAIL when index missing and WARN when stale or unignored', async () => {
+test('02/AC-06: doctor WARNs when the index is not built yet or stale, FAILs when it is unreadable', async () => {
   const root = tempDir();
   writeFiles(root, {
     '.git/HEAD': 'ref: refs/heads/main\n',
@@ -134,9 +143,17 @@ test('02/AC-06: doctor reports FAIL when index missing and WARN when stale or un
   });
 
   const missing = runDoctor(root);
-  assert.equal(missing.ok, false);
-  assert.ok(missing.checks.some((c) => c.id === 'index-present' && c.status === 'FAIL'));
-  assert.ok(missing.checks.some((c) => c.id === 'gitignore-hygiene' && c.status === 'WARN'));
+  assert.equal(missing.ok, true, 'right after init the index does not exist yet; that is not a failure');
+  assert.ok(missing.checks.some((c) => c.id === 'index-present' && c.status === 'WARN' && c.message.includes('first MCP call')));
+  assert.ok(missing.checks.some((c) => c.id === 'gitignore-hygiene' && c.status === 'PASS'), 'the index will ignore itself');
+
+  fs.mkdirSync(path.join(root, '.faber-atlas'));
+  fs.writeFileSync(path.join(root, '.faber-atlas', 'ast_code_map.json'), JSON.stringify({ schemaVersion: 99 }));
+  const unreadable = runDoctor(root);
+  assert.equal(unreadable.ok, false);
+  assert.ok(unreadable.checks.some((c) => c.id === 'index-present' && c.status === 'FAIL'));
+  assert.ok(unreadable.checks.some((c) => c.id === 'gitignore-hygiene' && c.status === 'WARN'), 'an index folder from an older build, not ignored');
+  fs.rmSync(path.join(root, '.faber-atlas'), { recursive: true });
 
   await scan({ root, packs: PACKS });
   fs.writeFileSync(path.join(root, 'src/app.ts'), 'export const a = 2;\nexport const b = 3;\n');
@@ -215,4 +232,85 @@ test('02/AC-09 & 02/AC-10: stats reports compression/runtime and stats --share c
   // CLI smoke check
   const cliCard = execFileSync('node', [CLI, 'stats', '--out', out, '--share'], { encoding: 'utf8' });
   assert.ok(cliCard.includes('FaberSEP Atlas Benchmark Card'));
+});
+
+test('02/AC-12: Claude Code and Cursor get a per-project server, so a second project never repoints the first', () => {
+  const home = tempDir();
+  const first = fs.realpathSync(tempDir());
+  const second = fs.realpathSync(tempDir());
+  const claudeCfg = path.join(home, '.claude.json');
+  // A top-level entry from an earlier build is moved into the project.
+  fs.writeFileSync(claudeCfg, JSON.stringify({ mcpServers: { 'faber-atlas': { command: 'npx', args: ['old'] } } }));
+
+  planOrApplyInit({ root: first, userHome: home, engines: ['claude-code', 'cursor'], scout: false });
+  planOrApplyInit({ root: second, userHome: home, engines: ['claude-code', 'cursor'], scout: false });
+
+  const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as ClaudeJson;
+  assert.equal(parsed.mcpServers['faber-atlas'], undefined);
+  for (const root of [first, second]) {
+    assert.equal(entryRoot(parsed.projects?.[root]?.mcpServers?.['faber-atlas']), root);
+    const cursor = JSON.parse(fs.readFileSync(path.join(root, '.cursor', 'mcp.json'), 'utf8')) as ClaudeJson;
+    assert.equal(entryRoot(cursor.mcpServers['faber-atlas']), root);
+  }
+});
+
+test('02/AC-12: an engine with one global config says which project Atlas now maps', () => {
+  const home = tempDir();
+  const first = fs.realpathSync(tempDir());
+  const second = fs.realpathSync(tempDir());
+  planOrApplyInit({ root: first, userHome: home, engines: ['antigravity'], scout: false });
+  const res = planOrApplyInit({ root: second, userHome: home, engines: ['antigravity'], scout: false });
+  assert.ok(res.notes.some((n) => n.includes(`now maps ${second}`) && n.includes(`it mapped ${first}`)), res.notes.join('\n'));
+});
+
+test('02/AC-13: a config that is not plain JSON is left untouched', () => {
+  const home = tempDir();
+  const root = tempDir();
+  const cfg = path.join(home, '.gemini', 'config', 'mcp_config.json');
+  const jsonc = '// my servers\n{ "mcpServers": { "mine": { "command": "x" } } }\n';
+  fs.mkdirSync(path.dirname(cfg), { recursive: true });
+  fs.writeFileSync(cfg, jsonc);
+
+  const res = planOrApplyInit({ root, userHome: home, engines: ['antigravity'], scout: false });
+  assert.equal(fs.readFileSync(cfg, 'utf8'), jsonc);
+  assert.equal(fs.existsSync(`${cfg}.bak`), false);
+  assert.ok(res.notes.some((n) => n.includes('left unchanged') && n.includes('"faber-atlas"')));
+});
+
+test('02/AC-14: the backup keeps the original file permissions', () => {
+  const home = tempDir();
+  const root = tempDir();
+  const claudeCfg = path.join(home, '.claude.json');
+  fs.writeFileSync(claudeCfg, '{"numStartups":1}', { mode: 0o600 });
+  fs.chmodSync(claudeCfg, 0o600);
+
+  planOrApplyInit({ root, userHome: home, engines: ['claude-code'], scout: false });
+  assert.equal(fs.statSync(`${claudeCfg}.bak`).mode & 0o777, 0o600);
+});
+
+test('02/AC-15: the index folder ignores itself and doctor accepts that', async () => {
+  const root = tempDir();
+  writeFiles(root, { '.git/HEAD': 'ref: refs/heads/main\n', 'src/a.ts': 'export const a = 1;\n' });
+  await scan({ root, packs: PACKS });
+  assert.ok(fs.readFileSync(path.join(root, '.faber-atlas', '.gitignore'), 'utf8').split('\n').includes('*'));
+  const report = runDoctor(root);
+  assert.ok(report.checks.some((c) => c.id === 'gitignore-hygiene' && c.status === 'PASS'), JSON.stringify(report.checks));
+});
+
+test('02/AC-16: a tool name Atlas does not know is logged as "unknown"', async () => {
+  const root = tempDir();
+  writeFiles(root, { 'src/a.ts': 'export const a = 1;\n' });
+  const out = path.join(root, '.faber-atlas');
+  await scan({ root, out, packs: PACKS });
+  const handler = new McpHandler({ root, out, fresh: false });
+  const res = await handler.callTool('customerInvoices_2026', {});
+  assert.equal(res.isError, true);
+  const rawLog = fs.readFileSync(metricsPath(out), 'utf8');
+  assert.ok(!rawLog.includes('customerInvoices_2026'));
+  assert.ok(readMetrics(out, 30).some((e) => e.event === 'mcp_call' && e.tool === 'unknown'));
+});
+
+test('02/AC-17: --version prints the package version', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')) as { version: string };
+  assert.equal(execFileSync('node', [CLI, '--version'], { encoding: 'utf8' }).trim(), pkg.version);
 });

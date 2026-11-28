@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { readCodeMap, readTopology } from '../outputs.js';
+import { OutputMissingError, readCodeMap, readTopology } from '../outputs.js';
 import { walk } from '../walk/walk.js';
 import { MAX_METRICS_BYTES, metricsPath } from './log.js';
 
@@ -29,6 +29,13 @@ function checkGitignore(root: string, out: string): DoctorCheck {
     return { id: 'gitignore-hygiene', status: 'PASS', message: 'Index directory is outside the repository root.' };
   }
   const topDir = rel.split(path.sep)[0];
+  if (!fs.existsSync(out)) {
+    return { id: 'gitignore-hygiene', status: 'PASS', message: `"${topDir}/" will ignore itself in git when it is built.` };
+  }
+  const selfIgnore = path.join(out, '.gitignore');
+  if (fs.existsSync(selfIgnore) && fs.readFileSync(selfIgnore, 'utf8').split('\n').some((l) => l.trim() === '*')) {
+    return { id: 'gitignore-hygiene', status: 'PASS', message: `"${topDir}/" ignores itself (its own .gitignore).` };
+  }
   const giPath = path.join(root, '.gitignore');
   if (!fs.existsSync(giPath)) {
     return {
@@ -74,11 +81,17 @@ export function runDoctor(rootInput: string, outInput?: string): DoctorReport {
       message: `Valid index found (${map.summary.files} files, ${map.summary.symbols} declarations, schema v${map.schemaVersion}).`,
     });
   } catch (err) {
-    checks.push({
-      id: 'index-present',
-      status: 'FAIL',
-      message: err instanceof Error ? err.message : String(err),
-    });
+    // A missing index is the normal state right after init: the MCP server builds it on its first call.
+    // An index that exists but cannot be read (another schema version, broken JSON) is a real failure.
+    checks.push(
+      err instanceof OutputMissingError
+        ? {
+            id: 'index-present',
+            status: 'WARN',
+            message: 'No index yet. It is built on the first MCP call, or run "faber-atlas scan ." now.',
+          }
+        : { id: 'index-present', status: 'FAIL', message: err instanceof Error ? err.message : String(err) },
+    );
   }
 
   // 3. Index freshness

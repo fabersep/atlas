@@ -20,8 +20,13 @@ export class OutputMissingError extends Error {
   }
 }
 
+/** The index folder ignores itself, so a scan never leaves untracked files in the repository's git status. */
+export const SELF_IGNORE = '# Written by faber-atlas: this folder is a generated index.\n*\n';
+
 export function writeOutputs(out: string, map: CodeMap, topology: Topology): void {
   fs.mkdirSync(out, { recursive: true });
+  const ignoreFile = path.join(out, '.gitignore');
+  if (!fs.existsSync(ignoreFile)) fs.writeFileSync(ignoreFile, SELF_IGNORE);
   fs.writeFileSync(path.join(out, OUTPUT_FILES.codeMap), `${JSON.stringify(map, null, 2)}\n`);
   fs.writeFileSync(path.join(out, OUTPUT_FILES.topology), `${JSON.stringify(topology, null, 2)}\n`);
   fs.writeFileSync(path.join(out, OUTPUT_FILES.topologyText), `${renderMap(map, { full: true })}\n`);

@@ -26,8 +26,9 @@ import { neighborhood } from './queries/neighborhood.js';
 import { scan } from './scan/scan.js';
 import { briefsText, neighborhoodList, neighborhoodText } from './text/briefs.js';
 import type { ScanSummary } from './model.js';
+import { GENERATOR_VERSION } from './version.js';
 
-const USAGE = `Usage: faber-atlas <command> [options]
+const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version prints the version)
 
   scan <folder> [--out <dir>] [--exclude <path>]... [--full] [--json]
         Scan a folder and write ast_code_map.json, topology.json, TopologyFULL.txt and
@@ -204,6 +205,10 @@ function runHealthCompare(args: Args): number {
 }
 
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === '--version' || argv[0] === '-v' || argv[0] === 'version') {
+    console.log(GENERATOR_VERSION);
+    return 0;
+  }
   const args = parseArgs(argv);
   switch (args.positional[0]) {
     case 'scan': return runScan(args);
