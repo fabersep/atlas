@@ -158,6 +158,11 @@ function asNumber(val: unknown): number | undefined {
   return typeof val === 'number' && !Number.isNaN(val) ? val : undefined;
 }
 
+const TOOL_NAMES = new Set<string>(MCP_TOOLS.map((t) => t.name));
+
+/** Metrics keep only Atlas's own tool names; anything else a client sends is logged as "unknown" (02/AC-16). */
+const metricToolName = (name: string): string => (TOOL_NAMES.has(name) ? name : 'unknown');
+
 export class McpHandler {
   private readonly root: string;
   private readonly out: string;
@@ -240,7 +245,7 @@ export class McpHandler {
           throw new Error(`Unknown tool: ${name}`);
       }
       recordMcpMetric(this.out, {
-        tool: name,
+        tool: metricToolName(name),
         zoom,
         durationMs: Date.now() - started,
         responseTokens: estimateTokens(text),
@@ -250,7 +255,7 @@ export class McpHandler {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       recordMcpMetric(this.out, {
-        tool: name,
+        tool: metricToolName(name),
         zoom,
         durationMs: Date.now() - started,
         responseTokens: estimateTokens(msg),

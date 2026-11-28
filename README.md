@@ -1,155 +1,140 @@
-# FaberSEP Atlas (`@fabersep/atlas`)
+# FaberSEP Atlas
 
+[![npm](https://img.shields.io/npm/v/@fabersep/atlas.svg)](https://www.npmjs.com/package/@fabersep/atlas)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![TypeScript: Strict](https://img.shields.io/badge/TypeScript-strict-3178c6.svg?logo=typescript&logoColor=white)](tsconfig.json)
 [![Tests](https://github.com/fabersep/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/fabersep/atlas/actions/workflows/ci.yml)
-[![Node: >=20](https://img.shields.io/badge/node-%3E%3D20-339933.svg?logo=node.js&logoColor=white)](package.json)
 
-**Stop burning expensive primary-model tokens on grep loops.**
-
-**FaberSEP Atlas** pairs your primary AI coding model with a **fast, cheap, read-only Scout** backed by a deterministic Tree-sitter codebase map, execution flow graph, and impact tree — **100% local, zero telemetry, zero embeddings, zero LLM indexing cost.**
+**Your AI coding assistant spends much of its time, and your money, looking for code. FaberSEP Atlas gives it a map of your project, so it finds the right place in one step instead of twenty.**
 
 ---
 
-## How Atlas + Scout Works
+## The problem you already know
 
-Without Atlas, your expensive primary model spends 10+ turns grepping, reading full files, and polluting its context window — often missing async event handlers or hallucinating helper methods.
+You ask your assistant: *"When a user changes their password, where do their other sessions get logged out?"*
 
-With Atlas, your primary model delegates code discovery to a **cheap read-only Scout** (e.g., `haiku` in Claude Code, `flash` in Antigravity). The Scout queries Atlas over MCP in milliseconds and hands back only verified `file:line` pointers, call chains, and affected tests.
+It starts searching. It greps for `password`, opens five files, reads them top to bottom, greps again. Ten turns later it has an answer, and it is often incomplete: it missed the part where one service sends an event and another one, in a different folder, reacts to it. Meanwhile every file it read stays in the chat, making each next answer slower and more expensive.
 
-```mermaid
-flowchart LR
-    U["You: normal prompt"] --> P["Primary Model<br/>(Opus / Sonnet / Neon)"]
-    P -->|"1. Delegate discovery"| S["Cheap Read-Only Scout<br/>(Haiku / Flash — low effort)"]
-    S <-->|"2. map(zoom 0/1) → flow / impact → brief"| A["FaberSEP Atlas MCP<br/>(Local Tree-sitter · 11–55 ms fresh)"]
-    S -->|"3. Exact file:line + call chain + tests"| P
-    P -->|"4. Clean, accurate edit"| C["Codebase"]
-```
+On a bigger change it gets worse: it can invent a helper that doesn't exist, or forget the tests that call the code it just changed.
+
+## What changes with FaberSEP Atlas
+
+Atlas reads your project on your computer and keeps a map of it: every file, every class and function with its signature, who calls whom, and which events and background jobs connect them. When files change, it updates the map in milliseconds.
+
+Your assistant asks the map instead of searching:
+
+1. **"Show me the project."** It gets the folders and what they do in about 200 words, even for a project with hundreds of files.
+2. **"What happens when `changePassword` runs?"** It gets the whole chain in one answer, with the exact file and line of each step:
+
+   ```text
+   AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /change-password]
+     ──calls──▶ AuthService.changePassword (src/services/auth.service.ts:169)
+       ──calls──▶ UserRepository.update (src/repositories/user.repository.ts:195)
+       ──emits──▶ event:AuthChangePassword
+         ──handles──▶ SessionService.onAuthChangePassword (src/services/session.service.ts:91)
+           ──calls──▶ SessionRepository.invalidateAll (src/repositories/session.repository.ts:104)
+   ```
+
+3. **"What breaks if I change this?"** Before a refactor it gets every caller, every web route and job that reaches that code, and the tests to update.
+
+Atlas also sets up a **Scout**: a small, cheap helper model (Haiku in Claude Code, Flash in Antigravity) that does this looking-up for your main model and hands back only the files and lines that matter. Your expensive model spends its effort on the change itself.
+
+## Why you can trust it
+
+- **Nothing leaves your computer.** No account, no server, no telemetry. Atlas never calls an AI model: the map comes from reading the code's structure, so the same code always gives the same map.
+- **It only tells what it can see.** Every answer points at a real file and line. A file it cannot read is listed as such, not guessed.
+- **Your projects stay clean.** The map lives in a `.faber-atlas/` folder that git ignores on its own.
+- **Easy to undo.** Setup keeps a backup of every file it edits, never rewrites a settings file it cannot read safely, and `npx @fabersep/atlas init --undo` removes only what it added.
+- **Works with the tools you already use:** Claude Code, Antigravity, Cursor and Claude Desktop.
+- **Free and open source** (Apache-2.0).
 
 ---
 
-## Measured Results
+## Get started (about 2 minutes)
 
-### 1. Scout Benchmark on `immich-server` (775 files, 7,593 declarations)
+You need **Node.js 20 or newer**. To check, run `node -v` in a terminal.
 
-Plain-language Q&A and edit tasks on `immich-app/immich` `server/`, comparing primary model alone vs. primary model + cheap Scout using Atlas:
+**1. Set it up in your project**
 
-| Metric | Primary Alone | Primary + Atlas Scout | Impact |
-| :--- | ---: | ---: | ---: |
-| **Primary model tokens** | 119,415 | **76,757** | **-35.7%** |
-| **Primary model latency** | 61.8 s | **31.5 s** | **-49.0%** |
-| **Task accuracy** | 3 / 4 | **4 / 4** | **Zero hallucinations** |
-| **Layered map size (`zoom 0`)** | — | **171 tokens** | 18 lines for 775 files |
-
-> On the edit task (`album-limit`), the primary model alone hallucinated a non-existent `album.assetCount` property. The Atlas Scout traced the real `albumRepository.getMetadataForIds([album.id])` call and located the exact spec mocks that needed updating.
-
-### 2. Real Multi-Tier Production App (848 files, Apple M4 Pro)
-
-| Tier | Files | Source Tokens | Skeleton Tokens | Saved | First Scan | Incremental Rescan |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Flutter (Dart) + API (TS) + Admin (React) | **848** | 881,244 | **148,620** | **83%** | **1.3 s** | **55 ms** |
-
----
-
-## 30-Second Setup (One Command)
-
-Run this in your project root:
+Open a terminal in your project's folder and run:
 
 ```bash
 npx @fabersep/atlas init
 ```
 
-That's it. `init` detects your installed coding tools, wires the `faber-atlas` MCP server (with `.bak` backups on existing configs), and installs a ready-to-use **Scout** using stable, future-proof tier aliases:
+It finds the AI tools on your computer, connects Atlas to each of them for this project, adds the Scout helper, and prints what it changed. Want to see first? Add `--preview`: nothing is written.
 
-| Environment | What `init` Configures | Default Scout Model | Default Effort |
-| :--- | :--- | :--- | :--- |
-| **Claude Code** | MCP (`~/.claude.json`) + `.claude/agents/atlas-scout.md` | `haiku` | `low` |
-| **Antigravity** | MCP (`~/.gemini/config/mcp_config.json`) + Scout block in `AGENTS.md` | `flash` | n/a (tier alias) |
-| **Cursor / Claude Desktop** | MCP (`mcp.json` / `claude_desktop_config.json`) | Direct MCP (primary model) | — |
-
-Want to inspect changes first, or undo cleanly?
+**2. Check it**
 
 ```bash
-npx @fabersep/atlas init --preview   # dry-run diff, writes nothing
-npx @fabersep/atlas init --undo      # cleanly removes only Atlas entries
+npx @fabersep/atlas doctor
 ```
 
-### Pick or Change Your Scout Model Anytime
+Right after setup it says the map is not built yet. That is expected: it is built the first time your assistant uses it (or run `npx @fabersep/atlas scan .` now).
 
-```bash
-npx @fabersep/atlas scout
-```
+**3. Start a new chat in your AI tool and ask normally**
 
-Run interactively to pick from your environment's supported tiers (or enter a custom model), or set directly:
+> *"Where do we send the order confirmation email, and what triggers it?"*
 
-```bash
-npx @fabersep/atlas scout --engine claude-code --model haiku --effort low
-npx @fabersep/atlas scout --engine antigravity --model flash
-```
-
-> **Why `low` effort by default?** The Scout's job is fast structural lookup — not deep architectural reasoning. `low` delivered 4/4 accuracy while cutting primary latency in half. Raise to `--effort medium` anytime if needed. See [Scout Guide](docs/scout-guide.md) for details.
+You don't need special commands. The assistant, or its Scout, uses the map on its own.
 
 ---
 
-## What Happens When You Ask a Normal Question
+## Measured on real projects
 
-You don't need to memorize CLI commands or write special prompts. Just ask your agent normally:
+On the open-source [Immich](https://github.com/immich-app/immich) server (775 files): four real questions and edit tasks, each run with the main model alone and with the main model plus an Atlas Scout.
 
-> **You:** *"When a user changes their password, where do active sessions get invalidated?"*
+| | Main model alone | With Atlas Scout |
+| :--- | ---: | ---: |
+| Main model's tokens | 119,415 | **76,757** (-36%) |
+| Main model's time | 61.8 s | **31.5 s** (-49%) |
+| Tasks done correctly | 3 of 4 | **4 of 4** |
 
-Behind the scenes, **Atlas Scout** calls `flow("AuthController.changePassword")` via MCP and gets the entire execution chain — including inherited services, database boundaries, and async `@OnEvent` bridges — in **one call**:
+In the task it got wrong, the main model alone used a property that doesn't exist; with the Scout it found the real call and the test mocks to update. Four tasks is a small sample: the [Scout guide](docs/scout-guide.md) has every run, and `npx @fabersep/atlas stats` measures your own project.
 
-```text
-AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /change-password]
-  ──calls──▶ AuthService.changePassword (src/services/auth.service.ts:169) [throws: BadRequestException]
-    ──calls──▶ UserRepository.getForChangePassword (src/repositories/user.repository.ts:124)
-      ──calls──▶ this.db.selectFrom() [db]
-    ──calls──▶ AuthService.validateSecret (src/services/auth.service.ts:602)
-    ──calls──▶ UserRepository.update (src/repositories/user.repository.ts:195)
-      ──calls──▶ this.db.updateTable() [db]
-    ──emits──▶ event:AuthChangePassword
-      ──handles──▶ SessionService.onAuthChangePassword (src/services/session.service.ts:91) [event:AuthChangePassword]
-        ──calls──▶ SessionRepository.invalidateAll (src/repositories/session.repository.ts:104)
-```
+On a private app with a Flutter client, a TypeScript API and a React admin (848 files), the map is 83% smaller than the code it describes; the first scan takes 1.3 s and an update after a change 55 ms (Apple M4 Pro).
 
-Your primary model receives the exact `file:line` pointer (`session.service.ts:91` → `session.repository.ts:104`) on turn 1 — zero grep loops, zero wasted context.
+## Languages
 
-And before a refactor, `impact("AlbumRepository.delete")` traces the reverse direction — every caller and HTTP/event/job entrypoint that can reach that method.
+TypeScript and JavaScript (including React), Dart and Flutter, C# and .NET, plus .NET project files (`.csproj`, `.sln`), JSON and YAML. Python is next. A new language is one folder: see [Contributing](CONTRIBUTING.md).
 
 ---
 
-## Measure Your Own Repo (100% Local, Zero Telemetry)
+## Common questions
 
-Atlas never sends data anywhere. Local counters live strictly in `.faber-atlas/metrics.jsonl` with **zero repository names, file paths, symbol names, or code**.
+**Does it slow my assistant down or cost more?**
+It is meant to do the opposite: one short answer from the map replaces many file reads. Its tool descriptions add about 1,000 tokens to a chat.
 
-```bash
-npx @fabersep/atlas stats --share   # generates a strictly anonymized Markdown benchmark card
-npx @fabersep/atlas doctor          # read-only setup & freshness check
-```
+**What does it put in my project?**
+A `.faber-atlas/` folder with the map (ignored by git), and `.claude/agents/atlas-scout.md` for Claude Code's Scout. For Antigravity it adds a short Scout section to `AGENTS.md`; for Cursor, `.cursor/mcp.json`.
+
+**I use it in several projects.**
+Run `init` in each one. Claude Code and Cursor keep a separate connection per project. Antigravity and Claude Desktop have one settings file for everything, so there Atlas follows the project where you last ran `init`, and `init` tells you so.
+
+**Can I pick a different Scout model?**
+Yes: `npx @fabersep/atlas scout` shows the choices. See the [Scout guide](docs/scout-guide.md).
+
+**How do I see what it saves me?**
+`npx @fabersep/atlas stats`. Add `--share` for a card with numbers only (no names, paths or code) that you can post.
+
+**How do I remove it?**
+Run `npx @fabersep/atlas init --undo` in the project, then delete the `.faber-atlas/` folder.
+
+**Something went wrong.**
+Run `npx @fabersep/atlas doctor` first, then [open an issue](https://github.com/fabersep/atlas/issues).
 
 ---
 
-## Supported Languages
+## Going further
 
-| Language Pack | Extensions | Highlights |
-| :--- | :--- | :--- |
-| **TypeScript / JS** | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | `tsconfig` paths, JSX/TSX, AST entrypoints/throws/roles, `flow`/`impact`, `@OnEvent` & `@OnJob` bridges |
-| **Dart / Flutter** | `.dart` | Dart 3 (records, patterns, class modifiers), `package:` resolution, Flutter lifecycle markers, `flow`/`impact` |
-| **C# / .NET** | `.cs` | Classes/records/interfaces/structs, `using` resolution, AST signals, `flow`/`impact`, MediatR handlers |
-| **MSBuild** | `.csproj .props .targets .sln .slnx` | NuGet packages & project-reference graph edges |
-| **JSON / YAML** | `.json .yaml .yml` | JSONC, `package.json` & `pubspec.yaml` dependency audit, compact shape folding for huge data files |
+- **[CLI, MCP and library reference](docs/cli-reference.md):** every command and flag, where `init` writes for each tool, manual setup, the MCP tools.
+- **[Scout guide](docs/scout-guide.md):** how the Scout works, choosing its model, the full benchmark.
+- **[How this project is specified](docs/features/README.md):** [Master PRD](docs/master-prd.md), [architecture](docs/architecture.md) and feature specs.
+- **[Roadmap](ROADMAP.md)**, **[Contributing](CONTRIBUTING.md)** and **[Changelog](CHANGELOG.md)**.
 
-Adding a new language pack takes one folder under `packs/<lang>/` — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Works well with **[FaberSEP Spec](https://github.com/fabersep/spec)** (your assistant writes down what you mean before it builds) and **[FaberSEP Memory](https://github.com/fabersep/memory)** (it remembers the rules you approve, across tools). Each one also works on its own.
 
----
+FaberSEP Atlas is part of [FaberSEP](https://github.com/fabersep), open-source tools that help AI coding assistants work with more discipline.
 
-## Deep Dive & Documentation
+## License
 
-- **[Scout Guide & Benchmarks](docs/scout-guide.md)** — Scout architecture, per-engine model/effort selection, and full `immich-server` benchmark breakdowns
-- **[CLI, MCP & Library Reference](docs/cli-reference.md)** — Every command (`scan`, `map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`, `health-compare`, `doctor`, `stats`), manual MCP snippets, and programmatic API
-- **[Master PRD](docs/master-prd.md)** & **[Architecture Guide](docs/architecture.md)** — Product requirements, module boundaries, and invariants
-- **[Roadmap](ROADMAP.md)** — Upcoming language packs (Python, Go, Rust) and future phases
-
-Part of the **FaberSEP** open-source engineering suite: [fabersep.com](https://fabersep.com) · [fabersep.dev](https://fabersep.dev) · [`@fabersep/spec`](https://github.com/fabersep/spec) · [`@fabersep/memory`](https://github.com/fabersep/memory)
-
-Licensed under the [Apache License 2.0](LICENSE).
+[Apache-2.0](LICENSE)

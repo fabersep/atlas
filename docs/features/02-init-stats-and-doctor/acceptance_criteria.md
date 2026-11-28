@@ -2,7 +2,7 @@
 id: atlas.feature.02_init_stats_and_doctor.bdd
 type: acceptance_criteria
 status: verified
-last_updated: 2026-11-27
+last_updated: 2026-11-28
 ---
 
 # Feature 02: Acceptance Criteria (BDD)
@@ -17,7 +17,7 @@ last_updated: 2026-11-27
 ### 02/AC-02: Init applies directly with backup, preserves other servers, and installs default Scout
 - **GIVEN** an agent MCP configuration file that already defines another MCP server
 - **WHEN** the user runs `faber-atlas init --engine claude-code`
-- **THEN** the existing server entry is preserved, a `.bak` backup is created, the `faber-atlas` MCP server entry is added, and the default read-only Scout subagent is created with `haiku` and `low` effort.
+- **THEN** the existing server entry is preserved, a `.bak` backup is created, the `faber-atlas` MCP server entry is added for this project only (`projects[<root>].mcpServers` in `~/.claude.json`, never at the top level), and the default read-only Scout subagent is created with `haiku` and `low` effort.
 
 ### 02/AC-03: Init managed blocks are idempotent and preserve custom rules
 - **GIVEN** a project directory with an existing `AGENTS.md` containing custom rules
@@ -34,6 +34,27 @@ last_updated: 2026-11-27
 - **WHEN** the user runs `faber-atlas scout --engine claude-code --model sonnet --effort medium` and `faber-atlas scout --engine antigravity --model flash_lite`
 - **THEN** each environment's Scout configuration is updated cleanly and reported accurately by `faber-atlas scout`.
 
+### 02/AC-12: Each project keeps its own server entry
+- **GIVEN** a user who runs `faber-atlas init` in one project and then in a second one
+- **WHEN** Claude Code or Cursor is targeted
+- **THEN** each project has its own `faber-atlas` entry whose `--root` is that project (Claude Code: `projects[<root>].mcpServers` in `~/.claude.json`, an older top-level entry moved there; Cursor: `<root>/.cursor/mcp.json`), and the first project still maps itself
+- **AND** for Antigravity and Claude Desktop, which read one global config, init says which project Atlas now maps and which it mapped before.
+
+### 02/AC-13: A config that is not plain JSON is left untouched
+- **GIVEN** an MCP config file with comments or broken JSON
+- **WHEN** the user runs `faber-atlas init` for that tool
+- **THEN** the file and its other servers are left exactly as they were, no backup is written, and init prints the `faber-atlas` entry to add by hand.
+
+### 02/AC-14: The backup keeps the original permissions
+- **GIVEN** a private config file (mode `0600`, as `~/.claude.json`)
+- **WHEN** init backs it up before its first edit
+- **THEN** the `.bak` file has the same mode, so it is no easier to read than the original.
+
+### 02/AC-17: The CLI prints its version
+- **GIVEN** an installed `faber-atlas`
+- **WHEN** the user runs `faber-atlas --version`
+- **THEN** it prints the version from `package.json` and exits `0`.
+
 ## Read-Only Doctor (FR-02)
 
 ### 02/AC-05: Doctor reports PASS on a healthy, freshly scanned repository
@@ -41,10 +62,15 @@ last_updated: 2026-11-27
 - **WHEN** the user runs `faber-atlas doctor`
 - **THEN** all checks report `PASS`, exit code is `0`, and no files are modified.
 
-### 02/AC-06: Doctor reports FAIL when index is missing and WARN when index is stale or unignored
-- **GIVEN** a repository with no index (or a modified source file after scan and missing `.gitignore` entry)
+### 02/AC-06: Doctor WARNs when the index is not built yet or stale, FAILs when it is unreadable
+- **GIVEN** a repository with no index yet (as right after init), or a modified source file after a scan, or an index folder from an older build (another schema version, no `.gitignore` of its own and no entry in the repository's `.gitignore`)
 - **WHEN** the user runs `faber-atlas doctor`
-- **THEN** a missing index produces a `FAIL` check with exit code `1`, while stale files or missing `.gitignore` entry produce `WARN` checks without mutating files.
+- **THEN** a missing index is a `WARN` that says it is built on the first MCP call or by `faber-atlas scan .` (exit code `0`), a stale file or an index folder that git does not ignore is a `WARN`, an unreadable index is a `FAIL` with exit code `1`, and no file is changed.
+
+### 02/AC-15: The index folder ignores itself
+- **GIVEN** a git repository without a `.gitignore` entry for `.faber-atlas/`
+- **WHEN** it is scanned (by `faber-atlas scan` or the MCP server)
+- **THEN** `.faber-atlas/.gitignore` holds `*`, the index never shows in `git status`, and doctor's `gitignore-hygiene` check passes.
 
 ## Privacy-First Metrics Log (FR-03)
 
@@ -57,6 +83,11 @@ last_updated: 2026-11-27
 - **GIVEN** a `metrics.jsonl` containing entries older than 90 days
 - **WHEN** a new metric event is recorded
 - **THEN** entries older than 90 days are pruned while recent entries are preserved.
+
+### 02/AC-16: A tool name Atlas does not know is logged as "unknown"
+- **GIVEN** an MCP client that calls a tool name Atlas does not offer (any text, such as a project or customer name)
+- **WHEN** the call fails and its metric is recorded
+- **THEN** `metrics.jsonl` records the tool as `unknown` and never the text the client sent.
 
 ## Local Stats & Shareable Benchmark Card (FR-04, FR-05)
 

@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
+
+## 0.1.0 (unreleased)
+
+First release of FaberSEP Atlas, the successor of the private `code-intelligence` 0.8.0.
+
+### Included
+- Incremental Tree-sitter scanner with six language packs (TypeScript/JavaScript, Dart, C#, MSBuild, JSON, YAML), versioned JSON schemas and the `scan`, `map --zoom 0|1|2`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health` and `health-compare` commands.
+- A stdio MCP server (`faber-atlas mcp`, 7 tools) that refreshes the index before each call.
+- `faber-atlas init` for Claude Code, Antigravity, Cursor and Claude Desktop, with a default read-only Scout (Claude Code: `haiku`, `low` effort; Antigravity: `flash`), `--preview` and `--undo`; `faber-atlas scout` to change the Scout's model.
+- `faber-atlas doctor`, and local-only `faber-atlas stats` / `stats --share` (no telemetry).
+
+### Fixed before release (review of 2026-11-28)
+- `init` wrote the MCP server into Claude Code's and Cursor's global settings with `--root` set to the project it ran in, so running it in a second project silently pointed every project at the second one. Claude Code now gets a per-project ("local" scope) entry in `~/.claude.json` and Cursor gets `<project>/.cursor/mcp.json`; for Antigravity and Claude Desktop, which have one global config, `init` says which project Atlas now maps.
+- A settings file with comments or broken JSON was replaced by a file holding only Atlas's entry. It is now left untouched, and `init` prints the entry to add by hand.
+- The `.bak` backup of `~/.claude.json` was readable by other users of the machine; it now keeps the original file's permissions.
+- The `.faber-atlas/` index showed up in `git status`; it now ignores itself.
+- `doctor` reported a failure right after a correct setup, because the index is only built on the first MCP call. A missing index is now a warning with a hint; an unreadable one is still a failure.
+- The local metrics log stored any tool name an MCP client sent; unknown names are now logged as `unknown`.
+
+### Added
+- `faber-atlas --version`, this changelog, and a macOS job in CI.
+
+### Changed
+- The README is a plain-language, story-first introduction; commands and setup details are in `docs/cli-reference.md`.

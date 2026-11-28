@@ -20,7 +20,15 @@ export type EngineName = 'claude-code' | 'claude-desktop' | 'antigravity' | 'cur
 export interface EngineSpec {
   name: EngineName;
   gap: boolean;
-  mcpConfigFile?: (userHome: string) => string;
+  /** The MCP config file this engine reads. */
+  mcpConfigFile?: (userHome: string, root: string) => string;
+  /**
+   * Where the server entry goes: `project` (a per-project file, or Claude Code's per-project entry in
+   * `~/.claude.json`), or `global` (one config for every project, so it maps the last project init ran in).
+   */
+  scope?: 'project' | 'global';
+  /** Claude Code keeps per-project ("local" scope) servers under `projects[<root>].mcpServers` in `~/.claude.json`. */
+  projectKeyed?: boolean;
 }
 
 export interface FilePlan {
@@ -68,11 +76,14 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
     'claude-code': {
       name: 'claude-code',
       gap: false,
+      scope: 'project',
+      projectKeyed: true,
       mcpConfigFile: (home) => path.join(home, '.claude.json'),
     },
     'claude-desktop': {
       name: 'claude-desktop',
       gap: false,
+      scope: 'global',
       mcpConfigFile: (home) =>
         process.platform === 'darwin'
           ? path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
@@ -81,12 +92,14 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
     antigravity: {
       name: 'antigravity',
       gap: false,
+      scope: 'global',
       mcpConfigFile: (home) => path.join(home, '.gemini', 'config', 'mcp_config.json'),
     },
     cursor: {
       name: 'cursor',
       gap: false,
-      mcpConfigFile: (home) => path.join(home, '.cursor', 'mcp.json'),
+      scope: 'project',
+      mcpConfigFile: (_home, root) => path.join(root, '.cursor', 'mcp.json'),
     },
     codex: {
       name: 'codex',
@@ -144,44 +157,94 @@ export function removeManagedBlock(existing: string): string {
   return next ? `${next}\n` : '';
 }
 
-function upsertMcpJson(existingRaw: string | null, root: string): string {
-  let obj: Record<string, unknown> = {};
-  if (existingRaw && existingRaw.trim()) {
-    try {
-      obj = JSON.parse(existingRaw) as Record<string, unknown>;
-    } catch {
-      obj = {};
-    }
+type JsonObject = Record<string, unknown>;
+
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Parses a config file; `null` when it is not a JSON object (comments, a half-written file), so it is never rewritten. */
+export function parseConfig(raw: string | null): JsonObject | null {
+  if (raw === null || !raw.trim()) return {};
+  try {
+    const obj = JSON.parse(raw) as unknown;
+    return isObject(obj) ? obj : null;
+  } catch {
+    return null;
   }
-  const servers =
-    obj.mcpServers && typeof obj.mcpServers === 'object'
-      ? { ...(obj.mcpServers as Record<string, unknown>) }
-      : {};
-  servers['faber-atlas'] = {
-    command: 'npx',
-    args: ['-y', '@fabersep/atlas', 'mcp', '--root', root],
-  };
-  obj.mcpServers = servers;
-  return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
-function removeMcpJson(existingRaw: string): string {
-  let obj: Record<string, unknown> = {};
-  try {
-    obj = JSON.parse(existingRaw) as Record<string, unknown>;
-  } catch {
-    return existingRaw;
+/** The `mcpServers` object that holds the entry: top level, or `projects[<root>]` for Claude Code's local scope. */
+function serverTable(obj: JsonObject, projectKey: string | undefined, create: boolean): JsonObject | undefined {
+  let holder: JsonObject = obj;
+  if (projectKey !== undefined) {
+    if (!isObject(obj.projects)) {
+      if (!create) return undefined;
+      obj.projects = {};
+    }
+    const projects = obj.projects as JsonObject;
+    if (!isObject(projects[projectKey])) {
+      if (!create) return undefined;
+      projects[projectKey] = {};
+    }
+    holder = projects[projectKey] as JsonObject;
   }
-  if (obj.mcpServers && typeof obj.mcpServers === 'object') {
-    const servers = { ...(obj.mcpServers as Record<string, unknown>) };
+  if (!isObject(holder.mcpServers)) {
+    if (!create) return undefined;
+    holder.mcpServers = {};
+  }
+  return holder.mcpServers as JsonObject;
+}
+
+/** The project root an existing `faber-atlas` entry points at, if any. */
+export function entryRoot(entry: unknown): string | undefined {
+  if (!isObject(entry) || !Array.isArray(entry.args)) return undefined;
+  const i = entry.args.indexOf('--root');
+  return i >= 0 && typeof entry.args[i + 1] === 'string' ? (entry.args[i + 1] as string) : undefined;
+}
+
+/** A top-level `faber-atlas` entry in `~/.claude.json` written by an earlier build; init moves it to the project. */
+function removeLegacyTopLevel(obj: JsonObject): void {
+  if (isObject(obj.mcpServers) && 'faber-atlas' in obj.mcpServers) {
+    const servers = { ...obj.mcpServers };
     delete servers['faber-atlas'];
     obj.mcpServers = servers;
   }
+}
+
+function upsertMcpJson(obj: JsonObject, root: string, projectKey?: string): string {
+  if (projectKey !== undefined) removeLegacyTopLevel(obj);
+  const servers = serverTable(obj, projectKey, true)!;
+  servers['faber-atlas'] = {
+    ...(projectKey !== undefined ? { type: 'stdio' } : {}),
+    command: 'npx',
+    args: ['-y', '@fabersep/atlas', 'mcp', '--root', root],
+  };
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
+/** The file without Atlas's entry; `before` itself when there is none, so an untouched file is never reformatted. */
+function removeMcpJson(before: string, obj: JsonObject, projectKey?: string): string {
+  const legacy = projectKey !== undefined && isObject(obj.mcpServers) && 'faber-atlas' in obj.mcpServers;
+  const servers = serverTable(obj, projectKey, false);
+  if (!legacy && !(servers && 'faber-atlas' in servers)) return before;
+  if (legacy) removeLegacyTopLevel(obj);
+  if (servers) delete servers['faber-atlas'];
+  return `${JSON.stringify(obj, null, 2)}\n`;
+}
+
+/** Writes a backup once, with the same permissions as the original (`~/.claude.json` is private). */
+function writeBackup(filePath: string, content: string): string | undefined {
+  const bakPath = `${filePath}.bak`;
+  if (fs.existsSync(bakPath)) return undefined;
+  const mode = fs.statSync(filePath).mode & 0o777;
+  fs.writeFileSync(bakPath, content, { encoding: 'utf8', mode });
+  fs.chmodSync(bakPath, mode);
+  return bakPath;
+}
+
 export function planOrApplyInit(options: InitOptions = {}): InitResult {
-  const root = path.resolve(options.root ?? process.cwd());
+  const resolved = path.resolve(options.root ?? process.cwd());
+  // Claude Code keys projects by the real path (macOS /tmp is /private/tmp).
+  const root = fs.existsSync(resolved) ? fs.realpathSync(resolved) : resolved;
   const userHome = options.userHome ?? process.env.FABER_USER_HOME ?? os.homedir();
   const preview = options.preview === true;
   const undo = options.undo === true;
@@ -205,15 +268,28 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       );
       continue;
     }
-    const filePath = spec.mcpConfigFile(userHome);
+    const filePath = spec.mcpConfigFile(userHome, root);
+    const projectKey = spec.projectKeyed ? root : undefined;
     const before = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
-    const after = undo
-      ? before !== null
-        ? removeMcpJson(before)
-        : ''
-      : upsertMcpJson(before, root);
-    const changed = (before ?? '') !== after;
-    plans.push({ filePath, kind: 'mcp-config', engine: engineName, before, after, changed });
+    const parsed = parseConfig(before);
+    if (parsed === null) {
+      notes.push(
+        `${filePath} is not plain JSON (comments or a half-written file?), so it was left unchanged. ` +
+          `Add the server by hand: "faber-atlas": { "command": "npx", "args": ["-y", "@fabersep/atlas", "mcp", "--root", "${root}"] }`,
+      );
+    } else {
+      if (spec.scope === 'global' && !undo) {
+        const previous = entryRoot(serverTable(parsed, undefined, false)?.['faber-atlas']);
+        notes.push(
+          previous && previous !== root
+            ? `${engineName} has one MCP config for every project: Atlas now maps ${root} (it mapped ${previous}).`
+            : `${engineName} has one MCP config for every project: Atlas maps ${root}. Run init in another project to point it there.`,
+        );
+      }
+      const after = undo ? (before !== null ? removeMcpJson(before, parsed, projectKey) : '') : upsertMcpJson(parsed, root, projectKey);
+      const changed = (before ?? '') !== after && !(undo && before === null);
+      plans.push({ filePath, kind: 'mcp-config', engine: engineName, before, after, changed });
+    }
 
     // Claude Code Scout subagent (.claude/agents/atlas-scout.md)
     if (includeScout && engineName === 'claude-code') {
@@ -288,9 +364,8 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       }
       fs.mkdirSync(path.dirname(p.filePath), { recursive: true });
       if (!undo && p.before !== null) {
-        const bakPath = `${p.filePath}.bak`;
-        if (!fs.existsSync(bakPath)) {
-          fs.writeFileSync(bakPath, p.before, 'utf8');
+        const bakPath = writeBackup(p.filePath, p.before);
+        if (bakPath) {
           p.backupPath = bakPath;
           backups.push(bakPath);
         }
