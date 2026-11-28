@@ -216,6 +216,24 @@ function pathBasename(p: string): string {
   return idx >= 0 ? p.slice(idx + 1) : p;
 }
 
+function formatEntrypoints(entrypoints: string[] | undefined, query: string, maxShow = 5): string {
+  if (!entrypoints?.length) return '';
+  if (entrypoints.length <= maxShow) return ` [${entrypoints.join(', ')}]`;
+  const qLower = cleanQuery(query).toLowerCase();
+  const qTerms = tokenize(qLower);
+  const scored = entrypoints.map((ep, idx) => {
+    const lower = ep.toLowerCase();
+    let s = 0;
+    if (qLower.length >= 2 && lower.includes(qLower)) s += 100;
+    for (const t of qTerms) if (lower.includes(t)) s += 10;
+    return { ep, s, idx };
+  });
+  scored.sort((a, b) => b.s - a.s || a.idx - b.idx);
+  const shown = scored.slice(0, maxShow).map((x) => x.ep);
+  const rest = entrypoints.length - shown.length;
+  return ` [${shown.join(', ')}, +${rest} more]`;
+}
+
 export function renderSearch(result: SearchResult): string {
   if (result.hits.length === 0) {
     return `No structural matches for "${result.query}". Try broader keywords, map(zoom=0), or Read/Grep for literal text.`;
@@ -225,7 +243,7 @@ export function renderSearch(result: SearchResult): string {
   ];
   for (const h of result.hits) {
     const loc = h.kind === 'file' ? h.file : `${h.file}:${h.lineStart}-${h.lineEnd}`;
-    const ep = h.entrypoints?.length ? ` [${h.entrypoints.join(', ')}]` : '';
+    const ep = formatEntrypoints(h.entrypoints, result.query);
     const sig = h.signature ? ` — ${h.signature}` : '';
     lines.push(`- ${h.label} (${loc})${ep}${sig}`);
     const meta: string[] = [];

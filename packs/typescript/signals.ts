@@ -141,7 +141,7 @@ function indexNodesByRange(root: Node): Map<string, Node> {
 }
 
 const EVENT_ARRAY_FIELDS = new Set(['applicableEvents', 'events', 'subscribedEvents', 'handledEvents']);
-const EVENT_HANDLER_METHODS = new Set(['onEvent', 'handle', 'handleEvent', 'process', 'run', 'execute']);
+const EVENT_HANDLER_METHODS = new Set(['onEvent', 'handle', 'handleEvent', 'perform', 'process', 'run', 'execute']);
 
 /** Extracts event name literals from an array (`["users.suspend", ...]`), `as const`, or `new Set([...])`. */
 function extractEventArrayLiterals(node: Node | null | undefined): string[] {

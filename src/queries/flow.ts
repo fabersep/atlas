@@ -452,7 +452,12 @@ export function impact(map: CodeMap, symbolQuery: string, options: FlowOptions =
 function formatNodeMeta(node: FlowNode): string {
   const parts: string[] = [];
   if (node.file && node.line) parts.push(`(${node.file}:${node.line})`);
-  if (node.entrypoints?.length) parts.push(`[${node.entrypoints.join(', ')}]`);
+  if (node.entrypoints?.length) {
+    const eps = node.entrypoints.length <= 5
+      ? node.entrypoints.join(', ')
+      : `${node.entrypoints.slice(0, 4).join(', ')}, +${node.entrypoints.length - 4} more`;
+    parts.push(`[${eps}]`);
+  }
   if (node.throws?.length) parts.push(`[throws: ${node.throws.join(', ')}]`);
   if (node.boundary) parts.push(`[${node.boundary}]`);
   if (node.cycle) parts.push('(cycle)');
