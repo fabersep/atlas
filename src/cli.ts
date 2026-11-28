@@ -19,11 +19,13 @@ import {
 } from './init/scout.js';
 import { preGrepEnrich, type PreToolUseInput } from './context/pre-grep.js';
 import { preInvokeEnrich, type PreInvocationInput } from './context/pre-invoke.js';
+import { prePromptEnrich, type PrePromptInput } from './context/pre-prompt.js';
 import { ensureFreshIndex, projectRootFrom, serveMcp } from './mcp/server.js';
 import { formatDoctor, runDoctor } from './metrics/doctor.js';
 import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
 import { readCodeMap, readTopology } from './outputs.js';
 import { flow, impact, renderFlow, UnknownSymbolError } from './queries/flow.js';
+import { investigate, renderInvestigate } from './queries/investigate.js';
 import { renderMap, type ZoomLevel } from './queries/map.js';
 import { neighborhood } from './queries/neighborhood.js';
 import { renderSearch, search } from './queries/search.js';
@@ -62,14 +64,18 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
   health-compare <before.json> <after.json> [--json]
         What changed between two health reports made with the same limits: limits crossed, new
         duplicates, new cycles, and the totals before and after.
+  investigate <query> [--budget <tokens>] [--folder <dir>] [--limit <n>] [--depth <n>] [--include-tests] [--out <dir>] [--root <folder>] [--fresh] [--json]
+        One-call context pack: structural search hits, flow/impact chains, budgeted source excerpts, and related tests.
   search <query> [--folder <dir>] [--limit <n>] [--include-tests] [--out <dir>] [--fresh] [--json]
         Fast structural search across symbols, files, HTTP routes, events, and jobs.
   pre-grep
         Claude Code PreToolUse hook for Grep: reads hook JSON on stdin and enriches Grep with Atlas matches.
+  pre-prompt
+        Claude Code UserPromptSubmit hook: reads hook JSON on stdin and injects Atlas matches for each user prompt.
   pre-invoke
         Antigravity PreInvocation hook: reads hook JSON on stdin and injects Atlas matches for each new prompt.
   mcp [--root <folder>] [--out <dir>] [--no-fresh]
-        Start a stdio MCP server exposing search, map, brief, neighborhood, flow, impact, hubs, and health.
+        Start a stdio MCP server exposing investigate, search, map, brief, neighborhood, flow, impact, hubs, and health.
         Without --root it maps the project the AI tool has open (its workspace root, else the git
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
@@ -252,6 +258,21 @@ async function main(argv: string[]): Promise<number> {
     case 'hubs': return runHubs(args);
     case 'health': return runHealth(args);
     case 'health-compare': return runHealthCompare(args);
+    case 'investigate': {
+      const q = args.positional.slice(1).join(' ');
+      if (!q.trim()) { console.error('investigate needs a query.'); return 2; }
+      const map = await loadMap(args);
+      const result = investigate(map, rootDir(args), q, {
+        budget: numberValue(args, 'budget'),
+        folder: value(args, 'folder'),
+        limit: numberValue(args, 'limit'),
+        depth: numberValue(args, 'depth'),
+        includeTests: args.flags.has('include-tests'),
+      });
+      if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
+      else console.log(renderInvestigate(result));
+      return 0;
+    }
     case 'search': {
       const q = args.positional.slice(1).join(' ');
       if (!q.trim()) { console.error('search needs a query.'); return 2; }
@@ -276,6 +297,20 @@ async function main(argv: string[]): Promise<number> {
       }
       if (input.cwd === undefined) input = { ...input, cwd: process.cwd() };
       console.log(await preGrepEnrich(input));
+      return 0;
+    }
+    case 'pre-prompt': {
+      let input: PrePromptInput = {};
+      if (!process.stdin.isTTY) {
+        try {
+          const raw = fs.readFileSync(0, 'utf8');
+          input = raw.trim() ? (JSON.parse(raw) as PrePromptInput) : {};
+        } catch {
+          input = {};
+        }
+      }
+      if (input.cwd === undefined) input = { ...input, cwd: process.cwd() };
+      console.log(await prePromptEnrich(input));
       return 0;
     }
     case 'pre-invoke': {

@@ -77,8 +77,11 @@ interface VirtualNodeInfo {
 }
 
 function normKey(key: string): string {
-  const tail = key.includes('.') ? key.split('.').pop()! : key;
-  return tail.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  const parts = key.split('.');
+  // Strip PascalCase/UPPER enum prefixes (e.g. `JobName.SendReceipt` -> `SendReceipt`),
+  // but preserve lowercase dot-namespaced event keys (e.g. `users.suspend` vs `documents.suspend`).
+  const target = parts.length > 1 && /^[A-Z]/.test(parts[0]) ? parts[parts.length - 1] : key;
+  return target.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 }
 
 function simpleType(ref: string): string {

@@ -47,7 +47,7 @@ test('02/AC-23: MCP server sends instructions, marks core tools alwaysLoad, and 
   const alwaysLoaded = MCP_TOOLS.filter(
     (t) => '_meta' in t && (t._meta as Record<string, unknown>)['anthropic/alwaysLoad'] === true,
   ).map((t) => t.name);
-  assert.deepEqual(alwaysLoaded, ['search', 'map', 'flow', 'impact']);
+  assert.deepEqual(alwaysLoaded, ['investigate', 'search', 'map', 'flow', 'impact']);
 
   const { map } = await scan({ root, packs: PACKS });
   const res = search(map, 'validate api key');

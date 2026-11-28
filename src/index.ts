@@ -2,6 +2,8 @@
 export { scan, type ScanOptions, type ScanResult } from './scan/scan.js';
 export { renderMap, isTestFile, type MapOptions, type ZoomLevel } from './queries/map.js';
 export { flow, impact, renderFlow, UnknownSymbolError, type FlowEdgeKind, type FlowNode, type FlowOptions, type FlowResult } from './queries/flow.js';
+export { search, renderSearch, type SearchHit, type SearchOptions, type SearchResult } from './queries/search.js';
+export { investigate, renderInvestigate, type InvestigateChain, type InvestigateExcerpt, type InvestigateOptions, type InvestigateResult } from './queries/investigate.js';
 export { inferFileRoles, ROLE_TAGS } from './scan/roles.js';
 export { neighborhood, UnknownFileError, type Neighborhood, type NeighborhoodEntry, type NeighborhoodOptions } from './queries/neighborhood.js';
 export { rankHubs as hubs } from './graph/topology.js';

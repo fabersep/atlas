@@ -11,6 +11,7 @@ import { recordMcpMetric } from '../metrics/log.js';
 import type { CodeMap, Topology } from '../model.js';
 import { readCodeMap, readTopology } from '../outputs.js';
 import { flow, impact, renderFlow } from '../queries/flow.js';
+import { investigate, renderInvestigate } from '../queries/investigate.js';
 import { renderMap, type ZoomLevel } from '../queries/map.js';
 import { neighborhood } from '../queries/neighborhood.js';
 import { renderSearch, search } from '../queries/search.js';
@@ -64,7 +65,8 @@ const ROOT_DESCRIPTION = 'Absolute project path; pass it when Atlas asks for it.
 /** Shown by clients in the system prompt even while tool schemas are deferred (02/AC-23). */
 export const SERVER_INSTRUCTIONS =
   'FaberSEP Atlas maps the project the tool has open: files, symbols with signatures, calls, events and jobs. ' +
-  'To find code, use these tools before Grep, Glob or reading files: search(query) to locate symbols, files, routes, ' +
+  'To find code, use these tools before Grep, Glob or reading files: investigate(query) for a one-call context pack ' +
+  '(search hits + flow/impact chains + budgeted code excerpts + related tests), search(query) to locate symbols, files, routes, ' +
   'events and jobs in one step, map (zoom 0, then zoom 1 on a folder) for folder overviews, flow to see what a function ' +
   'calls, impact to see what calls it and what a change breaks, brief for signatures. Use Grep and Read for exact literal ' +
   'text or when Atlas has no answer. If a call says the folder is not a project, call again with root set to the absolute project path.';
@@ -73,6 +75,24 @@ export const SERVER_INSTRUCTIONS =
 const ALWAYS_LOAD = { 'anthropic/alwaysLoad': true } as const;
 
 export const MCP_TOOLS = [
+  {
+    name: 'investigate',
+    _meta: ALWAYS_LOAD,
+    description: 'One-call context pack for a code question: combines structural search hits, non-trivial flow/impact chains, line-numbered source excerpts within a token budget, and related test files.',
+    inputSchema: {
+      type: 'object',
+      required: ['query'],
+      properties: {
+        root: { type: 'string', description: ROOT_DESCRIPTION },
+        query: { type: 'string', description: 'Question keywords, symbol name, route, event, or job name.' },
+        budget: { type: 'integer', minimum: 400, maximum: 16000, description: 'Token budget for the pack (default: 3000).' },
+        folder: { type: 'string', description: 'Optional subfolder prefix to restrict search.' },
+        limit: { type: 'integer', minimum: 1, maximum: 20, description: 'Maximum search hits to consider (default: 8).' },
+        depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Flow/impact traversal depth (default: 2).' },
+        includeTests: { type: 'boolean', description: 'Include test/spec files in search and chains (default: false).' },
+      },
+    },
+  },
   {
     name: 'search',
     _meta: ALWAYS_LOAD,
@@ -381,6 +401,18 @@ export class McpHandler {
       const { map, topology } = await this.loadIndex(root, this.outFor(args.root));
       let text: string;
       switch (name) {
+        case 'investigate': {
+          if (typeof args.query !== 'string' || !args.query.trim()) throw new Error('query is required.');
+          const result = investigate(map, root, args.query, {
+            budget: asNumber(args.budget),
+            folder: typeof args.folder === 'string' ? args.folder : undefined,
+            limit: asNumber(args.limit),
+            depth: asNumber(args.depth),
+            includeTests: args.includeTests === true,
+          });
+          text = renderInvestigate(result);
+          break;
+        }
         case 'search': {
           if (typeof args.query !== 'string' || !args.query.trim()) throw new Error('query is required.');
           const result = search(map, args.query, {

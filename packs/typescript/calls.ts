@@ -133,6 +133,9 @@ function extractCallsInRange(
             if (EVENT_METHODS.has(method) && /event|bus|emitter/i.test(receiverType ?? receiver)) {
               const key = extractKeyArg(args);
               if (key) { kind = 'emits'; targetKey = key; }
+            } else if ((method === 'create' || method === 'schedule') && /^events?$/i.test(receiverType ?? receiver)) {
+              const key = extractKeyArg(args);
+              if (key) { kind = 'emits'; targetKey = key; }
             } else if (EVENT_METHODS.has(method) && method === 'emit') {
               const key = extractKeyArg(args);
               if (key) { kind = 'emits'; targetKey = key; }

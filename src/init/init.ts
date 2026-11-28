@@ -134,7 +134,7 @@ export function renderClaudeRulesBlock(): string {
     RULES_BLOCK_START,
     '## Code Navigation (FaberSEP Atlas)',
     '',
-    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `search(query)` to locate symbols, files, routes, events and jobs in one step, `map` (zoom 0, then zoom 1 on a folder) for folder overviews, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures. For a search that needs several steps, delegate to the `atlas-scout` agent. Use Grep and Read for exact literal text, or when Atlas has no answer.',
+    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `investigate(query)` for a one-call context pack (search hits + flow/impact chains + budgeted code excerpts + related tests), `search(query)` to locate symbols, files, routes, events and jobs in one step, `map` (zoom 0, then zoom 1 on a folder) for folder overviews, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures. Delegate to the `atlas-scout` agent only for open-ended, multi-file, cross-layer exploration with unknown entry points; skip it for a named file or single symbol, literal text, a local edit, or context already loaded. Use Grep and Read for exact literal text, or when Atlas has no answer.',
     RULES_BLOCK_END,
   ].join('\n');
 }
@@ -168,6 +168,8 @@ export function removeBlock(existing: string, start: string, end: string): strin
 
 export const PRE_GREP_HOOK_MARK = '@fabersep/atlas pre-grep';
 export const PRE_GREP_HOOK_COMMAND = `npx -y ${PRE_GREP_HOOK_MARK}`;
+export const PRE_PROMPT_HOOK_MARK = '@fabersep/atlas pre-prompt';
+export const PRE_PROMPT_HOOK_COMMAND = `npx -y ${PRE_PROMPT_HOOK_MARK}`;
 export const PRE_INVOKE_HOOK_MARK = '@fabersep/atlas pre-invoke';
 export const PRE_INVOKE_HOOK_COMMAND = `npx -y ${PRE_INVOKE_HOOK_MARK}`;
 
@@ -188,14 +190,18 @@ function editAntigravityHooks(before: string | null, obj: JsonObject, undo: bool
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
-const isAtlasPreGrepGroup = (g: unknown): boolean =>
+const isAtlasHookGroup = (g: unknown, mark: string): boolean =>
   isObject(g) &&
   Array.isArray(g.hooks) &&
-  g.hooks.some((h) => isObject(h) && typeof h.command === 'string' && h.command.includes(PRE_GREP_HOOK_MARK));
+  g.hooks.some((h) => isObject(h) && typeof h.command === 'string' && h.command.includes(mark));
+
+const isAtlasPreGrepGroup = (g: unknown): boolean => isAtlasHookGroup(g, PRE_GREP_HOOK_MARK);
+const isAtlasPrePromptGroup = (g: unknown): boolean => isAtlasHookGroup(g, PRE_PROMPT_HOOK_MARK);
 
 /**
- * Claude Code's settings: Atlas's allow rule (02/AC-22) and its PreToolUse Grep enrich hook (02/AC-24),
- * added or removed together in one edit of the file; `before` itself when nothing changes.
+ * Claude Code's settings: Atlas's allow rule (02/AC-22), its PreToolUse Grep enrich hook (02/AC-24),
+ * and its UserPromptSubmit enrich hook (03/AC-09), added or removed together in one edit of the file;
+ * `before` itself when nothing changes.
  */
 function editClaudeSettings(
   before: string | null,
@@ -219,22 +225,44 @@ function editClaudeSettings(
   }
   if (opts.hook) {
     const hooks = isObject(obj.hooks) ? obj.hooks : undefined;
-    const groups = hooks && Array.isArray(hooks.PreToolUse) ? (hooks.PreToolUse as unknown[]) : undefined;
-    const hasHook = !!groups?.some(isAtlasPreGrepGroup);
-    if (opts.undo && hasHook) {
-      const rest = groups!.filter((g) => !isAtlasPreGrepGroup(g));
+    const preToolGroups = hooks && Array.isArray(hooks.PreToolUse) ? (hooks.PreToolUse as unknown[]) : undefined;
+    const hasPreGrep = !!preToolGroups?.some(isAtlasPreGrepGroup);
+    if (opts.undo && hasPreGrep) {
+      const rest = preToolGroups!.filter((g) => !isAtlasPreGrepGroup(g));
       if (rest.length) hooks!.PreToolUse = rest;
       else delete hooks!.PreToolUse;
-      if (Object.keys(hooks!).length === 0) delete obj.hooks;
       changed = true;
-    } else if (!opts.undo && !hasHook) {
-      const nextHooks: JsonObject = hooks ?? {};
+    } else if (!opts.undo && !hasPreGrep) {
+      const nextHooks: JsonObject = (isObject(obj.hooks) ? obj.hooks : undefined) ?? {};
       nextHooks.PreToolUse = [
-        ...(groups ?? []),
+        ...(preToolGroups ?? []),
         { matcher: 'Grep', hooks: [{ type: 'command', command: PRE_GREP_HOOK_COMMAND, timeout: 15 }] },
       ];
       obj.hooks = nextHooks;
       changed = true;
+    }
+
+    const curHooks = isObject(obj.hooks) ? obj.hooks : undefined;
+    const promptGroups =
+      curHooks && Array.isArray(curHooks.UserPromptSubmit) ? (curHooks.UserPromptSubmit as unknown[]) : undefined;
+    const hasPrePrompt = !!promptGroups?.some(isAtlasPrePromptGroup);
+    if (opts.undo && hasPrePrompt) {
+      const rest = promptGroups!.filter((g) => !isAtlasPrePromptGroup(g));
+      if (rest.length) curHooks!.UserPromptSubmit = rest;
+      else delete curHooks!.UserPromptSubmit;
+      changed = true;
+    } else if (!opts.undo && !hasPrePrompt) {
+      const nextHooks: JsonObject = curHooks ?? {};
+      nextHooks.UserPromptSubmit = [
+        ...(promptGroups ?? []),
+        { hooks: [{ type: 'command', command: PRE_PROMPT_HOOK_COMMAND, timeout: 15 }] },
+      ];
+      obj.hooks = nextHooks;
+      changed = true;
+    }
+
+    if (opts.undo && isObject(obj.hooks) && Object.keys(obj.hooks).length === 0) {
+      delete obj.hooks;
     }
   }
   return changed || before === null ? `${JSON.stringify(obj, null, 2)}\n` : before;
