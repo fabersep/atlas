@@ -37,7 +37,7 @@ export interface EngineSpec {
 
 export interface FilePlan {
   filePath: string;
-  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules' | 'rules' | 'permissions';
+  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules' | 'rules' | 'permissions' | 'hooks';
   engine: EngineName | 'project';
   before: string | null;
   after: string;
@@ -168,6 +168,25 @@ export function removeBlock(existing: string, start: string, end: string): strin
 
 export const PRE_GREP_HOOK_MARK = '@fabersep/atlas pre-grep';
 export const PRE_GREP_HOOK_COMMAND = `npx -y ${PRE_GREP_HOOK_MARK}`;
+export const PRE_INVOKE_HOOK_MARK = '@fabersep/atlas pre-invoke';
+export const PRE_INVOKE_HOOK_COMMAND = `npx -y ${PRE_INVOKE_HOOK_MARK}`;
+
+export function antigravityHooksPath(userHome: string): string {
+  return path.join(userHome, '.gemini', 'config', 'hooks.json');
+}
+
+/** Antigravity's global hooks.json: one named "faber-atlas" hook with a PreInvocation handler (02/AC-25). */
+function editAntigravityHooks(before: string | null, obj: JsonObject, undo: boolean): string {
+  if (undo) {
+    if (!('faber-atlas' in obj) || before === null) return before ?? '';
+    delete obj['faber-atlas'];
+    return `${JSON.stringify(obj, null, 2)}\n`;
+  }
+  const want = { PreInvocation: [{ type: 'command', command: PRE_INVOKE_HOOK_COMMAND, timeout: 15 }] };
+  if (before !== null && JSON.stringify(obj['faber-atlas']) === JSON.stringify(want)) return before;
+  obj['faber-atlas'] = want;
+  return `${JSON.stringify(obj, null, 2)}\n`;
+}
 
 const isAtlasPreGrepGroup = (g: unknown): boolean =>
   isObject(g) &&
@@ -457,6 +476,27 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
           before: sBefore,
           after: sAfter,
           changed: (sBefore ?? '') !== sAfter && !(undo && sBefore === null),
+        });
+      }
+    }
+
+    if (engineName === 'antigravity' && withHook) {
+      const hooksFile = antigravityHooksPath(userHome);
+      const hBefore = readOrNull(hooksFile);
+      const hParsed = parseConfig(hBefore);
+      if (hParsed === null) {
+        notes.push(
+          `${hooksFile} is not plain JSON, so it was left unchanged. To enrich prompts with Atlas matches, add a "faber-atlas" PreInvocation hook running "${PRE_INVOKE_HOOK_COMMAND}".`,
+        );
+      } else {
+        const hAfter = editAntigravityHooks(hBefore, hParsed, undo);
+        plans.push({
+          filePath: hooksFile,
+          kind: 'hooks',
+          engine: 'antigravity',
+          before: hBefore,
+          after: hAfter,
+          changed: (hBefore ?? '') !== hAfter && !(undo && hBefore === null),
         });
       }
     }

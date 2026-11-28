@@ -18,6 +18,7 @@ import {
   type ScoutEngine,
 } from './init/scout.js';
 import { preGrepEnrich, type PreToolUseInput } from './context/pre-grep.js';
+import { preInvokeEnrich, type PreInvocationInput } from './context/pre-invoke.js';
 import { ensureFreshIndex, projectRootFrom, serveMcp } from './mcp/server.js';
 import { formatDoctor, runDoctor } from './metrics/doctor.js';
 import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
@@ -65,6 +66,8 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
         Fast structural search across symbols, files, HTTP routes, events, and jobs.
   pre-grep
         Claude Code PreToolUse hook for Grep: reads hook JSON on stdin and enriches Grep with Atlas matches.
+  pre-invoke
+        Antigravity PreInvocation hook: reads hook JSON on stdin and injects Atlas matches for each new prompt.
   mcp [--root <folder>] [--out <dir>] [--no-fresh]
         Start a stdio MCP server exposing search, map, brief, neighborhood, flow, impact, hubs, and health.
         Without --root it maps the project the AI tool has open (its workspace root, else the git
@@ -273,6 +276,20 @@ async function main(argv: string[]): Promise<number> {
       }
       if (input.cwd === undefined) input = { ...input, cwd: process.cwd() };
       console.log(await preGrepEnrich(input));
+      return 0;
+    }
+    case 'pre-invoke': {
+      let input: PreInvocationInput = {};
+      if (!process.stdin.isTTY) {
+        try {
+          const raw = fs.readFileSync(0, 'utf8');
+          input = raw.trim() ? (JSON.parse(raw) as PreInvocationInput) : {};
+        } catch {
+          input = {};
+        }
+      }
+      if (input.cwd === undefined && !Array.isArray(input.workspacePaths)) input = { ...input, cwd: process.cwd() };
+      console.log(await preInvokeEnrich(input));
       return 0;
     }
     case 'mcp':

@@ -1,0 +1,129 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PACKS } from '../../packs/index.js';
+import { readCodeMap } from '../outputs.js';
+import { renderSearch, search } from '../queries/search.js';
+import { scan } from '../scan/scan.js';
+import { hookProjectRoot } from './pre-grep.js';
+
+/**
+ * Antigravity PreInvocation hook (02/AC-25).
+ * Runs once per new user prompt (deduplicated per conversationId + prompt hash), searches the project's
+ * Atlas index for structural matches, and injects them as a systemMessage via `injectSteps` before the
+ * model makes its first tool call. Never throws.
+ */
+
+export interface PreInvocationInput {
+  conversationId?: unknown;
+  workspacePaths?: unknown;
+  cwd?: unknown;
+  lastUserInput?: unknown;
+  invocationNum?: unknown;
+}
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'when', 'where', 'which', 'how', 'does',
+  'into', 'are', 'all', 'want', 'need', 'add', 'new', 'list', 'give', 'exact', 'file', 'line', 'files',
+  'lines', 'pointers', 'trace', 'happens', 'user', 'users', 'app', 'server', 'across', 'every', 'before',
+  'after', 'must', 'stay', 'affected', 'minimal', 'edit', 'plan', 'propose', 'whenever', 'fails', 'should',
+  'edited', 'numbers', 'about', 'their', 'during', 'poll', 'start', 'change', 'signature', 'instead',
+  'including', 'side', 'effects', 'like', 'full', 'report', 'says', 'sometimes', 'skip', 'please', 'can',
+  'you', 'check', 'show', 'find', 'explain', 'tell', 'make', 'fix', 'update', 'code', 'project', 'repo',
+  // Common Turkish filler words
+  'bir', 'ile', 'icin', 'gibi', 'nasil', 'nerede', 'hangi', 'kadar', 'sonra', 'once', 'bakalim', 'bakar',
+  'misin', 'yapar', 'yapalim', 'olsun', 'olan', 'olarak', 'daha', 'cok', 'ama', 'veya', 'bunu', 'buna',
+]);
+
+/** Extracts high-signal search keywords from a natural-language user prompt. */
+export function extractPromptKeywords(prompt: string, maxTerms = 8): string {
+  const words = prompt
+    .replace(/[^a-zA-Z0-9._/-]+/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/^[._/-]+|[._/-]+$/g, ''))
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w.toLowerCase()));
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const w of words) {
+    const key = w.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(w);
+    if (unique.length >= maxTerms) break;
+  }
+  return unique.join(' ');
+}
+
+function alreadyInjected(conversationId: string, prompt: string, stateDir: string): boolean {
+  const convHash = crypto.createHash('sha1').update(conversationId).digest('hex').slice(0, 12);
+  const promptHash = crypto.createHash('sha1').update(prompt).digest('hex').slice(0, 16);
+  const file = path.join(stateDir, `faber-atlas-preinvoke-${convHash}.txt`);
+  try {
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() === promptHash) {
+      return true;
+    }
+    fs.writeFileSync(file, promptHash, 'utf8');
+  } catch {
+    // Best-effort deduplication.
+  }
+  return false;
+}
+
+async function loadFastMap(root: string) {
+  const out = path.join(root, '.faber-atlas');
+  try {
+    return readCodeMap(out);
+  } catch {
+    return (await scan({ root, out, packs: PACKS })).map;
+  }
+}
+
+/** Enriches a new Antigravity user turn with Atlas structural matches; never throws. */
+export async function preInvokeEnrich(
+  input: PreInvocationInput,
+  options: { userHome?: string; stateDir?: string } = {},
+): Promise<string> {
+  try {
+    const userHome = options.userHome ?? os.homedir();
+    const stateDir = options.stateDir ?? os.tmpdir();
+
+    const prompt = typeof input.lastUserInput === 'string' ? input.lastUserInput.trim() : '';
+    if (!prompt) return '{}';
+
+    const workspace = Array.isArray(input.workspacePaths)
+      ? input.workspacePaths.find((p) => typeof p === 'string')
+      : undefined;
+    const root = hookProjectRoot(workspace ?? input.cwd, userHome);
+    if (!root) return '{}';
+
+    const convId = typeof input.conversationId === 'string' && input.conversationId.trim()
+      ? input.conversationId.trim()
+      : undefined;
+    if (convId) {
+      if (alreadyInjected(convId, prompt, stateDir)) return '{}';
+    } else if (typeof input.invocationNum === 'number' && input.invocationNum > 1) {
+      return '{}';
+    }
+
+    const query = extractPromptKeywords(prompt);
+    if (!query) return '{}';
+
+    const map = await loadFastMap(root);
+    const result = search(map, query, { limit: 8 });
+    if (result.hits.length === 0) return '{}';
+
+    const message = [
+      renderSearch(result),
+      '',
+      `FaberSEP Atlas structural matches for this request (project root: ${root}). ` +
+        `Inspect exact lines with read_file, or call faber-atlas flow/impact (pass root="${root}") instead of broad grep searches.`,
+    ].join('\n');
+
+    return JSON.stringify({
+      injectSteps: [{ systemMessage: { systemMessage: message } }],
+    });
+  } catch {
+    return '{}';
+  }
+}

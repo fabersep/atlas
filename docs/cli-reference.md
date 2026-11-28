@@ -71,10 +71,10 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 
 `init` runs once per computer. Nothing is written into your projects.
 
-| Tool | MCP entry | Scout |
+| Tool | MCP entry | Scout & Hooks |
 | :--- | :--- | :--- |
-| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it) and `mcp__faber-atlas` in `permissions.allow` of `~/.claude/settings.json` (`--no-allow` skips it) |
-| Antigravity | `~/.gemini/config/mcp_config.json` | a block in `~/.gemini/GEMINI.md` |
+| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), `mcp__faber-atlas` in `permissions.allow` (`--no-allow` skips it), and a `PreToolUse` `Grep` enrich hook (`faber-atlas pre-grep`, `--no-hooks` skips it) in `~/.claude/settings.json` |
+| Antigravity | `~/.gemini/config/mcp_config.json` | a block in `~/.gemini/GEMINI.md`, and a `PreInvocation` enrich hook (`faber-atlas pre-invoke`, `--no-hooks` skips it) under `"faber-atlas"` in `~/.gemini/config/hooks.json` |
 | Cursor | `~/.cursor/mcp.json` | (none: the main model uses the tools) |
 | Claude Desktop (`--engine claude-desktop`) | `claude_desktop_config.json`, with `--root <folder>` | (none) |
 
@@ -112,6 +112,7 @@ agy mcp add faber-atlas -- npx -y @fabersep/atlas mcp
 
 | Tool | Purpose |
 | :--- | :--- |
+| `search` | Fast structural search across symbols, files, HTTP routes, events, and jobs (with signatures & call/event/job links) |
 | `map` | Layered structural map (`zoom`: `0`, `1`, `2`; optional `folder`, `includeTests`, `fields`, `full`, `depth`) |
 | `brief` | Declaration skeletons (without bodies) and AST signals for named files |
 | `neighborhood` | Surrounding importers/imports within an optional token `budget` |

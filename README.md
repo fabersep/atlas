@@ -20,10 +20,10 @@ On a bigger change it gets worse: it can invent a helper that doesn't exist, or 
 
 Atlas reads your project on your computer and keeps a map of it: every file, every class and function with its signature, who calls whom, and which events and background jobs connect them. When files change, it updates the map in milliseconds.
 
-Your assistant asks the map instead of searching:
+Your assistant asks the map instead of searching blindly:
 
-1. **"Show me the project."** It gets the folders and what they do in about 200 words, even for a project with hundreds of files.
-2. **"What happens when `changePassword` runs?"** It gets the whole chain in one answer, with the exact file and line of each step:
+1. **"Find where API keys or uploads are handled."** `search` locates matching symbols, files, HTTP routes, events, and jobs in one step — with exact line numbers, signatures, and what each method calls, emits, or queues.
+2. **"What happens when `changePassword` runs?"** `flow` traces the whole chain in one answer, across calls, events, and background jobs:
 
    ```text
    AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /change-password]
@@ -34,9 +34,10 @@ Your assistant asks the map instead of searching:
            ──calls──▶ SessionRepository.invalidateAll (src/repositories/session.repository.ts:104)
    ```
 
-3. **"What breaks if I change this?"** Before a refactor it gets every caller, every web route and job that reaches that code, and the tests to update.
+3. **"What breaks if I change this?"** `impact` lists every caller, every web route and job that reaches that code, and the tests to update.
+4. **Automatic enrichment, zero friction.** `init` installs lightweight, non-blocking hooks: in **Claude Code**, whenever the assistant runs `Grep` on code, Atlas attaches matching structural symbols and call/event/job links alongside the result; in **Antigravity**, a `PreInvocation` hook injects Atlas matches for each new prompt before the first tool call. Nothing is blocked, and the assistant can skip reading whole files.
 
-Atlas also sets up a **Scout**: a small, cheap helper model (Haiku in Claude Code, Flash in Antigravity) that does this looking-up for your main model and hands back only the files and lines that matter. Your expensive model spends its effort on the change itself.
+Atlas also sets up an optional **Scout** helper (`haiku` in Claude Code, `flash` in Antigravity) when you want a smaller model to handle multi-step exploration.
 
 ## Why you can trust it
 
@@ -75,21 +76,34 @@ Run it inside a project. Right after setup it says the map is not built yet. Tha
 
 > *"Where do we send the order confirmation email, and what triggers it?"*
 
-You don't need special commands: setup tells your assistant to look at the map before searching, and lets Atlas's tools run without asking each time (in Antigravity, choose "Always allow" the first time it asks). It is still the assistant's choice: in our first measurement it used the map in about a third of plain questions, mostly the "what calls this" and "trace this" kind, and searched as before when you name an exact word. If you want the map, say so: *"use Atlas to …"*.
+You don't need special commands: setup connects the MCP tools (`search`, `map`, `flow`, `impact`, `brief`, `neighborhood`, `hubs`, `health`), allows Atlas's read-only tools without asking in Claude Code (in Antigravity, choose "Always allow" the first time it asks), and adds non-blocking enrich hooks so Atlas matches show up automatically when your assistant searches code.
 
 ---
 
 ## Measured on real projects
 
-On the open-source [Immich](https://github.com/immich-app/immich) server (775 files): four real questions and edit tasks, each run with the main model alone and with the main model plus an Atlas Scout.
+All numbers below count **total** tokens, time, and accuracy of the full multi-turn conversation (no hidden helper costs):
 
-| | Main model alone | With Atlas Scout |
-| :--- | ---: | ---: |
-| Main model's tokens | 119,415 | **76,757** (-36%) |
-| Main model's time | 61.8 s | **31.5 s** (-49%) |
-| Tasks done correctly | 3 of 4 | **4 of 4** |
+**Claude Code (`Sonnet`, low effort)** — [Immich](https://github.com/immich-app/immich) `server/` (778 TypeScript files), 6 consecutive code-navigation questions in one session (`--resume`):
 
-In the task it got wrong, the main model alone used a property that doesn't exist; with the Scout it found the real call and the test mocks to update. Four tasks is a small sample: the [Scout guide](docs/scout-guide.md) has every run, and `npx @fabersep/atlas stats` measures your own project.
+| | Baseline (Grep + Read) | With Atlas (`search` + `PreToolUse` enrich) | Change |
+| :--- | ---: | ---: | ---: |
+| Tool calls (file reads) | 20 (9 reads) | **11 (1 read)** | **-45%** |
+| Total input tokens | 697k | **594k** | **-15%** |
+| Output tokens | 6,463 | **4,492** | **-30%** |
+| Cache-neutral cost | $0.31 | **$0.25** | **-19%** |
+| Time | 47 s | **37 s** | **-21%** |
+| Correct | 6 of 6 | **6 of 6** | |
+
+**Antigravity (`PreInvocation` enrich hook)** — 4 consecutive trace, impact, and edit-plan tasks in one conversation across two real production apps:
+
+| Project | Model | Baseline total tokens | With Atlas enrich | Change | Correct |
+| :--- | :--- | ---: | ---: | ---: | :---: |
+| Flutter/Dart app (288 files) | `gemini-3.8-flash-low` | 3.86M | **2.10M** | **-46%** | 4/4 → 4/4 |
+| Flutter/Dart app (288 files) | `gemini-4-hydrogen-low` | 743k | **488k** | **-34%** (-13% time) | **3/4 → 4/4** |
+| TypeScript API (157 files) | `gemini-4-hydrogen-low` | 1.09M | **859k** | **-21%** | 4/4 → 4/4 |
+
+Savings are largest on multi-turn sessions and larger multi-layer codebases; on small repos or one-off single questions, gains are smaller because plain `Grep` is already fast. Use `npx @fabersep/atlas stats` to inspect compression and latency on your own project.
 
 On a private app with a Flutter client, a TypeScript API and a React admin (848 files), the map is 83% smaller than the code it describes; the first scan takes 1.3 s and an update after a change 55 ms (Apple M4 Pro).
 
