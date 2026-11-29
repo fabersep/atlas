@@ -20,3 +20,8 @@
 
 - **03/AC-08:** `prePromptEnrich` extracts keywords from Claude Code `UserPromptSubmit` stdin JSON (`{ prompt, cwd }`), returns `hookSpecificOutput` with `hookEventName: "UserPromptSubmit"` and `additionalContext` on hit, and returns `{}` on empty prompt, miss, or outside-project `cwd` (home folder or `/`).
 - **03/AC-09:** `faber-atlas init` installs `UserPromptSubmit` (`npx -y @fabersep/atlas pre-prompt`) alongside `PreToolUse` (`pre-grep`) in `~/.claude/settings.json` idempotently, preserves existing user hooks, respects `--no-hooks`, and `init --undo` removes only Atlas hooks.
+
+## FR-05: Scout routing comes first (suite 1.0 finding, 2026-11-29)
+
+- **03/AC-10:** With the Scout installed, the Claude Code rules block puts the paragraph that delegates multi-file trace/flow and open-ended exploration to `atlas-scout` before the Atlas tool list, and says that matches attached to the prompt are keyword hits, not entry points; with `--no-scout` the block has no such paragraph.
+- **03/AC-11:** With `~/.claude/agents/atlas-scout.md` present, `prePromptEnrich` starts `additionalContext` with a line that delegates multi-file or unknown-entry-point questions to `atlas-scout` and calls the matches unverified hints, before the matches; without the Scout file the context does not name `atlas-scout`.

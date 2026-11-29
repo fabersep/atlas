@@ -204,6 +204,19 @@ test('03/AC-08 & 03/AC-09: pre-prompt hook enriches Claude Code prompts and init
   assert.equal(enriched.hookSpecificOutput?.hookEventName, 'UserPromptSubmit');
   assert.ok(enriched.hookSpecificOutput?.additionalContext.includes('InvoiceService.generateReceipt'));
 
+  // 03/AC-11: no Scout installed -> no Scout routing; Scout installed -> routing line comes before the matches
+  assert.ok(!enriched.hookSpecificOutput?.additionalContext.includes('atlas-scout'));
+  fs.mkdirSync(path.join(home, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'agents', 'atlas-scout.md'), '---\nname: atlas-scout\n---\n');
+  const routed = (
+    JSON.parse(await prePromptEnrich({ cwd: root, prompt: 'Where does generateReceipt run?' }, { userHome: home })) as {
+      hookSpecificOutput: { additionalContext: string };
+    }
+  ).hookSpecificOutput.additionalContext;
+  assert.ok(routed.startsWith('FaberSEP Atlas: if this question spans several files'), routed);
+  assert.ok(routed.indexOf('atlas-scout') < routed.indexOf('InvoiceService.generateReceipt'), routed);
+  fs.rmSync(path.join(home, '.claude', 'agents', 'atlas-scout.md'));
+
   // Empty prompt / outside project / miss -> {}
   assert.equal(await prePromptEnrich({ cwd: root, prompt: '   ' }, { userHome: home }), '{}');
   assert.equal(await prePromptEnrich({ cwd: home, prompt: 'generateReceipt' }, { userHome: home }), '{}');

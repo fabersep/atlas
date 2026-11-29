@@ -131,15 +131,18 @@ export function detectTargetEngines(userHome: string, requested?: EngineName[]):
  * (`--no-scout`) it leaves out the sentence that delegates to it (`04/FR-09`).
  */
 export function renderClaudeRulesBlock(options: { scout?: boolean } = {}): string {
-  const scoutSentence =
-    ' For multi-file trace/flow questions (e.g., how X works across layers) or open-ended, multi-file, cross-layer exploration, delegate to the `atlas-scout` agent first; skip it for a named file or single symbol, literal text, a local edit, or context already loaded.';
+  // Suite 1.0 on n8n (2026-11-29): with this sentence placed after the tool list, the main model delegated in 0 of 6
+  // runs that expected it, so routing now comes first and says the attached hook matches are not entry points.
+  const scoutParagraph = [
+    '**Route first, before any tool call of your own.** For multi-file trace/flow questions (how X works across layers, what happens when Y, what breaks if Z changes, a vague bug report) or open-ended, multi-file, cross-layer exploration, delegate to the `atlas-scout` agent first, passing the user\'s question, then answer from its report and Read only what you must verify. Do this even when Atlas matches are attached to the prompt: they are keyword hits, not the entry points. Do it yourself instead, and skip it for a named file or single symbol, literal text, or a local edit.',
+    '',
+  ];
   return [
     RULES_BLOCK_START,
     '## Code Navigation (FaberSEP Atlas)',
     '',
-    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `investigate(query)` for a one-call context pack (search hits + flow/impact chains + budgeted code excerpts + related tests), `search(query)` to locate symbols, files, routes, events and jobs in one step, `map` (zoom 0, then zoom 1 on a folder) for folder overviews, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures.' +
-      (options.scout === false ? '' : scoutSentence) +
-      ' Use Grep and Read for exact literal text, or when Atlas has no answer.',
+    ...(options.scout === false ? [] : scoutParagraph),
+    'To find code in a project, ask the `faber-atlas` MCP tools before Grep, Glob or reading files (load them with ToolSearch, query "faber-atlas", if they are not loaded yet): `investigate(query)` for a one-call context pack (search hits + flow/impact chains + budgeted code excerpts + related tests), `search(query)` to locate symbols, files, routes, events and jobs in one step, `map` (zoom 0, then zoom 1 on a folder) for folder overviews, `flow` to see what a function calls, `impact` to see what calls it and what a change breaks, `brief` for signatures. Use Grep and Read for exact literal text, or when Atlas has no answer.',
     RULES_BLOCK_END,
   ].join('\n');
 }

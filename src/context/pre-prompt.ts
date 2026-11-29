@@ -1,6 +1,8 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PACKS } from '../../packs/index.js';
+import { claudeScoutFilePath } from '../init/scout.js';
 import { readCodeMap } from '../outputs.js';
 import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
@@ -50,11 +52,20 @@ export async function prePromptEnrich(
     const result = search(map, query, { limit: 8 });
     if (result.hits.length === 0) return '{}';
 
-    const additionalContext = [
-      renderSearch(result),
-      '',
-      'FaberSEP Atlas structural matches for this prompt. Use mcp__faber-atlas__investigate / flow / impact for full chains, or delegate open-ended multi-file exploration to atlas-scout.',
-    ].join('\n');
+    // With the Scout installed, the matches come after a routing line: listed first and alone, they read as the entry
+    // points and the main model skipped the Scout in 6 of 6 open-ended runs (suite 1.0, n8n, 2026-11-29).
+    const scout = fs.existsSync(claudeScoutFilePath(userHome));
+    const additionalContext = scout
+      ? [
+          'FaberSEP Atlas: if this question spans several files or its entry points are unknown, delegate it to the atlas-scout agent first; the keyword matches below are unverified hints, not the entry points.',
+          '',
+          renderSearch(result),
+        ].join('\n')
+      : [
+          renderSearch(result),
+          '',
+          'FaberSEP Atlas structural matches for this prompt. Use mcp__faber-atlas__investigate / flow / impact for full chains.',
+        ].join('\n');
 
     return JSON.stringify({
       hookSpecificOutput: {
