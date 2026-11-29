@@ -59,7 +59,7 @@ dart run drift_dev schema generate --data-classes --companions drift_schemas/mai
 flutter analyze --no-fatal-infos --no-fatal-warnings                # baseline: No issues found
 ```
 
-Then `prepare`, `plan` and `run` as above with `immich <bench>/immich`.
+Then `prepare`, `plan` and `run` as above with `immich <bench>/immich` (add `--engine antigravity` to run the Antigravity profile).
 
 `run` stops before any session when the project is off its pin or dirty, the index is missing or built at another commit, a key is missing or unchecked, the Atlas tree is dirty, or a task/setup changed under existing results of the same major version. Finished runs are skipped on a rerun; failed and invalid runs run again. `--only` and `--setups` narrow a run.
 
@@ -70,3 +70,4 @@ Then `prepare`, `plan` and `run` as above with `immich <bench>/immich`.
 - Routing is scored only in C and D (A and B have no subagent tool).
 - Hook text before turn 1 is counted in approximate tokens (characters / 4).
 - Prices in `suite.json` are only for cache-neutral cost; real cost comes from the CLI.
+- Antigravity: subagent token usage is collected from each subagent's `transcript.jsonl` before the temporary home is removed and reported as `Main tok`, `Sub tok`, and `Total tok`. Built-in `research` has no MCP access, so Setup C defines a read-only `atlas-scout` subagent with `EnableMCPTools: true`. On current Antigravity builds, `Model: "flash"` resolves to `gemini-4-hydrogen-tiered-high` while `Model: "flash_lite"` resolves to `gemini-3.5-flash-lite`.
