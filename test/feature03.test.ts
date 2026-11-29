@@ -204,7 +204,7 @@ test('03/AC-08 & 03/AC-09: pre-prompt hook enriches Claude Code prompts and init
   assert.equal(enriched.hookSpecificOutput?.hookEventName, 'UserPromptSubmit');
   assert.ok(enriched.hookSpecificOutput?.additionalContext.includes('InvoiceService.generateReceipt'));
 
-  // 03/AC-11: no Scout installed -> no Scout routing; Scout installed -> routing line comes before the matches
+  // 03/AC-11: no Scout installed -> no Scout routing; Scout installed -> compact routing line only (no raw search dump)
   assert.ok(!enriched.hookSpecificOutput?.additionalContext.includes('atlas-scout'));
   fs.mkdirSync(path.join(home, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'agents', 'atlas-scout.md'), '---\nname: atlas-scout\n---\n');
@@ -213,8 +213,17 @@ test('03/AC-08 & 03/AC-09: pre-prompt hook enriches Claude Code prompts and init
       hookSpecificOutput: { additionalContext: string };
     }
   ).hookSpecificOutput.additionalContext;
-  assert.ok(routed.startsWith('FaberSEP Atlas: if this question spans several files'), routed);
-  assert.ok(routed.indexOf('atlas-scout') < routed.indexOf('InvoiceService.generateReceipt'), routed);
+  assert.ok(routed.startsWith('FaberSEP Atlas: for multi-file trace/flow'), routed);
+  assert.ok(routed.includes('atlas-scout') && routed.includes('mcp__faber-atlas__impact'), routed);
+  assert.ok(!routed.includes('InvoiceService.generateReceipt'), 'must not dump raw search hits when Scout is installed');
+  // Internal Claude Code task notifications are always ignored
+  assert.equal(
+    await prePromptEnrich(
+      { cwd: root, prompt: '<task-notification><task-id>abc</task-id><status>completed</status></task-notification>' },
+      { userHome: home },
+    ),
+    '{}',
+  );
   fs.rmSync(path.join(home, '.claude', 'agents', 'atlas-scout.md'));
 
   // Empty prompt / outside project / miss -> {}
