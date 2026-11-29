@@ -1,6 +1,6 @@
 # Benchmark suite (feature 04)
 
-A fixed, versioned Claude Code benchmark: the same pinned projects, tasks and setups every time, so only Atlas changes between runs. Spec: [docs/features/04-bench-suite](../../docs/features/04-bench-suite/prd.md); design record: [docs/reviews/2026-11-28-agy-atlas-bench-suite](../../docs/reviews/2026-11-28-agy-atlas-bench-suite/decisions.md); key check: [docs/reviews/2026-11-28-agy-atlas-bench-keys](../../docs/reviews/2026-11-28-agy-atlas-bench-keys/).
+A fixed, versioned Claude Code benchmark: the same pinned projects, tasks and setups every time, so only Atlas changes between runs. Spec: [docs/features/04-bench-suite](../../docs/features/04-bench-suite/prd.md).
 
 This harness is a maintainer tool outside the published package. It calls Claude Code and keeps transcripts.
 
@@ -22,18 +22,19 @@ This harness is a maintainer tool outside the published package. It calls Claude
 
 Every run: a fresh `claude -p` session, its own temporary home (macOS Keychains linked for the login, onboarding and project trust pre-set), a clean environment (no variables from the calling session), `--setting-sources user,project`, a strict MCP config (none for A/D, exactly the entry `init` wrote for B/C, so account connectors never load), the project's own Claude plugin turned off (`settings_override`), and Bash/Web/Skill/NotebookEdit disallowed. The project is reset to its pin before and after each run; the Atlas index stays.
 
-## Running (on this Mac)
+## Running
 
 ```bash
 # once per project checkout (n8n needs Node 24 and pnpm via corepack)
-git clone --depth 1 --branch n8n@2.49.8 https://github.com/n8n-io/n8n.git ~/Projects/_isolated-projects/bench-projects/n8n
-cd ~/Projects/_isolated-projects/bench-projects/n8n && source ~/.nvm/nvm.sh && nvm use 24 && pnpm install --frozen-lockfile --ignore-scripts && pnpm turbo run build --filter='n8n^...'
+B=<bench>
+git clone --depth 1 --branch n8n@2.49.8 https://github.com/n8n-io/n8n.git $B/n8n
+cd $B/n8n && source ~/.nvm/nvm.sh && nvm use 24 && pnpm install --frozen-lockfile --ignore-scripts && pnpm turbo run build --filter='n8n^...'
 
 # after every Atlas commit: full scan + stamp + baseline type check
-python3 bench/suite/suite.py prepare n8n ~/Projects/_isolated-projects/bench-projects/n8n
-python3 bench/suite/suite.py plan n8n ~/Projects/_isolated-projects/bench-projects/n8n
-python3 bench/suite/suite.py run n8n ~/Projects/_isolated-projects/bench-projects/n8n --dry   # setup guards only, no model calls
-python3 bench/suite/suite.py run n8n ~/Projects/_isolated-projects/bench-projects/n8n         # 40 sessions, then REPORT.md
+python3 bench/suite/suite.py prepare n8n $B/n8n
+python3 bench/suite/suite.py plan n8n $B/n8n
+python3 bench/suite/suite.py run n8n $B/n8n --dry   # setup guards only, no model calls
+python3 bench/suite/suite.py run n8n $B/n8n         # 40 sessions, then REPORT.md
 ```
 
 ### Immich (suite 1.1, Flutter app in `mobile/`)

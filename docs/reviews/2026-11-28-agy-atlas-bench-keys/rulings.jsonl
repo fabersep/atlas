@@ -1,7 +1,0 @@
-{"at": 1795902987.8867378, "round": "p1-r1", "id": "F-1", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "queue-mode fact removed"}
-{"at": 1795902987.911243, "round": "p1-r1", "id": "F-2", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "70000 matched"}
-{"at": 1795902987.935143, "round": "p1-r1", "id": "F-3", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "active-executions.ts added"}
-{"at": 1795902987.9584808, "round": "p1-r1", "id": "F-4", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "both patterns replaced"}
-{"at": 1795902987.981729, "round": "p1-r1", "id": "F-5", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "shorthands accepted"}
-{"at": 1795902988.005025, "round": "p1-r1", "id": "F-6", "by": "author", "ruling": "ACCEPT", "reason": "valid", "note": "both patterns replaced"}
-{"at": 1795902988.028322, "round": "p1-r1", "id": "F-7", "by": "author", "ruling": "PARTIAL", "reason": "valid", "note": "proposed regex matched any 'error ... mode'; narrowed to quoted 'error', 'error mode' or mode: error"}

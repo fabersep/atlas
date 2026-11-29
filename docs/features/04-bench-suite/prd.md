@@ -8,7 +8,7 @@ last_updated: 2026-11-28
 
 # Benchmark Suite v1 (Claude Code) — Product Requirements Document (PRD)
 
-> **Purpose:** Defines a fixed, versioned, repeatable benchmark that measures what Atlas changes for a Claude Code user, so every later Atlas change can be rerun against the same projects and tasks and compared (**WHAT** and **WHY**). Verification scenarios live in `acceptance_criteria.md`. Design record: `docs/reviews/2026-11-28-agy-atlas-bench-suite/decisions.md`.
+> **Purpose:** Defines a fixed, versioned, repeatable benchmark that measures what Atlas changes for a Claude Code user, so every later Atlas change can be rerun against the same projects and tasks and compared (**WHAT** and **WHY**). Verification scenarios live in `acceptance_criteria.md`.
 >
 > The benchmark harness is a maintainer-only tool kept in the repository's benchmark folder, outside the published package. It calls Claude Code and keeps transcripts by design; it does not change Atlas's own runtime guarantees (no network, no model calls, no logged paths or symbols).
 
