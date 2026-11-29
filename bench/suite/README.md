@@ -36,11 +36,36 @@ python3 bench/suite/suite.py run n8n ~/Projects/_isolated-projects/bench-project
 python3 bench/suite/suite.py run n8n ~/Projects/_isolated-projects/bench-projects/n8n         # 40 sessions, then REPORT.md
 ```
 
+### Immich (suite 1.1, Flutter app in `mobile/`)
+
+The checkout lives next to n8n (`<bench>/immich`), and its toolchains in `<bench>/.toolchains/`, outside every project. `suite.json` finds Flutter there through `toolchain.bin_dirs` (relative to the checkout). Immich pins Flutter exactly and its Dart build hooks compile a Rust crate, so code generation needs both. The generated files are git-ignored, so the project stays clean and the reset between runs keeps them.
+
+```bash
+B=<bench>; T=$B/.toolchains
+git clone --depth 1 --branch v3.4.2 https://github.com/immich-app/immich.git $B/immich
+git clone --depth 1 --branch 3.47.2 https://github.com/flutter/flutter.git $T/flutter-3.47.2
+export RUSTUP_HOME=$T/rustup CARGO_HOME=$T/cargo
+curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain 1.98.0
+(cd $T && mkdir -p ogen && cd ogen && npm init -y && npm i @openapitools/openapi-generator-cli)   # needs Java 21
+export PATH="$T/cargo/bin:$T/flutter-3.47.2/bin:$T/ogen/node_modules/.bin:$PATH"
+(cd $B/immich/open-api && bash ./bin/generate-dart-sdk.sh)          # mobile/generated/openapi
+cd $B/immich/mobile && flutter pub get
+ls pigeon/*.dart | xargs -n1 -I{} dart run pigeon --input {}
+dart run build_runner build
+dart run easy_localization:generate -S ../i18n && dart run bin/generate_keys.dart
+dart run drift_dev make-migrations
+dart run drift_dev schema generate --data-classes --companions drift_schemas/main/ test/drift/main/generated/
+flutter analyze --no-fatal-infos --no-fatal-warnings                # baseline: No issues found
+```
+
+Then `prepare`, `plan` and `run` as above with `immich <bench>/immich`.
+
 `run` stops before any session when the project is off its pin or dirty, the index is missing or built at another commit, a key is missing or unchecked, the Atlas tree is dirty, or a task/setup changed under existing results of the same major version. Finished runs are skipped on a rerun; failed and invalid runs run again. `--only` and `--setups` narrow a run.
 
 ## Known limits (v1)
 
 - Atlas does not parse `.vue` files (n8n's editor UI, 1,561 files) and fails on ~300 of 34k n8n files; the tasks are backend code.
+- Immich: Atlas reads Dart and TypeScript but not Svelte (the web app), Kotlin, Swift or Rust; the tasks are Dart code in `mobile/`. Generated Dart files are git-ignored, so Atlas does not map them and a cited generated file counts as not valid.
 - Routing is scored only in C and D (A and B have no subagent tool).
 - Hook text before turn 1 is counted in approximate tokens (characters / 4).
 - Prices in `suite.json` are only for cache-neutral cost; real cost comes from the CLI.

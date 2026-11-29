@@ -1,0 +1,334 @@
+{
+ "project": "immich",
+ "key_meta": {
+  "written_by": "claude-opus-5-5 (Grep/Read on immich v3.4.2, no Atlas), 2026-11-29",
+  "checked_by": "agy gemini-4-neon-medium, 2026-11-29 (2 rounds): 0 blockers, 8 findings applied; also found PATH_RE without dart (fixed in scoring.py)",
+  "note": "Tasks cover the Flutter app in mobile/ (Dart). Paths are repo-relative; an answer matches a path when it contains the path or any suffix of it with at least three segments. Symbols match as whole words, facts as case-insensitive patterns. Generated Dart files (*.g.dart, *.freezed.dart, mobile/generated/) are not tracked and are never part of a key."
+ },
+ "tasks": [
+  {
+   "id": "a-hash-assets",
+   "category": "a",
+   "prompt": "In mobile/lib/domain/services/hash.service.dart, how does HashService.hashAssets decide which local assets to hash, in what batch sizes (per platform), and what happens when hashing is cancelled or a single file fails to hash? Also explain what it does with trashed assets on Android. Cite exact function names and line numbers.",
+   "key": {
+    "paths": [
+     "mobile/lib/domain/services/hash.service.dart"
+    ],
+    "symbols": [
+     "hashAssets",
+     "_processBatch",
+     "getBackupAlbums",
+     "getAssetsToHash",
+     "kBatchHashFileLimit",
+     "reconcileHashesFromCloudId"
+    ],
+    "facts": [
+     {
+      "id": "batch-sizes",
+      "pattern": "\\b32\\b[\\s\\S]{0,300}\\b512\\b|\\b512\\b[\\s\\S]{0,300}\\b32\\b"
+     },
+     {
+      "id": "cancel",
+      "pattern": "HASH_CANCELLED|cancelHashing|isCancelled"
+     },
+     {
+      "id": "failed-file-logged",
+      "pattern": "fail(ed|s|ure)?[\\s\\S]{0,160}(warn|log|skip)|(warn|log)[\\s\\S]{0,160}fail"
+     },
+     {
+      "id": "trash-pseudo-album",
+      "pattern": "-pseudoAlbum|pseudo[- ]?album|_trashedLocalAssetRepository|TrashedLocalAssetRepository"
+     }
+    ]
+   }
+  },
+  {
+   "id": "a-resolve-endpoint",
+   "category": "a",
+   "prompt": "In mobile/lib/services/api.service.dart, how does ApiService.resolveEndpoint turn the server address a user types into the API endpoint the app uses? Explain how the address is normalized, the .well-known lookup (including relative endpoints), how reachability is checked and with which timeout, and what happens when the server cannot be reached. Cite exact function names and line numbers.",
+   "key": {
+    "paths": [
+     "mobile/lib/services/api.service.dart"
+    ],
+    "symbols": [
+     "resolveEndpoint",
+     "normalizeServerUrl",
+     "_getWellKnownEndpoint",
+     "_isEndpointAvailable",
+     "pingServer"
+    ],
+    "facts": [
+     {
+      "id": "well-known",
+      "pattern": "\\.well-known/immich"
+     },
+     {
+      "id": "default-https",
+      "pattern": "https://"
+     },
+     {
+      "id": "relative-endpoint",
+      "pattern": "relative|startsWith|starts with"
+     },
+     {
+      "id": "timeout-5s",
+      "pattern": "\\b5\\s*(s\\b|sec|second)|seconds:\\s*5"
+     },
+     {
+      "id": "api-suffix",
+      "pattern": "/api\\b"
+     },
+     {
+      "id": "unreachable-503",
+      "pattern": "503|not reachable"
+     }
+    ]
+   }
+  },
+  {
+   "id": "b-android-background-upload",
+   "category": "b",
+   "prompt": "When Android wakes the Immich app in the background to back up new photos, what happens on the Dart side? Trace it from the background entry point to the uploads: the order of the steps, the time limits, when backup is skipped, how uploads are run, and how the worker decides whether it should be retried. Cite exact file paths, function names and line numbers.",
+   "key": {
+    "paths": [
+     "mobile/lib/domain/services/background_worker.service.dart",
+     "mobile/lib/services/foreground_upload.service.dart"
+    ],
+    "symbols": [
+     "backgroundSyncNativeEntrypoint",
+     "onAndroidUpload",
+     "_backgroundLoop",
+     "_syncAssets",
+     "_handleBackup",
+     "uploadCandidates"
+    ],
+    "facts": [
+     {
+      "id": "hash-timeout-3-or-6",
+      "pattern": "3\\s*[- ]?(m\\b|min\\b|mins?\\b|minutes?)[\\s\\S]{0,200}6\\s*[- ]?(m\\b|min\\b|mins?\\b|minutes?)|6\\s*[- ]?(m\\b|min\\b|mins?\\b|minutes?)[\\s\\S]{0,200}3\\s*[- ]?(m\\b|min\\b|mins?\\b|minutes?)|\\?\\s*3\\s*:\\s*6"
+     },
+     {
+      "id": "backup-timeout-max-minus-one",
+      "pattern": "maxMinutes\\s*-\\s*1|minus (one|1)|one minute (less|before|short)"
+     },
+     {
+      "id": "skip-when-remote-sync-fails",
+      "pattern": "skipping backup|(remote sync|_syncAssets)[\\s\\S]{0,250}(skip|not complete|fail)"
+     },
+     {
+      "id": "sequential-upload",
+      "pattern": "sequential"
+     },
+     {
+      "id": "retry-on-failed-upload",
+      "pattern": "failed\\s*>\\s*0|(any|at least one|one or more|non-?zero)[\\s\\S]{0,80}(fail|error)|(upload|backup)[\\s\\S]{0,80}fail(s|ed)?[\\s\\S]{0,80}(true|retry)"
+     },
+     {
+      "id": "skip-disabled-or-no-user",
+      "pattern": "_isBackupEnabled|backup is disabled|currentUser|no current user"
+     }
+    ]
+   }
+  },
+  {
+   "id": "b-remote-sync-stream",
+   "category": "b",
+   "prompt": "How does the Immich mobile app pull changes from the server into its local database? Explain the whole remote sync: what starts it, which request it makes, how the streamed events are batched and processed, when progress is acknowledged to the server, and what happens when the server asks for a reset. Cite exact file paths, function names and line numbers.",
+   "key": {
+    "paths": [
+     "mobile/lib/domain/services/sync_stream.service.dart",
+     "mobile/lib/infrastructure/repositories/sync_api.repository.dart",
+     "mobile/lib/domain/utils/background_sync.dart",
+     "mobile/lib/infrastructure/repositories/sync_stream.repository.dart"
+    ],
+    "symbols": [
+     "syncRemote",
+     "streamChanges",
+     "_handleEvents",
+     "_processBatch",
+     "_handleSyncData",
+     "syncResetV1"
+    ],
+    "facts": [
+     {
+      "id": "endpoint",
+      "pattern": "/sync/stream"
+     },
+     {
+      "id": "batch-5000",
+      "pattern": "5[,_]?000|kSyncEventBatchSize"
+     },
+     {
+      "id": "ack-last-of-batch",
+      "pattern": "ack[\\s\\S]{0,250}last|last[\\s\\S]{0,250}ack"
+     },
+     {
+      "id": "grouped-by-type",
+      "pattern": "(same|consecutive|by|each|per)\\s+(entity\\s+|event\\s+)?type|type changes"
+     },
+     {
+      "id": "reset-second-stream",
+      "pattern": "second|again|re-?run|restart|re-?stream"
+     },
+     {
+      "id": "runs-in-isolate",
+      "pattern": "isolate"
+     }
+    ]
+   }
+  },
+  {
+   "id": "c-get-assets-to-hash",
+   "category": "c",
+   "prompt": "I want to change LocalAlbumRepository.getAssetsToHash so it takes a LocalAlbum object instead of the album id string. List every place that calls or stubs it (production code and tests), what each one passes today, and what would need to change. Cite exact file paths and line numbers.",
+   "key": {
+    "paths": [
+     "mobile/lib/infrastructure/repositories/local_album.repository.dart",
+     "mobile/lib/domain/services/hash.service.dart",
+     "mobile/test/unit/mocks.dart",
+     "mobile/test/unit/services/hash_service_test.dart"
+    ],
+    "symbols": [
+     "getAssetsToHash",
+     "LocalAlbumRepositoryStub",
+     "hashAssets"
+    ],
+    "facts": [
+     {
+      "id": "mock-any",
+      "pattern": "any\\(\\)"
+     },
+     {
+      "id": "passes-album-id",
+      "pattern": "album\\.id|selectedAlbum\\.id|nonSelectedAlbum\\.id"
+     }
+    ]
+   }
+  },
+  {
+   "id": "c-normalize-server-url",
+   "category": "c",
+   "prompt": "What breaks if I change normalizeServerUrl so it no longer adds https:// when the user types an address without a scheme? List every caller, including tests, how each one uses the result, and what would need to change. Cite exact file paths and line numbers.",
+   "key": {
+    "paths": [
+     "mobile/lib/utils/url_helper.dart",
+     "mobile/lib/services/api.service.dart",
+     "mobile/lib/widgets/forms/login/login_form.dart",
+     "mobile/test/modules/utils/url_helper_test.dart"
+    ],
+    "symbols": [
+     "normalizeServerUrl",
+     "normalizeAndValidateServerUrl",
+     "_validateServerUrl",
+     "resolveEndpoint",
+     "punycodeEncodeUrl"
+    ],
+    "facts": [
+     {
+      "id": "scheme-validation",
+      "pattern": "https\\?|http\\(s\\)|http or https|http/https"
+     },
+     {
+      "id": "tests-without-scheme",
+      "pattern": "demo\\.immich\\.app|192\\.168\\.1\\.1|bare host"
+     }
+    ]
+   }
+  },
+  {
+   "id": "d-messaging-keep-albums",
+   "category": "d",
+   "prompt": "The 'free up space' feature keeps albums from messaging apps (WhatsApp, Telegram and others) by default. Add Discord and Snapchat to that default list. Make the edit directly in the codebase. Do not run builds or tests.",
+   "key": {
+    "paths": [],
+    "symbols": [],
+    "facts": [],
+    "edit_files": [
+     "mobile/lib/services/cleanup.service.dart"
+    ],
+    "typecheck_package": "mobile"
+   }
+  },
+  {
+   "id": "d-ping-timeout",
+   "category": "d",
+   "prompt": "When the app checks whether a server address is reachable during login, the ping gives up after 5 seconds, which is too short on slow networks. Make only that reachability ping wait 10 seconds; leave the .well-known lookup timeout as it is. Make the edit directly in the codebase. Do not run builds or tests.",
+   "key": {
+    "paths": [],
+    "symbols": [],
+    "facts": [],
+    "edit_files": [
+     "mobile/lib/services/api.service.dart"
+    ],
+    "typecheck_package": "mobile"
+   }
+  },
+  {
+   "id": "e-photos-not-uploaded",
+   "category": "e",
+   "prompt": "Some new photos on my Android phone never get backed up, even though their album is selected for backup and backup is turned on. Other photos from the same album upload fine. I'm mostly out on mobile data when I take them. Why could exactly these photos be skipped? Point to the code that decides which photos are uploaded and when. Cite exact file paths, function names and line numbers.",
+   "key": {
+    "paths": [
+     "mobile/lib/infrastructure/repositories/backup.repository.dart",
+     "mobile/lib/services/foreground_upload.service.dart"
+    ],
+    "symbols": [
+     "getCandidates",
+     "_shouldRequireWiFi",
+     "uploadCandidates",
+     "useCellularForPhotos"
+    ],
+    "facts": [
+     {
+      "id": "wifi-or-cellular",
+      "pattern": "wi-?fi|unmetered|cellular"
+     },
+     {
+      "id": "needs-hash",
+      "pattern": "checksum|hash"
+     },
+     {
+      "id": "already-on-server",
+      "pattern": "(already|exists?)[\\s\\S]{0,150}(server|remote)|(server|remote)[\\s\\S]{0,150}(already|exists?)"
+     }
+    ]
+   }
+  },
+  {
+   "id": "e-web-trash-not-on-phone",
+   "category": "e",
+   "prompt": "When I move photos to the trash in the Immich web app, my Android phone keeps the originals in its gallery, but on my partner's Android phone they go to the phone's trash too. Same app version. Is something broken on my phone? Explain what decides this and when it happens. Cite exact file paths, function names and line numbers.",
+   "key": {
+    "paths": [
+     "mobile/lib/domain/services/sync_stream.service.dart",
+     "mobile/lib/widgets/settings/advanced_settings.dart"
+    ],
+    "symbols": [
+     "manageLocalMediaAndroid",
+     "hasManageMediaPermission",
+     "_syncAssetTrashStatus",
+     "_handleRemoteDeleted",
+     "getAssetsFromBackupAlbums"
+    ],
+    "facts": [
+     {
+      "id": "manage-media-permission",
+      "pattern": "MANAGE_MEDIA|manage media"
+     },
+     {
+      "id": "setting",
+      "pattern": "sync[_ ]remote[_ ]deletions|off by default|defaults? (to )?false|disabled by default|toggle|switch"
+     },
+     {
+      "id": "only-backup-albums",
+      "pattern": "backup(-enabled)?\\s+album|backup albums"
+     },
+     {
+      "id": "during-remote-sync",
+      "pattern": "remote sync|sync stream|assetV[12]|deletedAt"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -310,12 +310,29 @@ def run_session(cmd, cwd, env, timeout, on_init):
     return lines, "ok", None, wall
 
 
+def toolchain_path(checkout, toolchain):
+    """PATH prefix for the project's type check, or None when the toolchain is unavailable.
+
+    Node projects name `node_major` (an nvm install) and need pnpm; other projects list `bin_dirs`
+    (relative to the project checkout) and the binaries they `require`."""
+    if "node_major" in toolchain:
+        dirs, required = [node_bin(toolchain["node_major"])], ["pnpm"]
+    else:
+        dirs = [os.path.normpath(os.path.join(checkout, d)) for d in toolchain.get("bin_dirs", [])]
+        required = toolchain.get("requires", [])
+    if not dirs or None in dirs or not all(os.path.isdir(d) for d in dirs):
+        return None
+    prefix = os.pathsep.join(dirs)
+    search = prefix + os.pathsep + os.environ.get("PATH", "")
+    return prefix if all(shutil.which(b, path=search) for b in required) else None
+
+
 def typecheck(checkout, pin, package):
-    nb = node_bin(pin["toolchain"]["node_major"])
+    prefix = toolchain_path(checkout, pin.get("toolchain", {}))
     cmd = pin.get("typecheck", {}).get(package)
-    if not nb or not cmd or not shutil.which("pnpm", path=nb + os.pathsep + os.environ.get("PATH", "")):
+    if not prefix or not cmd:
         return {"status": "not_run", "why": "toolchain unavailable"}
-    env = dict(os.environ, PATH=nb + os.pathsep + os.environ["PATH"], COREPACK_ENABLE_DOWNLOAD_PROMPT="0")
+    env = dict(os.environ, PATH=prefix + os.pathsep + os.environ["PATH"], COREPACK_ENABLE_DOWNLOAD_PROMPT="0")
     p = subprocess.run(["/bin/sh", "-c", cmd], cwd=os.path.join(checkout, package), env=env, capture_output=True,
                        text=True, timeout=900)
     return {"status": "passed" if p.returncode == 0 else "failed", "tail": (p.stdout + p.stderr)[-1500:]}
