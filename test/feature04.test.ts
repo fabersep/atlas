@@ -28,5 +28,6 @@ test('03/AC-10: the Scout routing paragraph comes before the Atlas tool list', (
   const route = text.indexOf('delegate to the `atlas-scout` agent first');
   assert.ok(route > 0 && route < text.indexOf('investigate(query)'), text);
   assert.ok(text.includes('they are keyword hits, not the entry points'), text);
+  assert.ok(text.includes('call `impact` on that symbol yourself before any Grep'), text);
   assert.ok(!rulesAfterInit(false).includes('Route first'));
 });

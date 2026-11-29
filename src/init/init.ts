@@ -134,7 +134,7 @@ export function renderClaudeRulesBlock(options: { scout?: boolean } = {}): strin
   // Suite 1.0 on n8n (2026-11-29): with this sentence placed after the tool list, the main model delegated in 0 of 6
   // runs that expected it, so routing now comes first and says the attached hook matches are not entry points.
   const scoutParagraph = [
-    '**Route first, before any tool call of your own.** For multi-file trace/flow questions (how X works across layers, what happens when Y, what breaks if Z changes, a vague bug report) or open-ended, multi-file, cross-layer exploration, delegate to the `atlas-scout` agent first, passing the user\'s question, then answer from its report and Read only what you must verify. Do this even when Atlas matches are attached to the prompt: they are keyword hits, not the entry points. Do it yourself instead, and skip it for a named file or single symbol, literal text, or a local edit.',
+    '**Route first, before any tool call of your own.** For multi-file trace/flow questions (how X works across layers, what happens when Y, a vague bug report) or open-ended, multi-file, cross-layer exploration, delegate to the `atlas-scout` agent first, passing the user\'s question, then answer from its report and Read only what you must verify. Do this even when Atlas matches are attached to the prompt: they are keyword hits, not the entry points. Do it yourself instead, and skip it for a named file or single symbol, literal text, or a local edit. When the user names a symbol and asks what changing it breaks, call `impact` on that symbol yourself before any Grep (load it with ToolSearch, query "faber-atlas").',
     '',
   ];
   return [

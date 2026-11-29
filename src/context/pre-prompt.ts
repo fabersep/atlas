@@ -57,7 +57,7 @@ export async function prePromptEnrich(
     const scout = fs.existsSync(claudeScoutFilePath(userHome));
     const additionalContext = scout
       ? [
-          'FaberSEP Atlas: if this question spans several files or its entry points are unknown, delegate it to the atlas-scout agent first; the keyword matches below are unverified hints, not the entry points.',
+          'FaberSEP Atlas: if this question spans several files or its entry points are unknown, delegate it to the atlas-scout agent first; to see what changing a named symbol breaks, call mcp__faber-atlas__impact on it before any Grep (load it with ToolSearch, query "faber-atlas"). The keyword matches below are unverified hints, not the entry points.',
           '',
           renderSearch(result),
         ].join('\n')

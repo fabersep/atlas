@@ -23,5 +23,5 @@
 
 ## FR-05: Scout routing comes first (suite 1.0 finding, 2026-11-29)
 
-- **03/AC-10:** With the Scout installed, the Claude Code rules block puts the paragraph that delegates multi-file trace/flow and open-ended exploration to `atlas-scout` before the Atlas tool list, and says that matches attached to the prompt are keyword hits, not entry points; with `--no-scout` the block has no such paragraph.
-- **03/AC-11:** With `~/.claude/agents/atlas-scout.md` present, `prePromptEnrich` starts `additionalContext` with a line that delegates multi-file or unknown-entry-point questions to `atlas-scout` and calls the matches unverified hints, before the matches; without the Scout file the context does not name `atlas-scout`.
+- **03/AC-10:** With the Scout installed, the Claude Code rules block puts the paragraph that delegates multi-file trace/flow and open-ended exploration to `atlas-scout` before the Atlas tool list, and says that matches attached to the prompt are keyword hits, not entry points, and says to call `impact` directly (before Grep) when the user names a symbol and asks what changing it breaks; with `--no-scout` the block has no such paragraph.
+- **03/AC-11:** With `~/.claude/agents/atlas-scout.md` present, `prePromptEnrich` starts `additionalContext` with a line that delegates multi-file or unknown-entry-point questions to `atlas-scout`, sends named-symbol change questions to `impact`, and calls the matches unverified hints, before the matches; without the Scout file the context does not name `atlas-scout`.
