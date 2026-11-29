@@ -116,7 +116,7 @@ export async function preInvokeEnrich(
         const model = rulesText.match(/Model:\s*"([^"]+)"/)?.[1]?.trim() ?? defaultScoutModel('antigravity');
         const routingMsg =
           `FaberSEP Atlas (project root: ${root}): for multi-file trace/flow, "what happens when", or vague bug questions, ` +
-          `delegate to a read-only research subagent (Atlas Scout, Model: "${model}") first via invoke_subagent, passing the user's question and root="${root}". ` +
+          `define a read-only "atlas-scout" subagent with EnableMCPTools=true (built-in research has no MCP tools) and invoke it via invoke_subagent(TypeName="atlas-scout", Model="${model}"), passing the user's question and root="${root}". ` +
           `For "what breaks if I change <symbol>", call faber-atlas impact first (call_mcp_tool ServerName="faber-atlas", ToolName="impact", root="${root}") before any grep or run_command. ` +
           `For a named file, single symbol, literal text, or local edit, do it yourself.`;
         return JSON.stringify({

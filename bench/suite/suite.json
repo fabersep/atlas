@@ -17,7 +17,7 @@
     "antigravity": {
       "engine": "antigravity",
       "main": { "model": "gemini-4-hydrogen-low", "effort": "low" },
-      "subagent": { "model": "flash" },
+      "subagent": { "model": "flash_lite" },
       "prices_usd_per_mtok": {},
       "disallowed_tools": []
     }

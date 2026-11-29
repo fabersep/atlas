@@ -196,7 +196,7 @@ class AntigravityProfile(unittest.TestCase):
         self.assertEqual(name, "antigravity")
         self.assertEqual(prof["engine"], "antigravity")
         self.assertEqual(prof["main"]["model"], "gemini-4-hydrogen-low")
-        self.assertEqual(prof["subagent"]["model"], "flash")
+        self.assertEqual(prof["subagent"]["model"], "flash_lite")
         self.assertTrue(suite.results_dir(cfg, "immich", engine="antigravity").endswith("suite-1/antigravity/immich"))
         self.assertTrue(suite.results_dir(cfg, "immich", engine="claude-code").endswith("suite-1/immich"))
 
