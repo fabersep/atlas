@@ -48,20 +48,29 @@ async function loadFastMap(root: string) {
   }
 }
 
+/** Broad multi-branch regexes or very long patterns are literal scans, not symbol lookups. */
+function isBroadRegexPattern(pattern: string): boolean {
+  if (pattern.length > 60) return true;
+  const pipes = (pattern.match(/\|/g) ?? []).length;
+  return pipes >= 2;
+}
+
 /** Enriches a Claude Code Grep call with Atlas structural matches; never throws or blocks. */
 export async function preGrepEnrich(input: PreToolUseInput, userHome = os.homedir()): Promise<string> {
   try {
     if (input.tool_name !== 'Grep') return '{}';
     const toolInput = input.tool_input ?? {};
     const pattern = typeof toolInput.pattern === 'string' ? toolInput.pattern.trim() : '';
-    if (!pattern || isNonCodeTarget(toolInput)) return '{}';
+    if (!pattern || isNonCodeTarget(toolInput) || isBroadRegexPattern(pattern)) return '{}';
 
     const root = hookProjectRoot(input.cwd, userHome);
     if (!root) return '{}';
 
     const map = await loadFastMap(root);
-    const result = search(map, pattern, { limit: 8 });
+    const result = search(map, pattern, { limit: 4 });
     if (result.hits.length === 0) return '{}';
+    // Skip noisy low-signal keyword matches on huge repos (e.g. generic tokens matching thousands of symbols)
+    if (result.totalMatches > 200 && result.hits[0].score < 150) return '{}';
 
     const additionalContext = [
       renderSearch(result),

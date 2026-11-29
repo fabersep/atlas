@@ -22,3 +22,12 @@ test('04/AC-25: default init writes Atlas rules that delegate multi-file explora
   const text = rulesAfterInit(undefined);
   assert.ok(text.includes('delegate to the `atlas-scout` agent first'), text);
 });
+
+test('03/AC-10: the Scout routing paragraph comes before the Atlas tool list', () => {
+  const text = rulesAfterInit(undefined);
+  const route = text.indexOf('delegate to the `atlas-scout` agent first');
+  assert.ok(route > 0 && route < text.indexOf('investigate(query)'), text);
+  assert.ok(text.includes('pointers are already verified'), text);
+  assert.ok(text.includes('call `impact` on that symbol yourself before any Grep'), text);
+  assert.ok(!rulesAfterInit(false).includes('Route first'));
+});

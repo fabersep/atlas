@@ -72,9 +72,22 @@ function summarizeCalls(sym: SymbolNode): Pick<SearchHit, 'emits' | 'queues' | '
   };
 }
 
+/** Extracts code-identifier-like words (camelCase, snake_case, dot.names) from a cleaned query. */
+function extractIdentifiers(cleaned: string): string[] {
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (const w of words) {
+    if (/[a-z][A-Z]|_|\./.test(w) && w.length >= 4) {
+      out.push(w.toLowerCase());
+    }
+  }
+  return [...new Set(out)];
+}
+
 function scoreEntry(
   rawLower: string,
   terms: string[],
+  identifiers: string[],
   label: string,
   name: string,
   file: string,
@@ -87,8 +100,14 @@ function scoreEntry(
   const fileLower = file.toLowerCase();
   const sigLower = signature.toLowerCase();
   const epLower = (entrypoints ?? []).join(' ').toLowerCase();
-  const callKeysLower = (calls ?? [])
-    .map((c) => `${c.targetKey ?? ''} ${c.callee} ${c.method}`)
+  const targetKeysLower = (calls ?? [])
+    .map((c) => c.targetKey ?? '')
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  const callList = calls ?? [];
+  const callKeysLower = callList
+    .map((c) => `${c.callee} ${c.method}`)
     .join(' ')
     .toLowerCase();
 
@@ -99,9 +118,19 @@ function scoreEntry(
     if (nameLower === rawLower || labelLower === rawLower) score += 220;
     else if (nameLower.includes(rawLower) || labelLower.includes(rawLower)) score += 110;
     if (epLower.includes(rawLower)) score += 95;
-    if (callKeysLower.includes(rawLower)) score += 80;
+    if (targetKeysLower.includes(rawLower)) score += 85;
+    else if (callKeysLower.includes(rawLower)) score += callList.length > 20 ? 30 : 75;
     if (fileLower.includes(rawLower)) score += 55;
     if (sigLower.includes(rawLower)) score += 35;
+  }
+
+  // Exact identifier word matches inside multi-word queries (e.g. "what breaks if staticErrorWorkflowId changes")
+  if (identifiers.length > 0 && rawLower.includes(' ')) {
+    for (const id of identifiers) {
+      if (nameLower === id || labelLower === id) score += 200;
+      else if (id.length >= 6 && (nameLower.includes(id) || labelLower.includes(id))) score += 95;
+      if (epLower.includes(id)) score += 80;
+    }
   }
 
   // Token-level scoring across all structural fields
@@ -109,27 +138,57 @@ function scoreEntry(
     const nameTokens = new Set(tokenize(label));
     const fileTokens = new Set(tokenize(file));
     const epTokens = new Set(tokenize(epLower));
+    const targetTokens = new Set(tokenize(targetKeysLower));
     const callTokens = new Set(tokenize(callKeysLower));
     const sigTokens = new Set(tokenize(signature));
 
+    // Scale down generic call-list weight for very large "god functions" (100+ calls)
+    // so they do not match every multi-word query solely via their callee list.
+    const callWeight = callList.length <= 15 ? 26 : Math.max(6, Math.round((26 * 15) / callList.length));
+
     let matched = 0;
+    let primaryMatched = 0;
     for (const t of terms) {
       let termBest = 0;
-      if (nameTokens.has(t)) termBest = Math.max(termBest, 40);
-      else if (nameLower.includes(t)) termBest = Math.max(termBest, 28);
-      if (epTokens.has(t) || epLower.includes(t)) termBest = Math.max(termBest, 35);
-      if (callTokens.has(t) || callKeysLower.includes(t)) termBest = Math.max(termBest, 30);
-      if (fileTokens.has(t) || fileLower.includes(t)) termBest = Math.max(termBest, 22);
-      if (sigTokens.has(t) || sigLower.includes(t)) termBest = Math.max(termBest, 15);
+      let hitPrimary = false;
+      if (nameTokens.has(t)) {
+        termBest = Math.max(termBest, 40);
+        hitPrimary = true;
+      } else if (nameLower.includes(t)) {
+        termBest = Math.max(termBest, 28);
+        hitPrimary = true;
+      }
+      if (epTokens.has(t) || epLower.includes(t)) {
+        termBest = Math.max(termBest, 35);
+        hitPrimary = true;
+      }
+      if (targetTokens.has(t) || targetKeysLower.includes(t)) {
+        termBest = Math.max(termBest, 30);
+        hitPrimary = true;
+      }
+      if (callTokens.has(t) || callKeysLower.includes(t)) {
+        termBest = Math.max(termBest, callWeight);
+      }
+      if (fileTokens.has(t) || fileLower.includes(t)) {
+        termBest = Math.max(termBest, 22);
+        hitPrimary = true;
+      }
+      if (sigTokens.has(t) || sigLower.includes(t)) {
+        termBest = Math.max(termBest, 15);
+      }
       if (termBest > 0) {
         matched++;
+        if (hitPrimary) primaryMatched++;
         score += termBest;
       }
     }
     if (matched === 0) return 0;
-    // Strong bonus when every query term is represented
-    if (matched === terms.length && terms.length > 1) score += 50;
-    else if (terms.length > 1) score = Math.round(score * (matched / terms.length));
+    // Strong bonus when every query term is represented (require at least one primary match on large functions)
+    if (matched === terms.length && terms.length > 1) {
+      if (callList.length <= 20 || primaryMatched > 0) score += 50;
+    } else if (terms.length > 1) {
+      score = Math.round(score * (matched / terms.length));
+    }
   }
 
   return score;
@@ -140,6 +199,7 @@ export function search(map: CodeMap, query: string, options: SearchOptions = {})
   const cleaned = cleanQuery(query);
   const rawLower = cleaned.toLowerCase();
   const terms = tokenize(cleaned);
+  const identifiers = extractIdentifiers(cleaned);
   if (!rawLower && terms.length === 0) {
     return { query, totalMatches: 0, hits: [] };
   }
@@ -157,7 +217,7 @@ export function search(map: CodeMap, query: string, options: SearchOptions = {})
     let fileBest = 0;
     const visit = (sym: SymbolNode, owner?: string) => {
       const label = owner ? `${owner}.${sym.name}` : sym.name;
-      const s = scoreEntry(rawLower, terms, label, sym.name, record.path, sym.signature, sym.entrypoints, sym.calls);
+      const s = scoreEntry(rawLower, terms, identifiers, label, sym.name, record.path, sym.signature, sym.entrypoints, sym.calls);
       if (s > 0) {
         const penalty = testFile ? 0.7 : 1;
         const kindBoost = sym.kind === 'method' || sym.kind === 'function' ? 1.08 : 1;
@@ -187,7 +247,7 @@ export function search(map: CodeMap, query: string, options: SearchOptions = {})
 
     // If no symbol in this file scored well, check file path itself
     if (fileBest < 40) {
-      const fsScore = scoreEntry(rawLower, terms, pathBasename(record.path), pathBasename(record.path), record.path, '', undefined, undefined);
+      const fsScore = scoreEntry(rawLower, terms, identifiers, pathBasename(record.path), pathBasename(record.path), record.path, '', undefined, undefined);
       if (fsScore > 0) {
         hits.push({
           score: Math.round(fsScore * (testFile ? 0.6 : 0.85)),

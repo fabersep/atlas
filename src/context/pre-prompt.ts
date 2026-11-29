@@ -1,6 +1,8 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PACKS } from '../../packs/index.js';
+import { claudeScoutFilePath } from '../init/scout.js';
 import { readCodeMap } from '../outputs.js';
 import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
@@ -30,6 +32,9 @@ async function loadFastMap(root: string) {
   }
 }
 
+/** Internal Claude Code system notifications that also fire UserPromptSubmit; never enrich them. */
+const SYSTEM_PROMPT_PREFIX = /^<(?:task-notification|system-reminder|command-message|local-command)\b/i;
+
 /** Enriches a Claude Code user prompt with Atlas structural matches; never throws or blocks. */
 export async function prePromptEnrich(
   input: PrePromptInput,
@@ -38,22 +43,36 @@ export async function prePromptEnrich(
   try {
     const userHome = options.userHome ?? os.homedir();
     const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
-    if (!prompt) return '{}';
+    if (!prompt || SYSTEM_PROMPT_PREFIX.test(prompt)) return '{}';
 
     const root = hookProjectRoot(input.cwd, userHome);
     if (!root) return '{}';
+
+    // With the Scout installed, keep the hook to a single compact routing line (~55 tokens) without dumping raw
+    // search hits: raw file:line matches caused the main model to skip the Scout and added 1-5k wasted tokens
+    // per turn (suite 1.0, n8n, 2026-11-29).
+    const scout = fs.existsSync(claudeScoutFilePath(userHome));
+    if (scout) {
+      return JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'UserPromptSubmit',
+          additionalContext:
+            'FaberSEP Atlas: for multi-file trace/flow, "what happens when", or vague bug questions, delegate to the atlas-scout agent first (passing the user\'s question). For "what breaks if I change <symbol>", call mcp__faber-atlas__impact first (load via ToolSearch "faber-atlas" if needed). For a named file, single symbol, literal text, or local edit, do it yourself.',
+        },
+      });
+    }
 
     const query = extractPromptKeywords(prompt);
     if (!query) return '{}';
 
     const map = await loadFastMap(root);
-    const result = search(map, query, { limit: 8 });
+    const result = search(map, query, { limit: 6 });
     if (result.hits.length === 0) return '{}';
 
     const additionalContext = [
       renderSearch(result),
       '',
-      'FaberSEP Atlas structural matches for this prompt. Use mcp__faber-atlas__investigate / flow / impact for full chains, or delegate open-ended multi-file exploration to atlas-scout.',
+      'FaberSEP Atlas structural matches for this prompt. Use mcp__faber-atlas__investigate / flow / impact for full chains.',
     ].join('\n');
 
     return JSON.stringify({

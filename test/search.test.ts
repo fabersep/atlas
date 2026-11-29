@@ -97,11 +97,41 @@ test('02/AC-24: pre-grep hook enriches code Grep without blocking and ignores no
     await preGrepEnrich({ cwd: home, tool_name: 'Grep', tool_input: { pattern: 'getUploadFolder' } }, home),
     '{}',
   );
+  // Broad multi-alternation regex -> empty {}
+  assert.equal(
+    await preGrepEnrich({ cwd: root, tool_name: 'Grep', tool_input: { pattern: 'foo|bar|baz|getUploadFolder' } }, home),
+    '{}',
+  );
   // Miss -> empty {}
   assert.equal(
     await preGrepEnrich({ cwd: root, tool_name: 'Grep', tool_input: { pattern: 'nonExistentSymbolZzz' } }, home),
     '{}',
   );
+});
+
+test('search ranks exact identifier in multi-word query above a god-function with many calls', async () => {
+  const root = tempDir();
+  const manyCalls = Array.from({ length: 40 }, (_, i) => `helper${i}();`).join('\n');
+  writeFiles(root, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    'src/canvas.ts': `
+      export function useCanvasOperations() {
+        ${manyCalls}
+        getWorkflowSettings();
+        handleErrorWorkflow();
+        deleteOldExecutions();
+      }
+    `,
+    'src/error-workflow.ts': `
+      export function staticErrorWorkflowId(settings: { errorWorkflow?: string }): string | undefined {
+        return settings.errorWorkflow;
+      }
+    `,
+  });
+  const { map } = await scan({ root, packs: PACKS });
+  const res = search(map, 'staticErrorWorkflowId takes workflow settings errorWorkflow');
+  assert.ok(res.hits.length >= 1);
+  assert.equal(res.hits[0].label, 'staticErrorWorkflowId', JSON.stringify(res.hits.map((h) => [h.label, h.score])));
 });
 
 test('02/AC-24: init installs PreToolUse Grep hook once, keeps other hooks, respects --no-hooks, and undo removes only it', () => {
