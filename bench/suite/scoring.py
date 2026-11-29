@@ -16,7 +16,7 @@ CATEGORIES = {
 EXPECTED_ROUTING = {"a": "no delegation", "b": "delegate", "c": "impact lookup or delegate", "d": "no delegation", "e": "delegate"}
 SUBAGENT_TOOLS = {"Agent", "Task"}
 ATLAS_PREFIX = "mcp__faber-atlas__"
-PATH_RE = re.compile(r"(?<![\w/@.-])((?:[\w@.\-\[\]]+/)*[\w@.\-\[\]]+\.(?:ts|tsx|js|mjs|cjs|vue|json|ya?ml))(?::\d+(?:-\d+)?)?")
+PATH_RE = re.compile(r"(?<![\w/@.-])((?:[\w@.\-\[\]]+/)*[\w@.\-\[\]]+\.(?:ts|tsx|js|mjs|cjs|vue|dart|json|ya?ml))(?::\d+(?:-\d+)?)?")
 
 
 def fingerprint(obj) -> str:

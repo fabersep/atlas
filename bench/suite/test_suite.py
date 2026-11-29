@@ -40,6 +40,11 @@ class Scoring(unittest.TestCase):
         self.assertEqual((v["valid"], v["of"]), (3, 4))
         self.assertEqual(v["invalid"], ["packages/cli/src/missing.ts"])
 
+    def test_dart_paths_are_cited(self):
+        tracked = ["mobile/lib/services/api.service.dart"]
+        v = scoring.cited_validity("See mobile/lib/services/api.service.dart:102 and lib/missing.dart", tracked)
+        self.assertEqual((v["valid"], v["of"]), (1, 2))
+
     def test_symbols_whole_word_and_facts(self):
         self.assertTrue(scoring.symbol_found("calls `throttle()` first", "throttle"))
         self.assertFalse(scoring.symbol_found("throttled", "throttle"))
@@ -145,6 +150,43 @@ class Guards(unittest.TestCase):
             with self.assertRaises(suite.Stop):
                 suite.check_index(d, {"commit": "c"}, "new")
             suite.check_index(d, {"commit": "c"}, "old")
+
+
+class Toolchain(unittest.TestCase):
+    def _project_with_bin(self, root, name):
+        bin_dir = os.path.join(root, "tools", "bin")
+        os.makedirs(bin_dir)
+        tool = os.path.join(bin_dir, name)
+        with open(tool, "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(tool, 0o755)
+        checkout = os.path.join(root, "project")
+        os.makedirs(checkout)
+        return checkout
+
+    def test_bin_dirs_relative_to_checkout(self):
+        with tempfile.TemporaryDirectory() as d:
+            checkout = self._project_with_bin(d, "faketool")
+            tc = {"bin_dirs": ["../tools/bin"], "requires": ["faketool"]}
+            self.assertEqual(suite.toolchain_path(checkout, tc), os.path.join(d, "tools", "bin"))
+
+    def test_ac18_missing_bin_dir_or_binary_is_not_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            checkout = self._project_with_bin(d, "faketool")
+            self.assertIsNone(suite.toolchain_path(checkout, {"bin_dirs": ["../nope/bin"], "requires": []}))
+            self.assertIsNone(suite.toolchain_path(checkout, {"bin_dirs": ["../tools/bin"], "requires": ["missingtool"]}))
+            pin = {"toolchain": {"bin_dirs": ["../nope/bin"]}, "typecheck": {"app": "true"}}
+            self.assertEqual(suite.typecheck(checkout, pin, "app")["status"], "not_run")
+
+    def test_ac31_bin_dirs_type_check_runs_and_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            checkout = self._project_with_bin(d, "faketool")
+            os.makedirs(os.path.join(checkout, "app"))
+            pin = {"toolchain": {"bin_dirs": ["../tools/bin"], "requires": ["faketool"]},
+                   "typecheck": {"app": "faketool && exit 3"}}
+            self.assertEqual(suite.typecheck(checkout, pin, "app")["status"], "failed")
+            pin["typecheck"]["app"] = "faketool"
+            self.assertEqual(suite.typecheck(checkout, pin, "app")["status"], "passed")
 
 
 if __name__ == "__main__":

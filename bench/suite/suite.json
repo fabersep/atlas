@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.0",
+  "suite_version": "1.1",
   "engine": "claude-code",
   "main": { "model": "sonnet", "effort": "low" },
   "subagent": { "model": "haiku", "effort": "low" },
@@ -37,6 +37,20 @@
       "settings_override_why": "The repo enables its own Claude Code plugin (two extra subagents and a skill hook that sends telemetry to n8n); it is turned off in every setup.",
       "toolchain": { "node_major": 24, "prepare": "pnpm install --frozen-lockfile --ignore-scripts && pnpm turbo run build --filter='n8n^...'" },
       "typecheck": { "packages/cli": "pnpm typecheck" }
+    },
+    "immich": {
+      "repo": "https://github.com/immich-app/immich",
+      "tag": "v3.4.2",
+      "commit": "b6b4b80df113656bfa4872cab31c7319e89438a9",
+      "language": "dart",
+      "scan_folder": ".",
+      "toolchain": {
+        "flutter": "3.47.2",
+        "bin_dirs": ["../.toolchains/flutter-3.47.2/bin"],
+        "requires": ["flutter"],
+        "prepare": "see bench/suite/README.md (Immich: pinned Flutter, Rust for build hooks, generated OpenAPI client and Dart code)"
+      },
+      "typecheck": { "mobile": "flutter analyze --no-fatal-infos --no-fatal-warnings" }
     }
   }
 }

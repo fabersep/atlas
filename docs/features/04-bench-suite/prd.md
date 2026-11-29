@@ -144,5 +144,5 @@ flowchart TD
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
 | **OQ-01** | TypeScript project for v1: a held-out repository, keeping Outline at `227f85c` as a development set (recommended), or Outline itself. | Scope / validity | `Open (owner)` |
-| **OQ-02** | Flutter project for the next minor version: Immich `mobile/` or LocalSend. | Scope | `Open (owner)` |
+| **OQ-02** | Flutter project for the next minor version: Immich `mobile/` or LocalSend. | Scope | `Resolved (owner, 2026-11-29): Immich mobile/ at v3.4.2, suite 1.1` |
 | **DEP-01** | Home server needs Node, the project's type-check toolchain and an authenticated Claude Code CLI. | Runs | `Open (author)` |
