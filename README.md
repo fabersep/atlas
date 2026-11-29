@@ -6,6 +6,10 @@
 
 **Your AI coding assistant spends much of its time, and your money, looking for code. FaberSEP Atlas gives it a map of your project, so it finds the right place in one step instead of twenty.**
 
+<p align="center">
+  <img src="docs/assets/how-it-works.svg" alt="Without Atlas an assistant needs many search and read steps to answer a code question; with Atlas one call returns the whole call chain." width="920">
+</p>
+
 ---
 
 ## The problem you already know
