@@ -1,26 +1,26 @@
 # Benchmark suite (feature 04)
 
-A fixed, versioned Claude Code benchmark: the same pinned projects, tasks and setups every time, so only Atlas changes between runs. Spec: [docs/features/04-bench-suite](../../docs/features/04-bench-suite/prd.md).
+A fixed, versioned benchmark across coding-agent engines (`claude-code`, `antigravity`): the same pinned projects, tasks and setups every time, so only Atlas changes between runs. Spec: [docs/features/04-bench-suite](../../docs/features/04-bench-suite/prd.md).
 
-This harness is a maintainer tool outside the published package. It calls Claude Code and keeps transcripts.
+This harness is a maintainer tool outside the published package. It calls the active engine CLI (`claude` or `agy`) and keeps transcripts.
 
 ## Files
 
-- `suite.json`: suite version, models, prices for cache-neutral cost, the four setups, the Explore agent, the pinned projects.
+- `suite.json`: suite version, engine profiles (`main` model + `subagent` model + optional prices), the four setups, the Explore agent, the pinned projects.
 - `tasks/<project>.json`: ten tasks (two per category a–e) with answer keys; `key_meta.checked_by` must be set.
-- `suite.py`: `prepare`, `plan`, `run`, `report`. `scoring.py`: pure scoring rules. `test_suite.py`: unit tests.
-- Results: `bench/results/suite-<major>/<project>/` (one `<task>__<setup>.json` and a gzipped transcript per run, `fingerprints.json`, `REPORT.md`); dry runs under `dry/`.
+- `suite.py`: `prepare`, `plan`, `run`, `report` (pass `--engine claude-code|antigravity`, default `claude-code`). `scoring.py`: pure scoring rules. `test_suite.py`: unit tests.
+- Results: `bench/results/suite-<major>/<project>/` for `claude-code` and `bench/results/suite-<major>/<engine>/<project>/` for other engines (one `<task>__<setup>.json` and a gzipped transcript per run, `fingerprints.json`, `REPORT.md`); dry runs under `dry/`.
 
 ## Setups
 
 | Id | What the session has |
 |---|---|
-| A | Sonnet low only. No tool servers, no subagent tool. |
-| D | Sonnet low + `explore` agent (Haiku low, Grep/Glob/Read) and a routing rule made from Atlas's own Scout sentence. No tool servers. |
-| B | `faber-atlas init --engine claude-code --no-hooks --no-scout`: Atlas tools and rules. No subagent tool. |
-| C | `faber-atlas init --engine claude-code`: Atlas tools, rules, `pre-prompt` and `pre-grep` hooks, `atlas-scout` (Haiku low). |
+| A | Main model only. No tool servers, no subagent. |
+| D | Main model + `explore` subagent (subagent model, Grep/Glob/Read) and a routing rule derived from Atlas's own Scout sentence. No tool servers. |
+| B | `faber-atlas init --engine <engine> --no-hooks --no-scout`: Atlas tools and rules. No subagent. |
+| C | `faber-atlas init --engine <engine>`: Atlas tools, rules, hooks, and Scout (subagent model). |
 
-Every run: a fresh `claude -p` session, its own temporary home (macOS Keychains linked for the login, onboarding and project trust pre-set), a clean environment (no variables from the calling session), `--setting-sources user,project`, a strict MCP config (none for A/D, exactly the entry `init` wrote for B/C, so account connectors never load), the project's own Claude plugin turned off (`settings_override`), and Bash/Web/Skill/NotebookEdit disallowed. The project is reset to its pin before and after each run; the Atlas index stays.
+Every run: a fresh CLI session (`claude -p` or `agy -p`), its own temporary home (auth linked, never the maintainer's rules, hooks, MCP servers or plugins), a clean environment, and the project reset to its pin before and after each run while keeping the Atlas index.
 
 ## Running
 

@@ -3,10 +3,10 @@ id: feature.bench-suite.acceptance_criteria
 type: acceptance_criteria
 feature: bench-suite
 status: in_review
-last_updated: 2026-11-28
+last_updated: 2026-11-29
 ---
 
-# Benchmark Suite v1 (Claude Code) — Acceptance Criteria (BDD)
+# Benchmark Suite v1 — Acceptance Criteria (BDD)
 
 > **Purpose:** Defines the testable behavioural contract for the benchmark suite using atomic **GIVEN / WHEN / THEN** scenarios.
 
@@ -160,7 +160,7 @@ last_updated: 2026-11-28
 #### Scenario AC-14: Manifest contents
 - **GIVEN:** a finished run
 - **WHEN:** its manifest is opened
-- **THEN:** it holds the Atlas commit, Claude Code version, resolved model identifiers, project commit, suite version, temporary home folder and fingerprints of the installed rules, agent and settings files
+- **THEN:** it holds the Atlas commit, engine name and CLI version, configured main and subagent models, resolved model identifiers, project commit, suite version, temporary home folder and fingerprints of the installed rules, agent, hooks and MCP config files
 
 #### Scenario AC-29: Full transcript kept
 - **GIVEN:** a run that finished normally
@@ -214,10 +214,10 @@ last_updated: 2026-11-28
 - **WHEN:** its cache-neutral cost is computed
 - **THEN:** all of its input tokens are priced at the model's base input price and its output tokens at the output price
 
-#### Scenario AC-19: Real cost per model
+#### Scenario AC-19: Real cost and tokens per model
 - **GIVEN:** a setup C run that used the Scout
-- **WHEN:** its cost is reported
-- **THEN:** real cost is shown with input, cache-write, cache-read and output tokens for Sonnet and Haiku separately
+- **WHEN:** its cost and usage are reported
+- **THEN:** input, cache-write, cache-read and output tokens are shown for the main model and subagent model separately (or session totals when the engine reports combined usage), with dollar cost whenever the active profile defines per-model prices
 
 ### Group F: Report and resume
 

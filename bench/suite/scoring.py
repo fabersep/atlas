@@ -14,9 +14,30 @@ CATEGORIES = {
     "e": "vague bug report",
 }
 EXPECTED_ROUTING = {"a": "no delegation", "b": "delegate", "c": "impact lookup or delegate", "d": "no delegation", "e": "delegate"}
-SUBAGENT_TOOLS = {"Agent", "Task"}
+SUBAGENT_TOOLS = {"Agent", "Task", "invoke_subagent"}
 ATLAS_PREFIX = "mcp__faber-atlas__"
+ATLAS_PREFIXES = ("mcp__faber-atlas__", "mcp_faber-atlas_")
 PATH_RE = re.compile(r"(?<![\w/@.-])((?:[\w@.\-\[\]]+/)*[\w@.\-\[\]]+\.(?:ts|tsx|js|mjs|cjs|vue|dart|json|ya?ml))(?::\d+(?:-\d+)?)?")
+
+
+def is_atlas_call(call: dict) -> bool:
+    name = str(call.get("name") or "")
+    if name.startswith(ATLAS_PREFIXES):
+        return True
+    if name == "call_mcp_tool":
+        inp = call.get("input") or {}
+        return inp.get("ServerName") == "faber-atlas"
+    return False
+
+
+def is_impact_call(call: dict) -> bool:
+    name = str(call.get("name") or "")
+    if name in ("mcp__faber-atlas__impact", "mcp_faber-atlas_impact"):
+        return True
+    if name == "call_mcp_tool":
+        inp = call.get("input") or {}
+        return inp.get("ServerName") == "faber-atlas" and inp.get("ToolName") == "impact"
+    return False
 
 
 def fingerprint(obj) -> str:
@@ -39,50 +60,85 @@ def parse_events(lines):
 
 
 def init_event(events):
-    return next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
+    for e in events:
+        if (e.get("type") == "system" and e.get("subtype") == "init") or e.get("event") == "init":
+            return e
+    return None
 
 
 def result_event(events):
-    return next((e for e in reversed(events) if e.get("type") == "result"), None)
+    for e in reversed(events):
+        if e.get("type") == "result":
+            return e
+        if e.get("event") == "result":
+            inner = e.get("result")
+            return inner if isinstance(inner, dict) else e
+    return None
+
+
+def _agy_tool_call(e: dict):
+    """Extract a tool call dict from an Antigravity stream-json event, if present."""
+    ev = e.get("event")
+    if ev in ("tool_call", "tool_use", "function_call"):
+        name = e.get("tool") or e.get("name") or e.get("tool_name")
+        inp = e.get("input") or e.get("args") or e.get("arguments") or {}
+        if isinstance(inp, str):
+            try:
+                inp = json.loads(inp)
+            except json.JSONDecodeError:
+                inp = {"raw": inp}
+        if name:
+            return {"name": name, "input": inp if isinstance(inp, dict) else {}, "sub": bool(e.get("parent_id") or e.get("subagent"))}
+    return None
 
 
 def main_tool_calls(events):
     """Tool calls made by the main model (not inside a subagent), in order."""
     calls = []
     for e in events:
-        if e.get("type") != "assistant" or e.get("parent_tool_use_id"):
+        if e.get("type") == "assistant" and not e.get("parent_tool_use_id"):
+            for c in (e.get("message") or {}).get("content") or []:
+                if isinstance(c, dict) and c.get("type") == "tool_use":
+                    calls.append({"name": c.get("name"), "input": c.get("input") or {}})
             continue
-        for c in (e.get("message") or {}).get("content") or []:
-            if isinstance(c, dict) and c.get("type") == "tool_use":
-                calls.append({"name": c.get("name"), "input": c.get("input") or {}})
+        ac = _agy_tool_call(e)
+        if ac and not ac["sub"]:
+            calls.append({"name": ac["name"], "input": ac["input"]})
     return calls
 
 
 def all_tool_calls(events):
     calls = []
     for e in events:
-        if e.get("type") != "assistant":
+        if e.get("type") == "assistant":
+            for c in (e.get("message") or {}).get("content") or []:
+                if isinstance(c, dict) and c.get("type") == "tool_use":
+                    calls.append({"name": c.get("name"), "sub": bool(e.get("parent_tool_use_id"))})
             continue
-        for c in (e.get("message") or {}).get("content") or []:
-            if isinstance(c, dict) and c.get("type") == "tool_use":
-                calls.append({"name": c.get("name"), "sub": bool(e.get("parent_tool_use_id"))})
+        ac = _agy_tool_call(e)
+        if ac:
+            calls.append({"name": ac["name"], "sub": ac["sub"]})
     return calls
 
 
 def hook_prompt_text(events):
-    """Text the UserPromptSubmit hooks returned (needs --include-hook-events)."""
+    """Text the UserPromptSubmit / PreInvocation hooks returned."""
     parts = []
     for e in events:
-        if e.get("type") != "system" or "hook" not in str(e.get("subtype", "")):
-            continue
-        if e.get("hook_event_name", e.get("hook_event")) != "UserPromptSubmit":
-            continue
-        if e.get("subtype") not in ("hook_response", "hook_completed", "hook_result"):
-            continue
-        for k in ("output", "stdout", "additionalContext", "additional_context"):
-            v = e.get(k)
-            if isinstance(v, str) and v.strip():
-                parts.append(v)
+        if e.get("type") == "system" and "hook" in str(e.get("subtype", "")):
+            if e.get("hook_event_name", e.get("hook_event")) != "UserPromptSubmit":
+                continue
+            if e.get("subtype") not in ("hook_response", "hook_completed", "hook_result"):
+                continue
+            for k in ("output", "stdout", "additionalContext", "additional_context"):
+                v = e.get(k)
+                if isinstance(v, str) and v.strip():
+                    parts.append(v)
+        elif e.get("event") in ("hook", "hook_result", "pre_invoke"):
+            for k in ("output", "stdout", "additionalContext", "additional_context", "text"):
+                v = e.get(k)
+                if isinstance(v, str) and v.strip():
+                    parts.append(v)
     return "\n".join(parts)
 
 
@@ -90,22 +146,33 @@ def approx_tokens(text: str) -> int:
     return (len(text) + 3) // 4
 
 
+def _delegation_target(call: dict) -> str:
+    inp = call.get("input") or {}
+    return (inp.get("subagent_type") or inp.get("agent") or inp.get("TypeName") or inp.get("Role") or "?")
+
+
 def diagnostics(events):
     init = init_event(events) or {}
-    tools = init.get("tools") or []
+    init_body = init.get("init") if isinstance(init.get("init"), dict) else init
+    tools = init_body.get("tools") or init.get("tools") or []
     main = main_tool_calls(events)
     delegations = [c for c in main if c["name"] in SUBAGENT_TOOLS]
     hook_text = hook_prompt_text(events)
+    mcp_servers = init_body.get("mcp_servers") or init.get("mcp_servers") or []
+    atlas_connected = (
+        any(s.get("name") == "faber-atlas" and s.get("status") == "connected" for s in mcp_servers)
+        or any(str(t).startswith(ATLAS_PREFIXES) for t in tools)
+        or any(is_atlas_call(c) for c in main)
+    )
     return {
         "subagent_offered": any(t in SUBAGENT_TOOLS for t in tools),
-        "agents_listed": init.get("agents") or [],
-        "atlas_connected": any(s.get("name") == "faber-atlas" and s.get("status") == "connected"
-                               for s in init.get("mcp_servers") or []),
-        "delegations": [c["input"].get("subagent_type") or c["input"].get("agent") or "?" for c in delegations],
+        "agents_listed": init_body.get("agents") or init.get("agents") or [],
+        "atlas_connected": atlas_connected,
+        "delegations": [_delegation_target(c) for c in delegations],
         "hook_prompt_tokens_approx": approx_tokens(hook_text) if hook_text else 0,
         "atlas_tools_loaded": any(c["name"] == "ToolSearch" and "faber-atlas" in json.dumps(c["input"]) for c in main)
-                              or any(str(c["name"]).startswith(ATLAS_PREFIX) for c in main),
-        "main_atlas_calls": sum(1 for c in main if str(c["name"]).startswith(ATLAS_PREFIX)),
+                              or any(is_atlas_call(c) for c in main),
+        "main_atlas_calls": sum(1 for c in main if is_atlas_call(c)),
         "sub_tool_calls": sum(1 for c in all_tool_calls(events) if c["sub"]),
         "first_tool_calls": [c["name"] for c in main[:5]],
     }
@@ -191,23 +258,55 @@ def edit_coverage(changed_files, must_change) -> dict:
 
 
 def model_family(model_id: str) -> str:
-    for fam in ("opus", "sonnet", "haiku", "fable"):
-        if fam in model_id:
+    for fam in ("opus", "sonnet", "haiku", "fable", "hydrogen", "neon", "carbon", "flash"):
+        if fam in model_id.lower():
             return fam
     return model_id
 
 
 def costs(result: dict, prices: dict) -> dict:
-    """Real cost from the CLI, and cache-neutral cost: every input token at the base input price."""
-    by_model, neutral = {}, 0.0
-    for mid, u in (result.get("modelUsage") or {}).items():
-        fam = model_family(mid)
-        pin, pout = prices[fam]
-        inp, cr, cw, out = (u.get("inputTokens", 0), u.get("cacheReadInputTokens", 0),
-                            u.get("cacheCreationInputTokens", 0), u.get("outputTokens", 0))
-        n = (inp + cr + cw) / 1e6 * pin + out / 1e6 * pout
-        neutral += n
-        by_model[fam] = {"model": mid, "input": inp, "cache_write": cw, "cache_read": cr, "output": out,
-                         "real_usd": round(u.get("costUSD", 0.0), 5), "neutral_usd": round(n, 5)}
-    return {"real_usd": round(result.get("total_cost_usd") or 0.0, 5), "neutral_usd": round(neutral, 5),
-            "by_model": by_model}
+    """Real cost from the CLI (when reported), cache-neutral cost (when prices exist), and token totals."""
+    by_model = {}
+    neutral = 0.0
+    priced_any = False
+    tot_in = tot_out = tot_cr = tot_cw = tot_think = 0
+    if result.get("modelUsage"):
+        for mid, u in (result.get("modelUsage") or {}).items():
+            fam = model_family(mid)
+            inp, cr, cw, out = (u.get("inputTokens", 0), u.get("cacheReadInputTokens", 0),
+                                u.get("cacheCreationInputTokens", 0), u.get("outputTokens", 0))
+            tot_in += inp; tot_cr += cr; tot_cw += cw; tot_out += out
+            entry = {"model": mid, "input": inp, "cache_write": cw, "cache_read": cr, "output": out,
+                     "real_usd": round(u.get("costUSD", 0.0), 5)}
+            if fam in prices:
+                pin, pout = prices[fam]
+                n = (inp + cr + cw) / 1e6 * pin + out / 1e6 * pout
+                neutral += n
+                priced_any = True
+                entry["neutral_usd"] = round(n, 5)
+            else:
+                entry["neutral_usd"] = None
+            by_model[fam] = entry
+        real = round(result.get("total_cost_usd") or 0.0, 5)
+        return {
+            "real_usd": real,
+            "neutral_usd": round(neutral, 5) if priced_any else None,
+            "tokens": {"input": tot_in, "cache_write": tot_cw, "cache_read": tot_cr, "output": tot_out,
+                       "total": tot_in + tot_cw + tot_cr + tot_out},
+            "by_model": by_model,
+        }
+    u = result.get("usage") or {}
+    if u:
+        inp = u.get("input_tokens", 0)
+        out = u.get("output_tokens", 0)
+        cr = u.get("cache_read_tokens", 0)
+        think = u.get("thinking_tokens", 0)
+        total = u.get("total_tokens", inp + out + think)
+        return {
+            "real_usd": None,
+            "neutral_usd": None,
+            "tokens": {"input": inp, "cache_write": 0, "cache_read": cr, "output": out, "thinking": think, "total": total},
+            "by_model": {},
+        }
+    return {"real_usd": 0.0 if prices else None, "neutral_usd": 0.0 if prices else None,
+            "tokens": {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "total": 0}, "by_model": {}}
