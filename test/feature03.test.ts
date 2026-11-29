@@ -41,8 +41,10 @@ test('03/AC-01 & 03/AC-02: Scout prompt includes investigate + Grep/Glob fallbac
   assert.ok(claudeRules.includes('skip it for a named file or single symbol'), claudeRules);
 
   const agyRules = renderAntigravityScoutBlock('flash');
+  assert.ok(agyRules.includes('Route first, before any tool call of your own'), agyRules);
   assert.ok(agyRules.includes('investigate(query)'), agyRules);
   assert.ok(agyRules.includes('open-ended, multi-file, cross-layer exploration'), agyRules);
+  assert.ok(agyRules.includes('ToolName: "impact"'), agyRules);
   assert.ok(agyRules.includes('<= 400 words') && agyRules.includes('Coverage'), agyRules);
 });
 
