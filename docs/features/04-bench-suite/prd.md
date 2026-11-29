@@ -3,14 +3,14 @@ id: feature.bench-suite.prd
 type: prd
 feature: bench-suite
 status: in_review
-last_updated: 2026-11-28
+last_updated: 2026-11-29
 ---
 
-# Benchmark Suite v1 (Claude Code) — Product Requirements Document (PRD)
+# Benchmark Suite v1 — Product Requirements Document (PRD)
 
-> **Purpose:** Defines a fixed, versioned, repeatable benchmark that measures what Atlas changes for a Claude Code user, so every later Atlas change can be rerun against the same projects and tasks and compared (**WHAT** and **WHY**). Verification scenarios live in `acceptance_criteria.md`.
+> **Purpose:** Defines a fixed, versioned, repeatable benchmark that measures what Atlas changes for a coding-agent user (Claude Code or Antigravity), so every later Atlas change can be rerun against the same projects and tasks and compared (**WHAT** and **WHY**). Verification scenarios live in `acceptance_criteria.md`.
 >
-> The benchmark harness is a maintainer-only tool kept in the repository's benchmark folder, outside the published package. It calls Claude Code and keeps transcripts by design; it does not change Atlas's own runtime guarantees (no network, no model calls, no logged paths or symbols).
+> The benchmark harness is a maintainer-only tool kept in the repository's benchmark folder, outside the published package. It calls the configured agent CLI (`claude` or `agy`) and keeps transcripts by design; it does not change Atlas's own runtime guarantees (no network, no model calls, no logged paths or symbols).
 
 ---
 
@@ -40,10 +40,10 @@ A maintainer runs one command per project and gets a scored, comparable report f
 
 - **NG-01:** No forced delegation in prompts; routing is left to the model as for a real user.
 - **NG-02:** No model-based judge in v1; scoring is deterministic.
-- **NG-03:** No Antigravity or other engines in v1 (Claude Code only).
+- **NG-03:** No cross-engine mixing in a single report; each engine profile (`claude-code`, `antigravity`) writes to its own results directory and report.
 - **NG-04:** No Python or Java projects in v1; they are added later as minor suite versions.
 - **NG-05:** No default repetitions beyond one per task and setup; repeats are run on demand.
-- **NG-06:** The benchmark never uses the maintainer's own Claude Code configuration.
+- **NG-06:** The benchmark never uses the maintainer's own agent configuration (rules, hooks, MCP servers or plugins).
 - **NG-07:** Earlier benchmark results stay unchanged as history and are never compared with suite results.
 - **NG-08:** No fifth setup separating hooks from the Scout; the difference between setups C and B measures hooks and Scout together.
 - **NG-09:** No forced pauses between runs to defeat prompt caching; cache-neutral cost handles cache effects.
@@ -56,7 +56,7 @@ A maintainer runs one command per project and gets a scored, comparable report f
 ### FR-01: Versioned suite definition
 - The suite has a version `<major>.<minor>`. The major part changes whenever an existing task, answer key, project commit or setup definition changes; the minor part changes when a project is added.
 - Each project entry names a public repository, an exact commit, the language, and the folder to scan.
-- The suite records the per-model token prices used for cost figures.
+- The suite defines named engine profiles (`claude-code`, `antigravity`), each naming its CLI engine, `main` model (and effort), `subagent` model (and optional effort), and optional per-model token prices for cost figures.
 - v1 holds one TypeScript project; a Flutter/Dart project is added after the first project's results are reviewed.
 
 ### FR-02: Task categories
@@ -70,11 +70,11 @@ A maintainer runs one command per project and gets a scored, comparable report f
 - The runner refuses to run a task that has no key.
 
 ### FR-04: Four setups, installed as shipped
-- All setups use the main model Sonnet at low effort, one fresh session per run.
-- **A:** no Atlas, no subagent. **D:** an exploration subagent on Haiku at low effort with plain search and read tools, and a routing rule derived from Atlas's own rule text. **B:** Atlas as installed by `faber-atlas init` without hooks and without Scout. **C:** everything `faber-atlas init` installs by default (tools, rules, hooks, Scout on Haiku at low effort).
+- All setups use the active engine profile's **main model** (at its configured effort), one fresh session per run.
+- **A:** no Atlas, no subagent. **D:** an exploration subagent on the profile's **subagent model** (at its configured effort, when supported by the engine) with plain search and read tools, and a routing rule derived from Atlas's own rule text. **B:** Atlas as installed by `faber-atlas init --engine <engine> --no-hooks --no-scout`. **C:** everything `faber-atlas init --engine <engine>` installs by default (tools, rules, hooks, Scout on the profile's **subagent model**).
 - Every run uses its own temporary home folder, so no setup sees the maintainer's configuration and no setup leaks into another.
-- Setups B and C are installed by running `faber-atlas init` from the local build; the only change the runner makes afterwards is pointing the installed commands at the local build instead of the published package.
-- Setups A and D load no tool servers. Subagents are unavailable in A and B.
+- Setups B and C are installed by running `faber-atlas init --engine <engine>` from the local build; the only change the runner makes afterwards is pointing the installed commands at the local build instead of the published package.
+- Setups A and D load no tool servers. Subagents are unavailable in A and B where the engine supports disabling them.
 - Between runs the project is reset to the pinned commit; the Atlas index is kept.
 
 ### FR-05: Guards
@@ -85,7 +85,7 @@ A maintainer runs one command per project and gets a scored, comparable report f
 
 ### FR-06: Run record
 - Each run keeps the full event transcript, whether it finished, failed or was invalid.
-- Each run keeps a manifest: Atlas commit, Claude Code version, resolved model identifiers, project commit, suite version, the temporary home folder, and fingerprints of the installed rules, agent and settings files.
+- Each run keeps a manifest: Atlas commit, engine and CLI version, configured `main` and `subagent` models, resolved model identifiers, project commit, suite version, the temporary home folder, and fingerprints of the installed rules, agent, hooks and MCP config files.
 - Each run records routing diagnostics: whether a subagent was offered and used, how many tokens hooks added before the first turn, whether Atlas tools were loaded, and the first five tool calls.
 
 ### FR-07: Scoring
@@ -93,7 +93,7 @@ A maintainer runs one command per project and gets a scored, comparable report f
 - Cited-path validity: share of cited paths that exist in the pinned project.
 - Routing correctness: whether delegation matched the task's category.
 - Edits: share of the files that must change that were changed, and whether the project's type check passes after the change (passed, failed, or not run when the toolchain is unavailable).
-- Cost: cache-neutral cost prices every input token (fresh, cache write, cache read) at the model's base input price, plus output at the output price; it is the primary cost. Real cost is reported beside it, with input, cache-write, cache-read and output tokens per model.
+- Tokens and cost: token counts (input, cache-read, cache-write, output, thinking where reported) are recorded for every run. When the active engine profile lists per-model token prices, cache-neutral cost (all input tokens at base input price plus output at output price) and real CLI cost are reported beside them; when prices are not configured, token counts, turns and wall time are reported without dollar figures.
 
 ### FR-08: Comparison report and resume
 - A report per project and suite version lists every run and, per setup, separate totals for each scoring metric, cache-neutral cost, real cost, turns and wall time.

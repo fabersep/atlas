@@ -189,5 +189,53 @@ class Toolchain(unittest.TestCase):
             self.assertEqual(suite.typecheck(checkout, pin, "app")["status"], "passed")
 
 
+class AntigravityProfile(unittest.TestCase):
+    def test_profile_resolution_and_results_dir(self):
+        cfg = suite.load_suite()
+        name, prof = suite.resolve_profile(cfg, "antigravity")
+        self.assertEqual(name, "antigravity")
+        self.assertEqual(prof["engine"], "antigravity")
+        self.assertEqual(prof["main"]["model"], "gemini-4-hydrogen-low")
+        self.assertEqual(prof["subagent"]["model"], "flash_lite")
+        self.assertTrue(suite.results_dir(cfg, "immich", engine="antigravity").endswith("suite-1/antigravity/immich"))
+        self.assertTrue(suite.results_dir(cfg, "immich", engine="claude-code").endswith("suite-1/immich"))
+
+    def test_agy_events_diagnostics_and_tokens(self):
+        events = [
+            {"event": "init", "init": {"model": "gemini-4-hydrogen-low", "tools": ["view_file", "invoke_subagent", "call_mcp_tool"]}},
+            {"event": "step_update", "step_update": {
+                "state": "DONE", "step_type": "subagent", "tool_name": "invoke_subagent",
+                "subagent_info": {"subagents": [{"type_name": "research", "role": "Atlas Scout"}]}}},
+            {"event": "step_update", "step_update": {
+                "state": "DONE", "step_type": "tool", "tool_name": "call_mcp_tool",
+                "tool_info": {"name": "call_mcp_tool", "parameters": {"ServerName": "faber-atlas", "ToolName": "impact"}}}},
+            {"event": "result", "result": {"status": "SUCCESS", "response": "ok", "num_turns": 3,
+                                           "usage": {"input_tokens": 1000, "output_tokens": 200,
+                                                     "thinking_tokens": 50, "cache_read_tokens": 500, "total_tokens": 1250}}},
+        ]
+        d = scoring.diagnostics(events)
+        self.assertTrue(d["subagent_offered"])
+        self.assertTrue(d["atlas_connected"])
+        self.assertEqual(d["delegations"], ["research"])
+        self.assertEqual(d["main_atlas_calls"], 1)
+        self.assertTrue(any(scoring.is_impact_call(c) for c in scoring.main_tool_calls(events)))
+        v = scoring.cited_validity("See [hash.service.dart](file:///repo/mobile/lib/domain/services/hash.service.dart)",
+                                   ["mobile/lib/domain/services/hash.service.dart"])
+        self.assertEqual((v["valid"], v["of"]), (1, 1))
+        res = scoring.result_event(events)
+        sub = scoring.parse_agy_subagent_transcript([
+            json.dumps({"model": "gemini-3.8-flash-low", "input_tokens": 3000, "cache_read_tokens": 2000,
+                        "output_tokens": 400, "tool_calls": [{"name": "call_mcp_tool", "arguments": {"ServerName": "faber-atlas"}}]}),
+        ])
+        self.assertEqual((sub["tool_calls"], sub["atlas_calls"]), (1, 1))
+        c = scoring.costs(res, {}, subagent_usage=sub, main_model="gemini-4-hydrogen-low")
+        self.assertIsNone(c["real_usd"])
+        self.assertIsNone(c["neutral_usd"])
+        self.assertEqual(c["tokens"]["main_total"], 1250)
+        self.assertEqual(c["tokens"]["sub_total"], 3400)
+        self.assertEqual(c["tokens"]["total"], 4650)
+        self.assertEqual(set(c["by_model"]), {"hydrogen", "flash"})
+
+
 if __name__ == "__main__":
     unittest.main()

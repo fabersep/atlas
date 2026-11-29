@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PACKS } from '../../packs/index.js';
+import { antigravityRulesPath, defaultScoutModel, SCOUT_BLOCK_START } from '../init/scout.js';
 import { readCodeMap } from '../outputs.js';
 import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
@@ -104,6 +105,24 @@ export async function preInvokeEnrich(
       if (alreadyInjected(convId, prompt, stateDir)) return '{}';
     } else if (typeof input.invocationNum === 'number' && input.invocationNum > 1) {
       return '{}';
+    }
+
+    // With the Scout installed in GEMINI.md, keep the hook to a single compact routing line without dumping
+    // raw search hits: raw file:line matches caused the main model to skip the Scout and call read_file directly.
+    const rulesFile = antigravityRulesPath(userHome);
+    if (fs.existsSync(rulesFile)) {
+      const rulesText = fs.readFileSync(rulesFile, 'utf8');
+      if (rulesText.includes(SCOUT_BLOCK_START)) {
+        const model = rulesText.match(/Model:\s*"([^"]+)"/)?.[1]?.trim() ?? defaultScoutModel('antigravity');
+        const routingMsg =
+          `FaberSEP Atlas (project root: ${root}): for multi-file trace/flow, "what happens when", or vague bug questions, ` +
+          `define a read-only "atlas-scout" subagent with EnableMCPTools=true (built-in research has no MCP tools) and invoke it via invoke_subagent(TypeName="atlas-scout", Model="${model}"), passing the user's question and root="${root}". ` +
+          `For "what breaks if I change <symbol>", call faber-atlas impact first (call_mcp_tool ServerName="faber-atlas", ToolName="impact", root="${root}") before any grep or run_command. ` +
+          `For a named file, single symbol, literal text, or local edit, do it yourself.`;
+        return JSON.stringify({
+          injectSteps: [{ systemMessage: { systemMessage: routingMsg } }],
+        });
+      }
     }
 
     const query = extractPromptKeywords(prompt);

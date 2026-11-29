@@ -1,23 +1,35 @@
 {
   "suite_version": "1.1",
-  "engine": "claude-code",
-  "main": { "model": "sonnet", "effort": "low" },
-  "subagent": { "model": "haiku", "effort": "low" },
-  "run_timeout_s": 600,
-  "prices_usd_per_mtok": {
-    "_source": "list prices as used by bench/summarize-claude-scout.py on 2026-11-28 (input, output); cache-neutral cost only, real cost comes from the CLI",
-    "sonnet": [2.0, 10.0],
-    "haiku": [0.10, 0.50],
-    "opus": [5.0, 25.0]
+  "default_profile": "claude-code",
+  "profiles": {
+    "claude-code": {
+      "engine": "claude-code",
+      "main": { "model": "sonnet", "effort": "low" },
+      "subagent": { "model": "haiku", "effort": "low" },
+      "prices_usd_per_mtok": {
+        "_source": "list prices as used by bench/summarize-claude-scout.py on 2026-11-28 (input, output); cache-neutral cost only, real cost comes from the CLI",
+        "sonnet": [2.0, 10.0],
+        "haiku": [0.10, 0.50],
+        "opus": [5.0, 25.0]
+      },
+      "disallowed_tools": ["Bash", "WebFetch", "WebSearch", "Skill", "NotebookEdit"]
+    },
+    "antigravity": {
+      "engine": "antigravity",
+      "main": { "model": "gemini-4-hydrogen-low", "effort": "low" },
+      "subagent": { "model": "flash_lite" },
+      "prices_usd_per_mtok": {},
+      "disallowed_tools": []
+    }
   },
-  "disallowed_tools": ["Bash", "WebFetch", "WebSearch", "Skill", "NotebookEdit"],
+  "run_timeout_s": 600,
   "setups": {
-    "A": { "label": "Sonnet alone", "atlas": false, "subagent": null, "init_args": null },
-    "D": { "label": "Sonnet + Haiku Explore (no Atlas)", "atlas": false, "subagent": "explore", "init_args": null },
-    "B": { "label": "Sonnet + Atlas MCP (init --no-hooks --no-scout)", "atlas": true, "subagent": null,
-           "init_args": ["--engine", "claude-code", "--no-hooks", "--no-scout"] },
-    "C": { "label": "Sonnet + Atlas full init (MCP, hooks, Haiku Scout)", "atlas": true, "subagent": "atlas-scout",
-           "init_args": ["--engine", "claude-code"] }
+    "A": { "label": "Main model alone", "atlas": false, "subagent": null, "init_args": null },
+    "D": { "label": "Main + Subagent Explore (no Atlas)", "atlas": false, "subagent": "explore", "init_args": null },
+    "B": { "label": "Main + Atlas MCP (init --no-hooks --no-scout)", "atlas": true, "subagent": null,
+           "init_args": ["--no-hooks", "--no-scout"] },
+    "C": { "label": "Main + Atlas full init (MCP, hooks, Scout)", "atlas": true, "subagent": "atlas-scout",
+           "init_args": [] }
   },
   "setup_order": ["A", "D", "B", "C"],
   "explore_agent": {

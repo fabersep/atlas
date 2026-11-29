@@ -35,7 +35,7 @@ Your assistant asks the map instead of searching blindly:
    ```
 
 3. **"What breaks if I change this?"** `impact` lists every caller, every web route and job that reaches that code, and the tests to update.
-4. **Automatic enrichment, zero friction.** `init` installs lightweight, non-blocking hooks: in **Claude Code**, whenever the assistant runs `Grep` on code, Atlas attaches matching structural symbols and call/event/job links alongside the result; in **Antigravity**, a `PreInvocation` hook injects Atlas matches for each new prompt before the first tool call. Nothing is blocked, and the assistant can skip reading whole files.
+4. **Automatic enrichment, zero friction.** `init` installs lightweight, non-blocking hooks: in **Claude Code**, whenever the assistant runs `Grep` on code, Atlas attaches matching structural symbols and call/event/job links alongside the result; in **Antigravity**, a `PreInvocation` hook injects a compact routing reminder when Scout is installed (or structural Atlas matches when Scout is disabled) before the first tool call. Nothing is blocked, and the assistant can skip reading whole files.
 
 Atlas also sets up an optional **Scout** helper (`haiku` in Claude Code, `flash` in Antigravity): your main model hands it the looking-up and gets back only the files and lines that matter. In our Claude Code measurement it cut the cost of code questions by 45%, but the answer took about twice as long (below).
 
@@ -112,6 +112,15 @@ All numbers below count **total** tokens, time, and accuracy of the full multi-t
 | Correct | 16/16 | 14/16 | 15/16 | |
 
 The Scout makes code questions cheaper, not faster: Haiku searches step by step while Sonnet waits. Use it when cost matters more than waiting; on small edits it saves nothing. Setup and every Outline run: [benchmark summary](bench/results/outline-227f85c-claude-scout/SUMMARY.md).
+
+**Suite 1.1 — Antigravity (`gemini-4-hydrogen-low`)** — [Immich](https://github.com/immich-app/immich) `v3.4.2` (`mobile/` Flutter/Dart), 10 fresh-session tasks across 5 categories (directional, 1 run per task; Setups B and D pending):
+
+| Setup | Subagent model | Paths | Symbols | Facts | Edits (`flutter analyze`) | Routing | Main tok | Sub tok | Total tok | Wall time |
+| :--- | :--- | ---: | ---: | ---: | :---: | :---: | ---: | ---: | ---: | ---: |
+| **A** (Main model alone) | — | 18/20 | 37/40 | 29/33 | 2/2 passed | — | 272.3k | — | **272.3k** | **234 s** |
+| **C** (`+ Atlas + flash_lite` Scout) | `gemini-3.5-flash-lite` | 18/20 | 36/40 | 29/33 | 2/2 passed | 10/10 | **235.3k** | 127.3k | 362.6k | 254 s |
+
+Note: when the main model is already lightweight (`gemini-4-hydrogen-low`), delegating to a subagent lowers main-model context (`-14%`) while adding subagent tokens (`127.3k` on `gemini-3.5-flash-lite`). On current Antigravity builds, `Model: "flash"` resolves to `gemini-4-hydrogen-tiered-high` (higher accuracy `20/20` paths, `38/40` symbols, `30/33` facts, but `248.4k` subagent tokens and `392 s`). Suite harness: [bench/suite/README.md](bench/suite/README.md).
 
 Savings are largest on multi-turn sessions and larger multi-layer codebases; on small repos or one-off single questions, gains are smaller because plain `Grep` is already fast. Use `npx @fabersep/atlas stats` to inspect compression and latency on your own project.
 
