@@ -203,8 +203,12 @@ class AntigravityProfile(unittest.TestCase):
     def test_agy_events_diagnostics_and_tokens(self):
         events = [
             {"event": "init", "init": {"model": "gemini-4-hydrogen-low", "tools": ["view_file", "invoke_subagent", "call_mcp_tool"]}},
-            {"event": "tool_call", "tool": "invoke_subagent", "input": {"TypeName": "research", "Role": "Atlas Scout"}},
-            {"event": "tool_call", "tool": "call_mcp_tool", "input": {"ServerName": "faber-atlas", "ToolName": "impact"}},
+            {"event": "step_update", "step_update": {
+                "state": "DONE", "step_type": "subagent", "tool_name": "invoke_subagent",
+                "subagent_info": {"subagents": [{"type_name": "research", "role": "Atlas Scout"}]}}},
+            {"event": "step_update", "step_update": {
+                "state": "DONE", "step_type": "tool", "tool_name": "call_mcp_tool",
+                "tool_info": {"name": "call_mcp_tool", "parameters": {"ServerName": "faber-atlas", "ToolName": "impact"}}}},
             {"event": "result", "result": {"status": "SUCCESS", "response": "ok", "num_turns": 3,
                                            "usage": {"input_tokens": 1000, "output_tokens": 200,
                                                      "thinking_tokens": 50, "cache_read_tokens": 500, "total_tokens": 1250}}},
@@ -215,6 +219,9 @@ class AntigravityProfile(unittest.TestCase):
         self.assertEqual(d["delegations"], ["research"])
         self.assertEqual(d["main_atlas_calls"], 1)
         self.assertTrue(any(scoring.is_impact_call(c) for c in scoring.main_tool_calls(events)))
+        v = scoring.cited_validity("See [hash.service.dart](file:///repo/mobile/lib/domain/services/hash.service.dart)",
+                                   ["mobile/lib/domain/services/hash.service.dart"])
+        self.assertEqual((v["valid"], v["of"]), (1, 1))
         res = scoring.result_event(events)
         c = scoring.costs(res, {})
         self.assertIsNone(c["real_usd"])

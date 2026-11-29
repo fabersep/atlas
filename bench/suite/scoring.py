@@ -79,6 +79,24 @@ def result_event(events):
 def _agy_tool_call(e: dict):
     """Extract a tool call dict from an Antigravity stream-json event, if present."""
     ev = e.get("event")
+    if ev == "step_update":
+        su = e.get("step_update") or {}
+        if su.get("state") != "DONE":
+            return None
+        st = su.get("step_type")
+        if st == "tool":
+            info = su.get("tool_info") or {}
+            name = su.get("tool_name") or info.get("name")
+            inp = info.get("parameters") or info.get("arguments") or info.get("input") or {}
+            if name:
+                return {"name": name, "input": inp if isinstance(inp, dict) else {}, "sub": False}
+        elif st == "subagent":
+            name = su.get("tool_name") or "invoke_subagent"
+            sinfo = su.get("subagent_info") or {}
+            subs = sinfo.get("subagents") or []
+            first = subs[0] if subs and isinstance(subs[0], dict) else {}
+            inp = {"TypeName": first.get("type_name"), "Role": first.get("role")}
+            return {"name": name, "input": inp, "sub": False}
     if ev in ("tool_call", "tool_use", "function_call"):
         name = e.get("tool") or e.get("name") or e.get("tool_name")
         inp = e.get("input") or e.get("args") or e.get("arguments") or {}
@@ -217,6 +235,10 @@ def cited_paths(answer: str):
     seen = []
     for m in PATH_RE.finditer(answer):
         p = m.group(1).lstrip("./")
+        if p.startswith("[") and "]" not in p:
+            p = p[1:]
+        if p.endswith("]") and "[" not in p:
+            p = p[:-1]
         if p not in seen and not p.startswith(("http", "www.")):
             seen.append(p)
     return seen
