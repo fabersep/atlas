@@ -572,8 +572,32 @@ def do_run(suite, project, tasks, task, setup_id, checkout, out_dir, dry, tracke
             duration_ms = int(round(float(res["duration_seconds"]) * 1000))
         key = task["key"]
         d = rec["diagnostics"]
+        sub_usage = None
+        if eng == "antigravity":
+            merged_sub = {"by_model": {}, "tool_calls": 0, "atlas_calls": 0}
+            for sp in scoring.subagent_log_paths(events):
+                if os.path.exists(sp):
+                    parsed = scoring.parse_agy_subagent_transcript(open(sp, encoding="utf-8").readlines())
+                    merged_sub["tool_calls"] += parsed["tool_calls"]
+                    merged_sub["atlas_calls"] += parsed["atlas_calls"]
+                    for fam, u in parsed["by_model"].items():
+                        cur = merged_sub["by_model"].setdefault(
+                            fam, {"model": u["model"], "input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "turns": 0}
+                        )
+                        cur["input"] += u["input"]
+                        cur["cache_read"] += u["cache_read"]
+                        cur["output"] += u["output"]
+                        cur["turns"] += u["turns"]
+            if merged_sub["by_model"] or merged_sub["tool_calls"]:
+                sub_usage = merged_sub
+                d["sub_tool_calls"] = merged_sub["tool_calls"]
+                d["sub_atlas_calls"] = merged_sub["atlas_calls"]
+                sub_mids = [u["model"] for u in merged_sub["by_model"].values() if u.get("model")]
+                if sub_mids:
+                    manifest["model_ids"] = sorted(set([profile["main"]["model"], *sub_mids]))
         rec.update(answer=answer, turns=res.get("num_turns"), duration_ms=duration_ms,
-                   costs=scoring.costs(res, profile.get("prices_usd_per_mtok") or {}),
+                   costs=scoring.costs(res, profile.get("prices_usd_per_mtok") or {},
+                                       subagent_usage=sub_usage, main_model=profile["main"]["model"]),
                    coverage=scoring.coverage(answer, key), cited=scoring.cited_validity(answer, tracked),
                    routing=scoring.routing_ok(task["category"], setup["subagent"] is not None, setup["atlas"],
                                               bool(d["delegations"]),
@@ -662,12 +686,23 @@ def _fmt_usd(val):
     return "-" if val is None else f"{val:.3f}"
 
 
-def _fmt_tok(c):
-    tok = (c or {}).get("tokens") or {}
-    t = tok.get("total")
+def _fmt_k(t):
     if not t:
         return "-"
     return f"{t / 1000:.1f}k" if t >= 1000 else str(t)
+
+
+def _fmt_tok(c):
+    tok = (c or {}).get("tokens") or {}
+    return _fmt_k(tok.get("total"))
+
+
+def _tok_parts(c):
+    tok = (c or {}).get("tokens") or {}
+    total = tok.get("total") or 0
+    sub = tok.get("sub_total") or 0
+    main = tok.get("main_total") if tok.get("main_total") is not None else max(0, total - sub)
+    return main, sub, total
 
 
 def cmd_run(a):
@@ -739,7 +774,7 @@ def cmd_report(a):
               "Neutral $ | Real $ | Turns | Wall s |", "|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
     else:
         L += ["## Per setup", "", "| Setup | Runs | Paths | Symbols | Facts | Cited valid | Routing ok | Edit files | Type check | "
-              "Tokens | Turns | Wall s |", "|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
+              "Main tok | Sub tok | Total tok | Turns | Wall s |", "|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
 
     def add(acc, x):
         if x:
@@ -771,17 +806,18 @@ def cmd_report(a):
                      f"{f('cited')} | {routing_cell} | {f('edit')} | {tc_cell} | "
                      f"{n_sum:.3f} | {r_sum:.3f} | {sum(r['turns'] or 0 for r in rs)} | {sum(r['wall_s'] for r in rs):.0f} |")
         else:
-            t_sum = sum((r.get("costs") or {}).get("tokens", {}).get("total", 0) for r in rs)
-            tok_cell = f"{t_sum / 1000:.1f}k" if t_sum >= 1000 else str(t_sum)
+            m_sum = sum(_tok_parts(r.get("costs"))[0] for r in rs)
+            s_sum = sum(_tok_parts(r.get("costs"))[1] for r in rs)
+            t_sum = sum(_tok_parts(r.get("costs"))[2] for r in rs)
             L.append(f"| {s} {suite['setups'][s]['label']} | {len(rs)} | {f('paths')} | {f('symbols')} | {f('facts')} | "
                      f"{f('cited')} | {routing_cell} | {f('edit')} | {tc_cell} | "
-                     f"{tok_cell} | {sum(r['turns'] or 0 for r in rs)} | {sum(r['wall_s'] for r in rs):.0f} |")
+                     f"{_fmt_k(m_sum)} | {_fmt_k(s_sum)} | {_fmt_k(t_sum)} | {sum(r['turns'] or 0 for r in rs)} | {sum(r['wall_s'] for r in rs):.0f} |")
     if has_prices:
         L += ["", "## Per run", "", "| Task | Cat | Setup | Paths | Symbols | Facts | Cited | Routing | Delegated to | Atlas calls (main) | "
               "Hook tok | Neutral $ | Real $ | Turns | Wall s |", "|---|---|---|--:|--:|--:|--:|---|---|--:|--:|--:|--:|--:|--:|"]
     else:
         L += ["", "## Per run", "", "| Task | Cat | Setup | Paths | Symbols | Facts | Cited | Routing | Delegated to | Atlas calls (main) | "
-              "Hook tok | Tokens | Turns | Wall s |", "|---|---|---|--:|--:|--:|--:|---|---|--:|--:|--:|--:|--:|"]
+              "Main tok | Sub tok | Total tok | Turns | Wall s |", "|---|---|---|--:|--:|--:|--:|---|---|--:|--:|--:|--:|--:|--:|"]
     for r in ok:
         m, d, c = r["manifest"], r["diagnostics"], r["coverage"]
         if has_prices:
@@ -791,10 +827,11 @@ def cmd_report(a):
                      f"{d['main_atlas_calls']} | {d['hook_prompt_tokens_approx']} | {_fmt_usd(r['costs'].get('neutral_usd'))} | "
                      f"{_fmt_usd(r['costs'].get('real_usd'))} | {r['turns']} | {r['wall_s']} |")
         else:
+            mt, st, tt = _tok_parts(r.get("costs"))
             L.append(f"| {m['task']} | {m['category']} | {m['setup']} | {fmt_frac(c['paths'])} | {fmt_frac(c['symbols'])} | "
                      f"{fmt_frac(c['facts'])} | {r['cited']['valid']}/{r['cited']['of']} | "
                      f"{'-' if r['routing'] is None else ('ok' if r['routing'] else 'WRONG')} | {', '.join(d['delegations']) or '-'} | "
-                     f"{d['main_atlas_calls']} | {d['hook_prompt_tokens_approx']} | {_fmt_tok(r.get('costs'))} | "
+                     f"{d['main_atlas_calls']} | {_fmt_k(mt)} | {_fmt_k(st)} | {_fmt_k(tt)} | "
                      f"{r['turns']} | {r['wall_s']} |")
     wrong = [r for r in ok if r.get("routing") is False]
     if wrong:

@@ -286,12 +286,66 @@ def model_family(model_id: str) -> str:
     return model_id
 
 
-def costs(result: dict, prices: dict) -> dict:
+def subagent_log_paths(events):
+    """Return local file paths of Antigravity subagent transcript.jsonl files referenced in stream-json events."""
+    paths = []
+    for e in events:
+        if e.get("event") != "step_update":
+            continue
+        su = e.get("step_update") or {}
+        if su.get("step_type") != "subagent" or su.get("state") != "DONE":
+            continue
+        for sub in (su.get("subagent_info") or {}).get("subagents") or []:
+            uri = sub.get("log_uri") or ""
+            if isinstance(uri, str) and uri.startswith("file://"):
+                p = uri[len("file://"):]
+                if p not in paths:
+                    paths.append(p)
+    return paths
+
+
+def parse_agy_subagent_transcript(lines):
+    """Aggregate per-model token usage and tool call counts from an Antigravity subagent transcript.jsonl."""
+    by_model = {}
+    tool_calls = 0
+    atlas_calls = 0
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        tcs = obj.get("tool_calls") or []
+        if isinstance(tcs, list):
+            tool_calls += len(tcs)
+            for tc in tcs:
+                if isinstance(tc, dict):
+                    name = str(tc.get("name") or "")
+                    args = tc.get("arguments") or tc.get("input") or {}
+                    if name.startswith(ATLAS_PREFIXES) or (
+                        name == "call_mcp_tool" and isinstance(args, dict) and args.get("ServerName") == "faber-atlas"
+                    ):
+                        atlas_calls += 1
+        if "input_tokens" in obj or "output_tokens" in obj:
+            mid = str(obj.get("model") or "subagent")
+            fam = model_family(mid)
+            entry = by_model.setdefault(fam, {"model": mid, "input": 0, "cache_write": 0, "cache_read": 0,
+                                              "output": 0, "turns": 0})
+            entry["input"] += int(obj.get("input_tokens") or 0)
+            entry["cache_read"] += int(obj.get("cache_read_tokens") or 0)
+            entry["output"] += int(obj.get("output_tokens") or 0)
+            entry["turns"] += 1
+    return {"by_model": by_model, "tool_calls": tool_calls, "atlas_calls": atlas_calls}
+
+
+def costs(result: dict, prices: dict, subagent_usage: dict | None = None, main_model: str | None = None) -> dict:
     """Real cost from the CLI (when reported), cache-neutral cost (when prices exist), and token totals."""
     by_model = {}
     neutral = 0.0
     priced_any = False
-    tot_in = tot_out = tot_cr = tot_cw = tot_think = 0
+    tot_in = tot_out = tot_cr = tot_cw = 0
     if result.get("modelUsage"):
         for mid, u in (result.get("modelUsage") or {}).items():
             fam = model_family(mid)
@@ -319,16 +373,41 @@ def costs(result: dict, prices: dict) -> dict:
         }
     u = result.get("usage") or {}
     if u:
-        inp = u.get("input_tokens", 0)
-        out = u.get("output_tokens", 0)
-        cr = u.get("cache_read_tokens", 0)
-        think = u.get("thinking_tokens", 0)
-        total = u.get("total_tokens", inp + out + think)
+        inp = int(u.get("input_tokens") or 0)
+        out = int(u.get("output_tokens") or 0)
+        cr = int(u.get("cache_read_tokens") or 0)
+        think = int(u.get("thinking_tokens") or 0)
+        main_total = int(u.get("total_tokens") or (inp + out + think))
+        mfam = model_family(main_model) if main_model else "main"
+        by_model[mfam] = {"model": main_model or mfam, "input": inp, "cache_write": 0, "cache_read": cr,
+                          "output": out, "thinking": think}
+        sub_in = sub_out = sub_cr = 0
+        for sfam, su in ((subagent_usage or {}).get("by_model") or {}).items():
+            sub_in += su.get("input", 0)
+            sub_out += su.get("output", 0)
+            sub_cr += su.get("cache_read", 0)
+            if sfam in by_model:
+                by_model[sfam]["input"] += su.get("input", 0)
+                by_model[sfam]["cache_read"] += su.get("cache_read", 0)
+                by_model[sfam]["output"] += su.get("output", 0)
+            else:
+                by_model[sfam] = dict(su)
+        sub_total = sub_in + sub_out
         return {
             "real_usd": None,
             "neutral_usd": None,
-            "tokens": {"input": inp, "cache_write": 0, "cache_read": cr, "output": out, "thinking": think, "total": total},
-            "by_model": {},
+            "tokens": {
+                "input": inp + sub_in,
+                "cache_write": 0,
+                "cache_read": cr + sub_cr,
+                "output": out + sub_out,
+                "thinking": think,
+                "main_total": main_total,
+                "sub_total": sub_total,
+                "total": main_total + sub_total,
+            },
+            "by_model": by_model,
         }
     return {"real_usd": 0.0 if prices else None, "neutral_usd": 0.0 if prices else None,
-            "tokens": {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "total": 0}, "by_model": {}}
+            "tokens": {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0,
+                       "main_total": 0, "sub_total": 0, "total": 0}, "by_model": {}}

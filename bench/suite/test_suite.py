@@ -223,10 +223,18 @@ class AntigravityProfile(unittest.TestCase):
                                    ["mobile/lib/domain/services/hash.service.dart"])
         self.assertEqual((v["valid"], v["of"]), (1, 1))
         res = scoring.result_event(events)
-        c = scoring.costs(res, {})
+        sub = scoring.parse_agy_subagent_transcript([
+            json.dumps({"model": "gemini-3.8-flash-low", "input_tokens": 3000, "cache_read_tokens": 2000,
+                        "output_tokens": 400, "tool_calls": [{"name": "call_mcp_tool", "arguments": {"ServerName": "faber-atlas"}}]}),
+        ])
+        self.assertEqual((sub["tool_calls"], sub["atlas_calls"]), (1, 1))
+        c = scoring.costs(res, {}, subagent_usage=sub, main_model="gemini-4-hydrogen-low")
         self.assertIsNone(c["real_usd"])
         self.assertIsNone(c["neutral_usd"])
-        self.assertEqual(c["tokens"]["total"], 1250)
+        self.assertEqual(c["tokens"]["main_total"], 1250)
+        self.assertEqual(c["tokens"]["sub_total"], 3400)
+        self.assertEqual(c["tokens"]["total"], 4650)
+        self.assertEqual(set(c["by_model"]), {"hydrogen", "flash"})
 
 
 if __name__ == "__main__":
