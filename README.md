@@ -136,6 +136,27 @@ TypeScript and JavaScript (including React), Dart and Flutter, C# and .NET, plus
 
 ---
 
+## Updating
+
+If you run Atlas via `npx` (default):
+
+```bash
+npx @fabersep/atlas@latest init
+npx @fabersep/atlas@latest doctor
+```
+
+If you installed it globally:
+
+```bash
+npm install -g @fabersep/atlas@latest
+faber-atlas init
+faber-atlas doctor
+```
+
+Re-running `init` refreshes the MCP entry, Scout instructions, and enrich hooks with the latest release (keeping `.bak` backups). Restart your AI tool or open a new chat so it picks up the updated MCP server and hooks; existing `.faber-atlas/` project maps update automatically on the next scan.
+
+---
+
 ## Common questions
 
 **Will it ask for permission every time?**
