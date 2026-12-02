@@ -2,7 +2,7 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-11-29)
 
 ### Added
 - Structural `search` query (`faber-atlas search <query>` and MCP tool `search`) that locates symbols, files, HTTP routes, events, and jobs with signatures and call/event/job links in a single step.
