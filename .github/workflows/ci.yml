@@ -9,9 +9,15 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        node-version: [20, 22, 24]
+        # Linux covers every supported Node version. macOS runs once: hosted
+        # macOS runners are scarce, and extra macOS jobs often never get one.
+        include:
+          - { os: ubuntu-latest, node-version: 20 }
+          - { os: ubuntu-latest, node-version: 22 }
+          - { os: ubuntu-latest, node-version: 24 }
+          - { os: macos-latest, node-version: 24 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
