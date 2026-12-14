@@ -36,18 +36,21 @@ test('03/AC-01 & 03/AC-02: Scout prompt includes investigate + Grep/Glob fallbac
   const claudeRules = renderClaudeRulesBlock();
   assert.ok(claudeRules.includes('investigate(query)'), claudeRules);
   assert.ok(claudeRules.includes('multi-file trace/flow questions'), claudeRules);
-  assert.ok(claudeRules.includes('open-ended, multi-file, cross-layer exploration'), claudeRules);
+  assert.ok(claudeRules.includes('open-ended, multi-file, cross-layer exploration with unknown entry points'), claudeRules);
   assert.ok(claudeRules.includes('implementing or fixing a multi-file task'), claudeRules);
   assert.ok(claudeRules.includes('delegate code discovery to the `atlas-scout` agent first'), claudeRules);
-  assert.ok(claudeRules.includes('Skip the Scout only for a single already-known file or symbol'), claudeRules);
+  assert.ok(claudeRules.includes('Skip the Scout for a named file or single symbol'), claudeRules);
+  assert.ok(claudeRules.includes('context already loaded'), claudeRules);
   assert.ok(claudeRules.includes('Reserve full-file `Read` strictly for files you are going to edit'), claudeRules);
 
   const agyRules = renderAntigravityScoutBlock('flash');
   assert.ok(agyRules.includes('Route first, before any tool call of your own'), agyRules);
   assert.ok(agyRules.includes('EnableMCPTools: true'), agyRules);
   assert.ok(agyRules.includes('ToolName: "investigate"'), agyRules);
-  assert.ok(agyRules.includes('open-ended, multi-file, cross-layer exploration'), agyRules);
+  assert.ok(agyRules.includes('open-ended, multi-file, cross-layer exploration with unknown entry points'), agyRules);
   assert.ok(agyRules.includes('implementing or fixing a multi-file task'), agyRules);
+  assert.ok(agyRules.includes('Skip the Scout for a named file or single symbol'), agyRules);
+  assert.ok(agyRules.includes('context already loaded'), agyRules);
   assert.ok(agyRules.includes('reserve full-file `read_file` strictly for files you are going to edit'), agyRules);
   assert.ok(agyRules.includes('ToolName: "impact"'), agyRules);
   assert.ok(agyRules.includes('<= 400 words') && agyRules.includes('Coverage'), agyRules);
@@ -221,8 +224,10 @@ test('03/AC-08 & 03/AC-09: pre-prompt hook enriches Claude Code prompts and init
     }
   ).hookSpecificOutput.additionalContext;
   assert.ok(routed.startsWith('FaberSEP Atlas: for multi-file trace/flow'), routed);
+  assert.ok(!routed.includes('\n'), 'must remain a single compact routing line');
   assert.ok(routed.includes('atlas-scout') && routed.includes('mcp__faber-atlas__impact'), routed);
-  assert.ok(routed.includes('multi-file coding/fix discovery'), routed);
+  assert.ok(routed.includes('unknown-entry-point multi-file coding/fix discovery'), routed);
+  assert.ok(routed.includes('Handle named files/symbols, literals, local edits, and loaded context yourself'), routed);
   assert.ok(routed.includes('reserve full-file Read strictly for files you are editing'), routed);
   assert.ok(!routed.includes('InvoiceService.generateReceipt'), 'must not dump raw search hits when Scout is installed');
   // Internal Claude Code task notifications are always ignored

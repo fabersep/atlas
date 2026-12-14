@@ -115,10 +115,10 @@ export async function preInvokeEnrich(
       if (rulesText.includes(SCOUT_BLOCK_START)) {
         const model = rulesText.match(/Model:\s*"([^"]+)"/)?.[1]?.trim() ?? defaultScoutModel('antigravity');
         const routingMsg =
-          `FaberSEP Atlas (project root: ${root}): for multi-file trace/flow, "what happens when", vague bugs, or multi-file coding/fix discovery, ` +
+          `FaberSEP Atlas (project root: ${root}): for multi-file trace/flow, "what happens when", vague bugs, or unknown-entry-point multi-file coding/fix discovery, ` +
           `define a read-only "atlas-scout" subagent with EnableMCPTools=true (built-in research has no MCP tools) and invoke it via invoke_subagent(TypeName="atlas-scout", Model="${model}"), passing the question/task and root="${root}". ` +
           `For "what breaks if I change <symbol>", call faber-atlas impact first (call_mcp_tool ServerName="faber-atlas", ToolName="impact", root="${root}") before any grep or run_command. ` +
-          `Use Atlas before grep/glob, and reserve full-file read_file strictly for files you are editing (use brief/neighborhood or line ranges to explore).`;
+          `Handle named files/symbols, literals, local edits, and loaded context yourself — use Atlas before grep/glob, and reserve full-file read_file strictly for files you are editing (use brief/neighborhood or line ranges to explore).`;
         return JSON.stringify({
           injectSteps: [{ systemMessage: { systemMessage: routingMsg } }],
         });
