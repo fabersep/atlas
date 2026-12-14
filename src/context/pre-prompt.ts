@@ -57,7 +57,7 @@ export async function prePromptEnrich(
         hookSpecificOutput: {
           hookEventName: 'UserPromptSubmit',
           additionalContext:
-            'FaberSEP Atlas: for multi-file trace/flow, "what happens when", or vague bug questions, delegate to the atlas-scout agent first (passing the user\'s question). For "what breaks if I change <symbol>", call mcp__faber-atlas__impact first (load via ToolSearch "faber-atlas" if needed). For a named file, single symbol, literal text, or local edit, do it yourself.',
+            'FaberSEP Atlas: for multi-file trace/flow, "what happens when", vague bugs, or multi-file coding/fix discovery, delegate to the atlas-scout agent first (passing the question/task). For "what breaks if I change <symbol>", call mcp__faber-atlas__impact first (load via ToolSearch "faber-atlas" if needed). Use Atlas before Grep/Glob, and reserve full-file Read strictly for files you are editing (use brief/neighborhood or line ranges to explore).',
         },
       });
     }
