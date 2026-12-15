@@ -2,6 +2,22 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0](https://github.com/fabersep/atlas/compare/v0.1.1...v0.2.0) (2026-12-15)
+
+
+### Features
+
+* **hygiene:** implement 3-layer command, test, and CI output hygiene ([c52bfc8](https://github.com/fabersep/atlas/commit/c52bfc84d6b7281c397e520755e65a4786bc9084))
+* **hygiene:** implement 3-layer command, test, and CI output hygiene ([79b6485](https://github.com/fabersep/atlas/commit/79b6485a0265193d744d0777475a1b79df693761))
+
+
+### Bug Fixes
+
+* enforce Atlas-first code discovery and restrict full-file reads ([a187264](https://github.com/fabersep/atlas/commit/a1872649b8cb8536e7545f2223624085fcf08895))
+* enforce Atlas-first code discovery and restrict full-file reads ([b495ec3](https://github.com/fabersep/atlas/commit/b495ec34220133cbdf513daaf6a9c065844a705f))
+* **hygiene:** address PR review security, streaming, and init findings ([89f5cf2](https://github.com/fabersep/atlas/commit/89f5cf2c7ab4e4808d2280bb96688981cb0b7eca))
+* preserve Scout skip exceptions, local-lookup hook clause, and Setup D formatting ([e12713f](https://github.com/fabersep/atlas/commit/e12713f4601da718fc03779c764bed9a8910bf13))
+
 ## 0.1.1 (2026-11-29)
 
 ### Added
