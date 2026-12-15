@@ -13,6 +13,7 @@ import {
   PRE_GREP_HOOK_COMMAND,
   PRE_INVOKE_HOOK_COMMAND,
 } from '../src/init/init.js';
+import { antigravityRulesPath, renderAntigravityScoutBlock } from '../src/init/scout.js';
 import { MCP_TOOLS, McpHandler, SERVER_INSTRUCTIONS } from '../src/mcp/server.js';
 import { renderSearch, search } from '../src/queries/search.js';
 import { scan } from '../src/scan/scan.js';
@@ -238,6 +239,30 @@ test('02/AC-25: Antigravity pre-invoke enriches once per new prompt and init man
     ),
   ) as { injectSteps?: Array<{ systemMessage?: { systemMessage: string } }> };
   assert.ok(secondTurn.injectSteps?.[0]?.systemMessage?.systemMessage.includes('PaywallConfigService.getPaywallConfig'));
+
+  // Scout installed in GEMINI.md -> compact routing line with custom model, root, local-lookup exception, and no raw search dump
+  const agyRulesFile = antigravityRulesPath(home);
+  fs.mkdirSync(path.dirname(agyRulesFile), { recursive: true });
+  fs.writeFileSync(agyRulesFile, renderAntigravityScoutBlock('flash_lite'), 'utf8');
+  const scoutTurn = JSON.parse(
+    await preInvokeEnrich(
+      {
+        conversationId: 'conv-scout',
+        workspacePaths: [root],
+        lastUserInput: 'Where does syncWithQonversion run?',
+        invocationNum: 1,
+      },
+      { userHome: home, stateDir },
+    ),
+  ) as { injectSteps?: Array<{ systemMessage?: { systemMessage: string } }> };
+  const scoutMsg = scoutTurn.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
+  assert.ok(scoutMsg.includes(`project root: ${root}`), scoutMsg);
+  assert.ok(scoutMsg.includes('Model="flash_lite"'), scoutMsg);
+  assert.ok(scoutMsg.includes('unknown-entry-point multi-file coding/fix discovery'), scoutMsg);
+  assert.ok(scoutMsg.includes('Handle named files/symbols, literals, local edits, and loaded context yourself'), scoutMsg);
+  assert.ok(scoutMsg.includes('reserve full-file read_file strictly for files you are editing'), scoutMsg);
+  assert.ok(!scoutMsg.includes('SubscriptionService.syncWithQonversion'), 'must not dump raw search hits when Scout is installed');
+  fs.rmSync(agyRulesFile);
 
   // Home folder -> empty {}
   assert.equal(

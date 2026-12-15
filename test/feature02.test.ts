@@ -79,6 +79,8 @@ test('02/AC-03: the Antigravity Scout block and --agents-md block are idempotent
   assert.ok(agents.includes('Keep tests green.'));
   assert.equal(agents.split(BLOCK_START).length - 1, 1);
   assert.equal(agents.split(BLOCK_END).length - 1, 1);
+  assert.ok(agents.includes('investigate(query)'), agents);
+  assert.ok(agents.includes('Reserve full-file reads strictly for files you are going to edit'), agents);
   assert.equal(agents.includes(SCOUT_BLOCK_START), false, 'the Scout block is global, not per project');
 });
 
