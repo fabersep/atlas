@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline/promises';
 import { PACKS } from '../packs/index.js';
 import { rankHubs } from './graph/topology.js';
 import { compareHealth } from './health/compare.js';
 import { checkLimits, health } from './health/health.js';
 import { HealthLimitsError, type HealthReport } from './health/types.js';
-import { formatInitPlan, planOrApplyInit, type EngineName } from './init/init.js';
+import { hygieneCli } from './hygiene/cli.js';
+import { ALL_ENGINES, detectInstalledEngines, formatInitPlan, parseEngineSelection, planOrApplyInit, type EngineName } from './init/init.js';
 import {
   defaultUserHome,
   discoverLiveAgyModels,
@@ -79,14 +81,15 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
         Without --root it maps the project the AI tool has open (its workspace root, else the git
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
-  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
+  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--output-hook] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
         One-time setup for every project: the MCP server and a read-only Scout for Claude Code,
         Antigravity and Cursor (Claude Desktop with --engine claude-desktop, mapping --root).
         Applies directly (with .faber-atlas.bak backups); --preview shows the changes without writing,
         --undo removes them. --agents-md also adds a navigation block to this project's AGENTS.md.
         For Claude Code it also adds a short Atlas block to ~/.claude/CLAUDE.md (--no-rules skips it),
         allows Atlas's read-only tools (--no-allow skips it), and installs a PreToolUse Grep enrich hook
-        in ~/.claude/settings.json (--no-hooks skips it).
+        in ~/.claude/settings.json (--no-hooks skips it). Output Hygiene rules, the log-scout agent and the
+        atlas-quiet-tests skill are added too; --output-hook also wraps plain Bash commands in "hygiene run".
   scout [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
         Inspect or configure the read-only Scout model and reasoning effort per environment.
         Run interactively without flags to pick from supported tiers, or pass --model/--effort directly.
@@ -94,7 +97,10 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
         Show local, zero-telemetry token compression, zoom sizes, scan latency, and MCP usage.
         Pass --share for a strictly anonymized Markdown benchmark card.
   doctor [--root <folder>] [--out <dir>] [--json]
-        Read-only health check of Node runtime, index schema/freshness, parse health, and .gitignore.
+        Read-only health check of Node runtime, index schema/freshness, parse health, .gitignore, and Output Hygiene.
+  hygiene run [--mode auto|check|general] [--no-redact] [--max-lines <n>] ... -- <command> [args...]
+        Run a command (no shell, stdin closed). Small output prints as is; large output is saved to
+        .faber-atlas/logs/ and replaced by a one-line PASS (check commands) or a Preview Card. CLI only.
 
 Queries read the outputs in --out (default ./.faber-atlas) and never parse again unless --fresh is given
 (with --root <folder>, defaulting to the parent of --out).
@@ -231,6 +237,7 @@ async function main(argv: string[]): Promise<number> {
     console.log(GENERATOR_VERSION);
     return 0;
   }
+  if (argv[0] === 'hygiene') return hygieneCli(argv.slice(1));
   const args = parseArgs(argv);
   switch (args.positional[0]) {
     case 'scan': return runScan(args);
@@ -335,13 +342,36 @@ async function main(argv: string[]): Promise<number> {
       });
       return 0;
     case 'init': {
-      const engines = args.values.get('engine') as EngineName[] | undefined;
+      let engines = args.values.get('engine') as EngineName[] | undefined;
       const preview = args.flags.has('preview') || args.flags.has('dry-run');
       const undo = args.flags.has('undo');
+      const skipPrompt = args.flags.has('yes') || args.flags.has('y') || args.flags.has('json');
       const scoutEffort = value(args, 'scout-effort') as EffortLevel | undefined;
       if (scoutEffort && scoutEffort !== 'low' && scoutEffort !== 'medium' && scoutEffort !== 'high') {
         console.error('init --scout-effort must be low, medium, or high.');
         return 2;
+      }
+      if (!engines?.length && !preview && !undo && !skipPrompt && process.stdin.isTTY && process.stdout.isTTY) {
+        const userHome = defaultUserHome();
+        const detected = detectInstalledEngines(userHome);
+        console.log('FaberSEP Atlas init — tools on this machine:');
+        ALL_ENGINES.forEach((eng, idx) => {
+          const mark = detected.includes(eng) ? ' (detected)' : '';
+          console.log(`  ${idx + 1}. ${eng}${mark}`);
+        });
+        console.log('');
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        try {
+          const answer = await rl.question("Select tools (e.g. 1,2), press Enter to apply to all detected, or 'q' to cancel: ");
+          const chosen = parseEngineSelection(answer, detected);
+          if (!chosen) {
+            console.log('Cancelled; no files were modified.');
+            return 0;
+          }
+          engines = chosen;
+        } finally {
+          rl.close();
+        }
       }
       const result = planOrApplyInit({
         root: value(args, 'root') ?? args.positional[1],
@@ -350,6 +380,7 @@ async function main(argv: string[]): Promise<number> {
         rules: !args.flags.has('no-rules'),
         allow: !args.flags.has('no-allow'),
         hooks: !args.flags.has('no-hooks'),
+        outputHook: args.flags.has('output-hook'),
         scout: !args.flags.has('no-scout'),
         scoutModel: value(args, 'scout-model'),
         scoutEffort,

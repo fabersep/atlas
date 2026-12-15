@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { CodeMap, Topology } from './model.js';
 import { renderMap } from './queries/map.js';
 import { renderStructure } from './text/structure.js';
-import { OUTPUT_FILES, SCHEMA_VERSION } from './version.js';
+import { OUTPUT_FILES, SCHEMA_VERSION, SELF_IGNORE } from './version.js';
 
 /** The four output files of a scan, written to and read from one output folder. */
 
@@ -20,8 +20,7 @@ export class OutputMissingError extends Error {
   }
 }
 
-/** The index folder ignores itself, so a scan never leaves untracked files in the repository's git status. */
-export const SELF_IGNORE = '# Written by faber-atlas: this folder is a generated index.\n*\n';
+export { SELF_IGNORE };
 
 export function writeOutputs(out: string, map: CodeMap, topology: Topology): void {
   fs.mkdirSync(out, { recursive: true });

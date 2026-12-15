@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { hygieneChecks } from '../hygiene/doctor.js';
 import { OutputMissingError, readCodeMap, readTopology } from '../outputs.js';
 import { walk } from '../walk/walk.js';
 import { MAX_METRICS_BYTES, metricsPath } from './log.js';
@@ -139,6 +140,9 @@ export function runDoctor(rootInput: string, outInput?: string): DoctorReport {
         : { id: 'metrics-log', status: 'WARN', message: `Local metrics.jsonl is ${(size / (1024 * 1024)).toFixed(1)} MB; will auto-rotate on next event.` },
     );
   }
+
+  // 7. Output Hygiene (config, log .gitignore, retention, opt-in hook)
+  checks.push(...hygieneChecks(root, out));
 
   return {
     ok: !checks.some((c) => c.status === 'FAIL'),

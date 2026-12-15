@@ -25,7 +25,7 @@ FaberSEP Atlas is a deterministic, local-only codebase intelligence engine, CLI 
 1. **Zero network, zero telemetry, zero LLM calls:** Atlas never phones home, never runs model inference, and never writes code, file paths, or symbol names into local metrics logs (`metrics.jsonl`) or `--share` benchmark cards.
 2. **Pack contract isolation:** Adding a new language must happen under `packs/<lang>/` via the `LanguagePack` contract without modifying core scanning or graph modules.
 3. **Spec-driven changes:** New user-facing capabilities get a feature folder under `docs/features/<NN>-<slug>/` (`prd.md` + `acceptance_criteria.md`) before implementation.
-4. **Cross-engine safety:** `faber-atlas init` must preview before writing, create `.bak` backups on first edit, and support clean `--undo`.
+4. **Cross-engine safety:** `faber-atlas init` must show detected tools interactively (letting the user choose or press Enter to apply all) and support `--preview`, create `.bak` backups on first edit, and support clean `--undo` (restoring backups and preserving user files/hooks).
 
 ## Releases
 

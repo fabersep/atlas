@@ -41,6 +41,8 @@ Your assistant asks the map instead of searching blindly:
 3. **"What breaks if I change this?"** `impact` lists every caller, every web route and job that reaches that code, and the tests to update.
 4. **Automatic enrichment, zero friction.** `init` installs lightweight, non-blocking hooks: in **Claude Code**, whenever the assistant runs `Grep` on code, Atlas attaches matching structural symbols and call/event/job links alongside the result; in **Antigravity**, a `PreInvocation` hook injects a compact routing reminder when Scout is installed (or structural Atlas matches when Scout is disabled) before the first tool call. Nothing is blocked, and the assistant can skip reading whole files.
 
+5. **Long command output stays out of the conversation (Output Hygiene).** Large test suites, build logs, and CLI queries stay out of the main chat via a lossless 3-layer workflow: a one-time `atlas-quiet-tests` skill cuts noise at the source, `faber-atlas hygiene run -- <cmd>` passes small output through, compresses passing checks to one `PASS` line, and replaces other large outputs with a short content-aware Preview Card while saving the full redacted log under `.faber-atlas/logs/`, and a cheap read-only `atlas-log-scout` helper diagnoses large failures. See the [Output Hygiene guide](docs/output-hygiene-guide.md).
+
 Atlas also sets up an optional **Scout** helper (`haiku` in Claude Code, `flash` in Antigravity): your main model hands it the looking-up and gets back only the files and lines that matter. In our Claude Code measurement it cut the cost of code questions by 45%, but the answer took about twice as long (below).
 
 ## Why you can trust it
@@ -166,7 +168,7 @@ In Claude Code, no: setup allows Atlas's tools, which only read your code. In An
 It is meant to do the opposite: one short answer from the map replaces many file reads. Its tool descriptions add about 1,200 tokens to a chat.
 
 **What does it put in my project?**
-Only a `.faber-atlas/` folder with the map, which git ignores. The setup itself lives in your user folder (your AI tools' settings and the Scout), not in your projects.
+Only a `.faber-atlas/` folder with the map and offloaded command logs, which git ignores. The setup itself lives in your user folder (your AI tools' settings, Scout, and Output Hygiene assets), not in your projects.
 
 **I use it in several projects. Do I set it up in each one?**
 No. One `init` covers all of them: each time you open a project in your AI tool, Atlas maps that project and keeps its map in that project's `.faber-atlas/` folder. If you open the tool in your home folder, outside any project, Atlas says so instead of mapping your whole disk. (Claude Desktop has no project folder; there you pick one with `init --engine claude-desktop --root <folder>`.)
@@ -189,6 +191,7 @@ Run `npx @fabersep/atlas doctor` first, then [open an issue](https://github.com/
 
 - **[CLI, MCP and library reference](docs/cli-reference.md):** every command and flag, where `init` writes for each tool, manual setup, the MCP tools.
 - **[Scout guide](docs/scout-guide.md):** how the Scout works, choosing its model, the full benchmark.
+- **[Output Hygiene guide](docs/output-hygiene-guide.md):** the problem it solves, how the 3 layers work (Quiet Tests, lossless log wrapper & Preview Cards, Log Scout), examples, configuration, and setup per tool.
 - **[How this project is specified](docs/features/README.md):** [Master PRD](docs/master-prd.md), [architecture](docs/architecture.md) and feature specs.
 - **[Roadmap](ROADMAP.md)**, **[Contributing](CONTRIBUTING.md)** and **[Changelog](CHANGELOG.md)**.
 

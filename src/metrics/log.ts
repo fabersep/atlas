@@ -35,7 +35,22 @@ export interface McpCallMetricEvent {
   ok: boolean;
 }
 
-export type MetricEvent = ScanMetricEvent | McpCallMetricEvent;
+/** One offloaded `hygiene run` (05/FR-07): closed enums and counters only, never commands, paths or output. */
+export interface HygieneMetricEvent {
+  ts: string;
+  event: 'hygiene';
+  mode: 'check' | 'general';
+  outcome: 'pass_line' | 'card' | 'fail_card' | 'interrupted';
+  kind: 'text' | 'json' | 'ndjson' | 'markdown' | 'binary';
+  rawLines: number;
+  rawBytes: number;
+  emittedLines: number;
+  emittedBytes: number;
+  redactions: number;
+  durationMs: number;
+}
+
+export type MetricEvent = ScanMetricEvent | McpCallMetricEvent | HygieneMetricEvent;
 
 export function metricsPath(out: string): string {
   return path.join(out, METRICS_FILE);
@@ -125,6 +140,33 @@ export function recordMcpMetric(
   );
 }
 
+export function recordHygieneMetric(out: string, data: Omit<HygieneMetricEvent, 'ts' | 'event'>, now = new Date()): void {
+  appendMetric(out, { ts: now.toISOString(), event: 'hygiene', ...data }, now.getTime());
+}
+
+const HYGIENE_MODES = new Set(['check', 'general']);
+const HYGIENE_OUTCOMES = new Set(['pass_line', 'card', 'fail_card', 'interrupted']);
+const HYGIENE_KINDS = new Set(['text', 'json', 'ndjson', 'markdown', 'binary']);
+const isNonNegFinite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+export function isValidHygieneEvent(e: unknown): e is HygieneMetricEvent {
+  if (typeof e !== 'object' || e === null) return false;
+  const r = e as Record<string, unknown>;
+  return (
+    r.event === 'hygiene' &&
+    typeof r.ts === 'string' &&
+    typeof r.mode === 'string' && HYGIENE_MODES.has(r.mode) &&
+    typeof r.outcome === 'string' && HYGIENE_OUTCOMES.has(r.outcome) &&
+    typeof r.kind === 'string' && HYGIENE_KINDS.has(r.kind) &&
+    isNonNegFinite(r.rawLines) &&
+    isNonNegFinite(r.rawBytes) &&
+    isNonNegFinite(r.emittedLines) &&
+    isNonNegFinite(r.emittedBytes) &&
+    isNonNegFinite(r.redactions) &&
+    isNonNegFinite(r.durationMs)
+  );
+}
+
 export function readMetrics(out: string, days = 30, nowMs = Date.now()): MetricEvent[] {
   const file = metricsPath(out);
   if (!fs.existsSync(file)) return [];
@@ -133,9 +175,11 @@ export function readMetrics(out: string, days = 30, nowMs = Date.now()): MetricE
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim()) continue;
     try {
-      const parsed = JSON.parse(line) as MetricEvent;
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      if (typeof parsed !== 'object' || parsed === null || typeof parsed.ts !== 'string') continue;
+      if (parsed.event === 'hygiene' && !isValidHygieneEvent(parsed)) continue;
       const tsMs = Date.parse(parsed.ts);
-      if (!Number.isNaN(tsMs) && tsMs >= cutoff) events.push(parsed);
+      if (!Number.isNaN(tsMs) && tsMs >= cutoff) events.push(parsed as unknown as MetricEvent);
     } catch {
       // Skip malformed lines.
     }

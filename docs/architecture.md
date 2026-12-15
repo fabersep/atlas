@@ -2,7 +2,7 @@
 id: atlas.architecture
 type: architecture
 status: verified
-last_updated: 2026-11-27
+last_updated: 2026-12-15
 ---
 
 # FaberSEP Atlas — Architecture Guide
@@ -28,6 +28,9 @@ flowchart TD
     Entry --> Queries["Queries: map, brief, neighborhood, flow, impact, hubs, health"]
     Queries --> Outputs
     Entry --> Ops["Setup & Diagnostics: init, doctor, stats"]
+    Entry --> Hygiene["Output Hygiene: hygiene run (src/hygiene/)"]
+    Hygiene --> Logs["Offloaded logs (.faber-atlas/logs/)"]
+    Hygiene --> Metrics
     Ops --> Metrics["Local Metrics Log (.faber-atlas/metrics.jsonl)"]
 ```
 
@@ -39,7 +42,9 @@ flowchart TD
 
 | Module / Directory | Responsibility | Allowed Dependencies | Notes |
 | :--- | :--- | :--- | :--- |
-| `src/cli.ts` | Argument parsing, command dispatch, exit codes, human/JSON formatting | `src/*`, `packs/index.ts` | Bin entry point (`faber-atlas`) |
+| `src/bin.ts` | Bin entry point (`faber-atlas`): sends `hygiene` to `src/hygiene/cli.ts` without loading the language packs, everything else to `src/cli.ts` | `src/hygiene/cli.ts`, `src/cli.ts` (dynamic imports) | Keeps the wrapper's memory near Node's own floor |
+| `src/cli.ts` | Argument parsing, command dispatch, exit codes, human/JSON formatting | `src/*`, `packs/index.ts` | Full CLI |
+| `src/hygiene/` | Output Hygiene: config resolution and validation, token-based check-command matching, spawn without shell, streaming ANSI strip and secret redaction, small-output pass-through, `.part` log lifecycle and retention, content-kind detection, PASS line and Preview Card, opt-in Bash hook, `init` plans, `doctor` checks | `src/projectRoot.ts`, `src/version.ts`, `src/metrics/log.ts`, `src/init/` (plans), Node `child_process`/`fs` | CLI only (`hygiene run`, `hygiene hook`); never imported by `src/mcp/` |
 | `src/mcp/` | Zero-dependency JSON-RPC 2.0 stdio MCP server and auto-freshness wrapper | `src/scan/`, `src/queries/`, `src/graph/`, `src/health/`, `src/metrics/`, `packs/index.ts` | Exposes 7 read-only tools over stdio |
 | `src/scan/` | File walking coordination, incremental reuse (mtime + size), import resolution, AST role inference, dependency audit | `src/walk/`, `src/packs/`, `src/graph/`, `src/outputs.ts`, `src/tokens.ts` | Never parses unchanged files unless `--full` |
 | `src/walk/` | Directory traversal honoring `.gitignore`, `.contextignore`, defaults, and `--exclude` | `ignore`, Node `fs`/`path` | Dot folders (including `.faber-atlas/`) are skipped |
@@ -48,7 +53,7 @@ flowchart TD
 | `src/health/` | File/function line limits, nesting depth, duplicate block detection, report diffing (`health-compare`) | `src/model.ts`, `src/packs/` | Requires explicit limits; never assumes defaults |
 | `src/text/` | Compact text renderers (briefs, skeletons, JSON/YAML shape folding, `project_structure.md`) | `src/model.ts`, `src/packs/symbols.ts` | Keeps large enums/constants/data files bounded |
 | `src/init/` | One-time, global multi-agent MCP config, Scout files in the user's folders, optional project `AGENTS.md` block; planner/applier/undo | Node `fs`/`path`/`os` | `--preview` writes nothing; `<file>.faber-atlas.bak` backup on first edit; never rewrites a file that is not plain JSON |
-| `src/metrics/` | Privacy-first local `metrics.jsonl` logger, `stats` aggregator, `--share` anonymized card, read-only `doctor` | `src/outputs.ts`, `src/queries/map.ts`, `src/walk/`, `src/tokens.ts` | Strictly zero paths, code, or symbol names in metrics/share |
+| `src/metrics/` | Privacy-first local `metrics.jsonl` logger, `stats` aggregator, `--share` anonymized card, read-only `doctor` | `src/outputs.ts`, `src/queries/map.ts`, `src/walk/`, `src/tokens.ts`, `src/hygiene/doctor.ts` | Strictly zero paths, code, or symbol names in metrics/share |
 | `packs/<lang>/` | Self-contained language pack implementing `LanguagePack` (WASM grammar, symbol/call/signal extraction, import resolution, fixtures) | `src/packs/`, `web-tree-sitter`, language grammar packages | Core never imports language-specific internals |
 | `schema/` | Versioned JSON Schemas (`ast_code_map.schema.json`, `topology.schema.json`) and schema lock | None | Verified in `test/schemas.test.ts` with `ajv` |
 
@@ -104,6 +109,44 @@ sequenceDiagram
     MCP-->>Agent: JSON-RPC tool result
 ```
 
+### Flow 3: Output Hygiene (`faber-atlas hygiene run -- <command>`)
+
+```mermaid
+sequenceDiagram
+    participant Agent as AI Agent / Developer
+    participant Run as src/hygiene/run.ts
+    participant Cap as src/hygiene/capture.ts
+    participant Child as Command (no shell, stdin ignored)
+    participant Logs as .faber-atlas/logs/
+
+    Agent->>Run: hygiene run [flags] -- cmd args
+    Run->>Run: Resolve git root (null for the home folder), load and validate config (flags > .faber-atlas.json > global > defaults)
+    Run->>Child: spawn
+    loop Each stdout/stderr chunk (arrival order)
+        Child-->>Cap: bytes
+        Cap->>Cap: First 8 KB of stdout: binary (magic bytes or NUL) or text
+        Cap->>Cap: Text: cut into lines (16 KB segments for long lines), strip ANSI, redact, feed head/tail/error-line and stdout-kind trackers
+        alt Still small (<= max_lines and <= max_bytes)
+            Cap->>Cap: Keep in memory
+        else Large or binary
+            Cap->>Logs: .gitignore first, then append to <name>.part (stop at max_capture_mb, keep draining)
+        end
+    end
+    Child-->>Run: close (exit code or signal)
+    alt Never offloaded
+        Run-->>Agent: The cleaned output, exactly
+    else Offloaded
+        Run->>Logs: Rename .part to <name>.<log|json|md|ext>, prune stale .part files and the oldest finished logs
+        Run->>Run: Append a closed-enum hygiene event to metrics.jsonl
+        Run-->>Agent: PASS line (check command, exit 0) or Preview Card
+    end
+```
+
+- **Streaming and memory:** each stream keeps one partial line (at most a 16 KB segment, cut at a delimiter that does not split a token); trackers keep only bounded line prefixes (head, a ring of the last `max(10, preview_tail)` lines, the first 10 error lines); the small-output buffer is at most `max_bytes` plus one segment; the JSON buffer is at most `min(2 MB, max_capture_mb)`. Past the capture cap only the first 4 KB of each line is decoded for the preview, and a garbage collection runs every 2 MB read, so pipe buffers do not pile up.
+- **Redaction:** text is handled as latin1 strings (one char per byte), so patterns never corrupt other bytes and logs keep the raw bytes; redaction happens before any write, so a `SIGKILL` leaves no unredacted secret on disk. A PEM block is masked line by line with per-stream state.
+- **`.part` lifecycle:** the log is written as `<UTC time>-<pid>-<seq>-<slug>.part` and renamed when the run ends (`SIGINT`/`SIGTERM` are forwarded to the child first). Pruning never touches another run's `.part`; a `.part` whose process is dead, or unchanged for an hour, is stale and removed.
+- **`hygiene` metric event:** `{ ts, event: "hygiene", mode: check|general, outcome: pass_line|card|fail_card|interrupted, kind: text|json|ndjson|markdown|binary, rawLines, rawBytes, emittedLines, emittedBytes, redactions, durationMs }`; no command, path or output text.
+
 ---
 
 ## 4. Public Interfaces & Contracts
@@ -120,10 +163,12 @@ sequenceDiagram
   - `init` (`--apply`, `--undo`, `--engine`, `--root`, `--agents-md`, `--json`)
   - `stats` (`--root`, `--out`, `--days`, `--share`, `--json`)
   - `doctor` (`--root`, `--out`, `--json`)
+  - `hygiene run` (`--mode auto|check|general`, `--no-redact`, `--max-lines`, `--max-bytes`, `--preview-head`, `--preview-tail`, `--preview-line-chars`, `--max-logs`, `--max-total-mb`, `--max-capture-mb`, then `-- <command>`) and `hygiene hook` (opt-in Claude Code Bash `PreToolUse` hook); `hygiene run` exits with the command's code (`128 + signal` when killed), `2` on a usage or config error, `127` when the command is not found
   - Exit codes: `0` success, `1` runtime/doctor failure, `2` usage/validation error.
 - **MCP Tools (`faber-atlas mcp`, server name `faber-atlas`):** `map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`.
 - **Programmatic Library (`@fabersep/atlas`):** Exports `scan`, `renderMap`, `flow`, `impact`, `renderFlow`, `neighborhood`, `hubs`, `health`, `compareHealth`, `McpHandler`, `serveMcp`, `planOrApplyInit`, `computeStats`, `runDoctor`, `PACKS`, and TypeScript types from `src/index.ts`.
-- **On-Disk Artifacts (`<root>/.faber-atlas/`):** `ast_code_map.json`, `topology.json`, `TopologyFULL.txt`, `project_structure.md`, and append-only `metrics.jsonl` (rotated at 10 MB / 90 days).
+- **On-Disk Artifacts (`<root>/.faber-atlas/`):** `ast_code_map.json`, `topology.json`, `TopologyFULL.txt`, `project_structure.md`, append-only `metrics.jsonl` (rotated at 10 MB / 90 days), and `logs/` (Output Hygiene logs, pruned to `max_logs` / `max_total_mb`).
+- **Config files (Output Hygiene):** repo-root `.faber-atlas.json` (committed, team-shared) and `$FABER_USER_HOME/.faber/atlas/config.json` (else `~/.faber/atlas/config.json`).
 
 ---
 
@@ -147,6 +192,7 @@ sequenceDiagram
 - **Strict schema compatibility:** Readers refuse artifacts whose `schemaVersion` differs from `SCHEMA_VERSION` instead of silently migrating.
 - **Zero-LLM & zero-network guarantee:** Core scanning, queries, MCP, stats, and doctor never make HTTP requests or call AI models.
 - **Pack isolation:** Core modules depend only on the `LanguagePack` interface, never on concrete language packs.
+- **MCP stays read-only:** command execution (`hygiene run`) is CLI only and never exposed through `faber-atlas mcp`.
 
 ### Prohibited Practices
 - ❌ **Leaking project identifiers into metrics/share:** Never write repo names, file paths, symbol names, or source snippets into `metrics.jsonl` or `stats --share`.
