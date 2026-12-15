@@ -12,6 +12,7 @@ import {
   upsertScoutBlock,
   type EffortLevel,
 } from './scout.js';
+import { hygienePlans } from '../hygiene/initPlans.js';
 
 export const BLOCK_START = '<!-- faber-atlas:start -->';
 export const BLOCK_END = '<!-- faber-atlas:end -->';
@@ -37,7 +38,8 @@ export interface EngineSpec {
 
 export interface FilePlan {
   filePath: string;
-  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules' | 'rules' | 'permissions' | 'hooks';
+  kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules' | 'rules' | 'permissions' | 'hooks'
+    | 'hygiene-rules' | 'log-scout-agent' | 'quiet-tests-skill' | 'output-hook';
   engine: EngineName | 'project';
   before: string | null;
   after: string;
@@ -70,6 +72,8 @@ export interface InitOptions {
   allow?: boolean;
   /** Install the Claude Code PreToolUse Grep enrich hook (default: true; `--no-hooks`). */
   hooks?: boolean;
+  /** Install the opt-in Output Hygiene Bash hook in Claude Code (default: false; `--output-hook`). */
+  outputHook?: boolean;
 }
 
 export interface InitResult {
@@ -430,6 +434,19 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
   const plans: FilePlan[] = [];
   const backups: string[] = [];
   const notes: string[] = [];
+  // Output Hygiene plans may edit a file an earlier plan of this run already edits: they start from its result.
+  const readPlanned = (file: string): string | null => {
+    const prev = plans.filter((p) => p.filePath === file).pop();
+    return prev ? (prev.deleted ? null : prev.changed ? prev.after : prev.before) : readOrNull(file);
+  };
+  const addHygiene = (engine: EngineName) => {
+    const h = hygienePlans(engine, {
+      userHome, undo, rules: options.rules !== false, scout: includeScout,
+      scoutModel: options.scoutModel, scoutEffort: options.scoutEffort, outputHook: options.outputHook === true,
+    }, readPlanned);
+    plans.push(...h.plans);
+    notes.push(...h.notes);
+  };
 
   for (const engineName of engines) {
     const spec = specs[engineName];
@@ -439,6 +456,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
     }
     if (spec.gap || !spec.mcpConfigFile) {
       notes.push(`Engine "${engineName}" requires manual MCP wiring (GAP-02). Run: npx -y @fabersep/atlas mcp`);
+      addHygiene(engineName);
       continue;
     }
     const filePath = spec.mcpConfigFile(userHome);
@@ -549,6 +567,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
         ),
       );
     }
+    addHygiene(engineName);
   }
 
   // Opt-in, per project: a short navigation block in the project's AGENTS.md.
@@ -561,6 +580,8 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
   }
 
   if (shouldWrite) {
+    // A backup holds the user's own file, never what an earlier plan of this run wrote.
+    const written = new Set<string>();
     for (const p of plans) {
       if (!p.changed) continue;
       if (undo && p.before === null) continue;
@@ -569,7 +590,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
         continue;
       }
       fs.mkdirSync(path.dirname(p.filePath), { recursive: true });
-      if (!undo && p.before !== null) {
+      if (!undo && p.before !== null && !written.has(p.filePath)) {
         const bakPath = writeBackup(p.filePath, p.before);
         if (bakPath) {
           p.backupPath = bakPath;
@@ -577,6 +598,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
         }
       }
       fs.writeFileSync(p.filePath, p.after, 'utf8');
+      written.add(p.filePath);
     }
   }
 

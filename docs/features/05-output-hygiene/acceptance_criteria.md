@@ -8,7 +8,7 @@ last_updated: 2026-12-15
 
 # Output Hygiene — Acceptance Criteria (BDD)
 
-> **Purpose:** Defines the testable behavioral contract for **Output Hygiene** using atomic **GIVEN / WHEN / THEN** scenarios. Serves as the shared verification truth for developers, reviewers, and AI coding agents. Discussions and approvals of these scenarios are recorded in the PRD's **Review & Approval Record** ([prd.md](prd.md)), not here.
+> **Purpose:** Defines the testable behavioral contract for **Output Hygiene** using atomic **GIVEN / WHEN / THEN** scenarios. Serves as the shared verification truth for developers, reviewers, and AI coding agents. Discussions and approvals of these scenarios are recorded in the PRD's **Review & Approval Record** ([prd.md](prd.md)), not here. Every scenario is checked by `test/feature05.test.ts` (test names start with `05/AC-NN`). AC-29 and AC-30 describe what an agent does with the installed `atlas-log-scout` and `atlas-quiet-tests` text; the tests check that text, not a live model run. AC-26 checks that streaming 20 MB adds less than 16 MB over an idle run, because the absolute peak depends on the Node build (measured 61 MB on Linux with Node 22, where Node alone peaks at about 63 MB piping the same output through an empty handler).
 
 ---
 
@@ -16,49 +16,49 @@ last_updated: 2026-12-15
 
 | Scenario ID | Requirement | Group | Summary | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `AC-01` | `FR-01` | Happy Path | Small text output passes through directly (stdout+stderr interleaved) with zero disk writes | `Pending` |
-| `AC-02` | `FR-01` | Happy Path | ANSI escape codes are stripped and child exit code is preserved | `Pending` |
-| `AC-03` | `FR-01` | Edge Case | First run in a fresh unscanned repo resolves Git root and creates `.faber-atlas/.gitignore` before writing logs | `Pending` |
-| `AC-04` | `FR-01` | Edge Case | `SIGTERM` forwards signal, finalizes redacted partial log, prints `INTERRUPTED` card, and exits `143` | `Pending` |
-| `AC-05` | `FR-02` | Happy Path | Large passing check command returns 1-line PASS summary and saves full log | `Pending` |
-| `AC-06` | `FR-02` | Happy Path | Large plain-text query command with exit 0 returns clamped head/tail Preview Card | `Pending` |
-| `AC-07` | `FR-02` | Happy Path | Large failing command returns FAIL Preview Card with matching error lines and `max(10, preview_tail)` tail | `Pending` |
-| `AC-08` | `FR-02` | Happy Path | Large JSON output renders bounded shape + sample Preview Card (detected from stdout even with stderr warnings) | `Pending` |
-| `AC-09` | `FR-02` | Happy Path | Large NDJSON output renders first-line shape/sample plus total record count | `Pending` |
-| `AC-10` | `FR-02` | Happy Path | Large Markdown output (>= 2 ATX headings outside fences) renders heading outline + opening snippet | `Pending` |
-| `AC-11` | `FR-02` | Edge Case | Binary output (magic bytes or NUL in first 8 KB) is saved verbatim and renders a Binary Preview Card | `Pending` |
-| `AC-12` | `FR-02` | Edge Case | Invalid UTF-8 bytes without magic/NUL remain text with replacement preview and raw bytes saved | `Pending` |
-| `AC-13` | `FR-02` | Edge Case | Explicit `--mode check` overrides automatic check-command detection | `Pending` |
-| `AC-14` | `FR-02` | Edge Case | Long lines in Preview Card are clamped to `preview_line_chars` while full lines stay on disk | `Pending` |
-| `AC-15` | `FR-03` | Happy Path | Offloaded text logs and Preview Cards redact secrets and report the redaction count | `Pending` |
-| `AC-16` | `FR-03` | Happy Path | Small pass-through text output redacts secrets in memory with zero disk writes | `Pending` |
-| `AC-17` | `FR-03` | Edge Case | Forced mid-stream kill (`SIGKILL`) leaves zero unredacted secrets on disk | `Pending` |
-| `AC-18` | `FR-03` | Edge Case | Anchored secret rules preserve ordinary identifiers such as `cache_key=abc123` | `Pending` |
-| `AC-19` | `FR-03` | Edge Case | Redaction can be disabled explicitly via `--no-redact` | `Pending` |
-| `AC-20` | `FR-04` | Happy Path | Token-based `check_commands` matches custom executable and runner-prefixed checks (`./scripts/my-verify`, `npx vitest`) | `Pending` |
-| `AC-21` | `FR-04` | Edge Case | Token-based `check_commands` never matches later arguments (`git log --grep=test` stays `general`) | `Pending` |
-| `AC-22` | `FR-04` | Happy Path | Log retention prunes oldest finished logs when exceeding `max_logs` or `max_total_mb` | `Pending` |
-| `AC-23` | `FR-04` | Edge Case | Config precedence follows CLI > `.faber-atlas.json` > global config (`FABER_USER_HOME`) > built-in defaults | `Pending` |
-| `AC-24` | `FR-04` | Edge Case | Lowering only `max_total_mb` (e.g. `5` MB) auto-adjusts default `max_capture_mb` to `5` MB without error | `Pending` |
-| `AC-25` | `FR-04` | Edge Case | Output exceeding `max_capture_mb` drains child pipe, preserves real exit code and tail, and emits `TRUNCATED_AT_CAPTURE_CAP` | `Pending` |
-| `AC-26` | `FR-04` | Edge Case | Huge 20 MB single-line JSON keeps peak resident memory under `64 MB`, caps log, and falls back to plain-text Preview Card | `Pending` |
-| `AC-27` | `FR-04` | Edge Case | Parallel runs never delete another active run's in-progress log during retention pruning | `Pending` |
-| `AC-28` | `FR-04` | Edge Case | Leftover partial log from a dead process is cleaned up on subsequent pruning | `Pending` |
-| `AC-29` | `FR-05` | Happy Path | Log Scout subagent groups cascading failures from an offloaded log into root causes | `Pending` |
-| `AC-30` | `FR-06` | Happy Path | Quiet Tests skill detects runner and proposes minimal flags without silent edits | `Pending` |
-| `AC-31` | `FR-07` | Happy Path | `faber-atlas init --preview` lists planned Output Hygiene changes without modifying files | `Pending` |
-| `AC-32` | `FR-07` | Happy Path | `faber-atlas init` wires Output Hygiene per engine without enabling the opt-in hook by default | `Pending` |
-| `AC-33` | `FR-07` | Happy Path | `faber-atlas init --undo` removes all Output Hygiene entries and restores backups cleanly | `Pending` |
-| `AC-34` | `FR-07` | Edge Case | Opt-in Claude Code hook wraps eligible commands and skips `FOO=1 cmd`, `cd x && cmd`, pipes, redirects, and already-wrapped commands | `Pending` |
-| `AC-35` | `FR-07` | Happy Path | Offloaded runs append closed-enum `hygiene` metrics (zero commands/paths) and display cumulative savings in `faber-atlas stats` | `Pending` |
-| `AC-36` | `FR-07` | Happy Path | `faber-atlas doctor` validates Output Hygiene config, `.faber-atlas/.gitignore`, retention/stale partial logs, and hook state | `Pending` |
-| `AC-37` | `FR-01` | Error Handling | Missing command after `faber-atlas hygiene run` prints usage help to stderr and exits `2` with no log file | `Pending` |
-| `AC-38` | `FR-01` | Error Handling | Non-existent binary exits `127` with a single-line error to stderr and writes no log file | `Pending` |
-| `AC-39` | `FR-01` | Error Handling | Unwritable `.faber-atlas/logs/` directory prints the in-memory Preview Card plus a warning and preserves child exit code | `Pending` |
-| `AC-40` | `FR-04` | Error Handling | Negative config threshold (e.g. `max_lines: -10`) fails fast naming the key without running the command | `Pending` |
-| `AC-41` | `FR-04` | Error Handling | Explicit `max_capture_mb > max_total_mb` fails fast naming both keys without running the command | `Pending` |
-| `AC-42` | `FR-04` | Happy Path | Built-in multi-token `check_commands` defaults match `cargo test` and colon-suffixed `npm run test:unit` | `Pending` |
-| `AC-43` | `FR-01` | Edge Case | Running in the home directory with no Git repo prints in-memory Preview Card + warning and creates no `~/.faber-atlas/` | `Pending` |
+| `AC-01` | `FR-01` | Happy Path | Small text output passes through directly (stdout+stderr interleaved) with zero disk writes | `Passing` |
+| `AC-02` | `FR-01` | Happy Path | ANSI escape codes are stripped and child exit code is preserved | `Passing` |
+| `AC-03` | `FR-01` | Edge Case | First run in a fresh unscanned repo resolves Git root and creates `.faber-atlas/.gitignore` before writing logs | `Passing` |
+| `AC-04` | `FR-01` | Edge Case | `SIGTERM` forwards signal, finalizes redacted partial log, prints `INTERRUPTED` card, and exits `143` | `Passing` |
+| `AC-05` | `FR-02` | Happy Path | Large passing check command returns 1-line PASS summary and saves full log | `Passing` |
+| `AC-06` | `FR-02` | Happy Path | Large plain-text query command with exit 0 returns clamped head/tail Preview Card | `Passing` |
+| `AC-07` | `FR-02` | Happy Path | Large failing command returns FAIL Preview Card with matching error lines and `max(10, preview_tail)` tail | `Passing` |
+| `AC-08` | `FR-02` | Happy Path | Large JSON output renders bounded shape + sample Preview Card (detected from stdout even with stderr warnings) | `Passing` |
+| `AC-09` | `FR-02` | Happy Path | Large NDJSON output renders first-line shape/sample plus total record count | `Passing` |
+| `AC-10` | `FR-02` | Happy Path | Large Markdown output (>= 2 ATX headings outside fences) renders heading outline + opening snippet | `Passing` |
+| `AC-11` | `FR-02` | Edge Case | Binary output (magic bytes or NUL in first 8 KB) is saved verbatim and renders a Binary Preview Card | `Passing` |
+| `AC-12` | `FR-02` | Edge Case | Invalid UTF-8 bytes without magic/NUL remain text with replacement preview and raw bytes saved | `Passing` |
+| `AC-13` | `FR-02` | Edge Case | Explicit `--mode check` overrides automatic check-command detection | `Passing` |
+| `AC-14` | `FR-02` | Edge Case | Long lines in Preview Card are clamped to `preview_line_chars` while full lines stay on disk | `Passing` |
+| `AC-15` | `FR-03` | Happy Path | Offloaded text logs and Preview Cards redact secrets and report the redaction count | `Passing` |
+| `AC-16` | `FR-03` | Happy Path | Small pass-through text output redacts secrets in memory with zero disk writes | `Passing` |
+| `AC-17` | `FR-03` | Edge Case | Forced mid-stream kill (`SIGKILL`) leaves zero unredacted secrets on disk | `Passing` |
+| `AC-18` | `FR-03` | Edge Case | Anchored secret rules preserve ordinary identifiers such as `cache_key=abc123` | `Passing` |
+| `AC-19` | `FR-03` | Edge Case | Redaction can be disabled explicitly via `--no-redact` | `Passing` |
+| `AC-20` | `FR-04` | Happy Path | Token-based `check_commands` matches custom executable and runner-prefixed checks (`./scripts/my-verify`, `npx vitest`) | `Passing` |
+| `AC-21` | `FR-04` | Edge Case | Token-based `check_commands` never matches later arguments (`git log --grep=test` stays `general`) | `Passing` |
+| `AC-22` | `FR-04` | Happy Path | Log retention prunes oldest finished logs when exceeding `max_logs` or `max_total_mb` | `Passing` |
+| `AC-23` | `FR-04` | Edge Case | Config precedence follows CLI > `.faber-atlas.json` > global config (`FABER_USER_HOME`) > built-in defaults | `Passing` |
+| `AC-24` | `FR-04` | Edge Case | Lowering only `max_total_mb` (e.g. `5` MB) auto-adjusts default `max_capture_mb` to `5` MB without error | `Passing` |
+| `AC-25` | `FR-04` | Edge Case | Output exceeding `max_capture_mb` drains child pipe, preserves real exit code and tail, and emits `TRUNCATED_AT_CAPTURE_CAP` | `Passing` |
+| `AC-26` | `FR-04` | Edge Case | Huge 20 MB single-line JSON keeps peak resident memory under `64 MB`, caps log, and falls back to plain-text Preview Card | `Passing (bounded growth; the absolute 64 MB depends on the Node build)` |
+| `AC-27` | `FR-04` | Edge Case | Parallel runs never delete another active run's in-progress log during retention pruning | `Passing` |
+| `AC-28` | `FR-04` | Edge Case | Leftover partial log from a dead process is cleaned up on subsequent pruning | `Passing` |
+| `AC-29` | `FR-05` | Happy Path | Log Scout subagent groups cascading failures from an offloaded log into root causes | `Passing (definition only; live agent run is manual)` |
+| `AC-30` | `FR-06` | Happy Path | Quiet Tests skill detects runner and proposes minimal flags without silent edits | `Passing (definition only; live agent run is manual)` |
+| `AC-31` | `FR-07` | Happy Path | `faber-atlas init --preview` lists planned Output Hygiene changes without modifying files | `Passing` |
+| `AC-32` | `FR-07` | Happy Path | `faber-atlas init` wires Output Hygiene per engine without enabling the opt-in hook by default | `Passing` |
+| `AC-33` | `FR-07` | Happy Path | `faber-atlas init --undo` removes all Output Hygiene entries and restores backups cleanly | `Passing` |
+| `AC-34` | `FR-07` | Edge Case | Opt-in Claude Code hook wraps eligible commands and skips `FOO=1 cmd`, `cd x && cmd`, pipes, redirects, and already-wrapped commands | `Passing` |
+| `AC-35` | `FR-07` | Happy Path | Offloaded runs append closed-enum `hygiene` metrics (zero commands/paths) and display cumulative savings in `faber-atlas stats` | `Passing` |
+| `AC-36` | `FR-07` | Happy Path | `faber-atlas doctor` validates Output Hygiene config, `.faber-atlas/.gitignore`, retention/stale partial logs, and hook state | `Passing` |
+| `AC-37` | `FR-01` | Error Handling | Missing command after `faber-atlas hygiene run` prints usage help to stderr and exits `2` with no log file | `Passing` |
+| `AC-38` | `FR-01` | Error Handling | Non-existent binary exits `127` with a single-line error to stderr and writes no log file | `Passing` |
+| `AC-39` | `FR-01` | Error Handling | Unwritable `.faber-atlas/logs/` directory prints the in-memory Preview Card plus a warning and preserves child exit code | `Passing` |
+| `AC-40` | `FR-04` | Error Handling | Negative config threshold (e.g. `max_lines: -10`) fails fast naming the key without running the command | `Passing` |
+| `AC-41` | `FR-04` | Error Handling | Explicit `max_capture_mb > max_total_mb` fails fast naming both keys without running the command | `Passing` |
+| `AC-42` | `FR-04` | Happy Path | Built-in multi-token `check_commands` defaults match `cargo test` and colon-suffixed `npm run test:unit` | `Passing` |
+| `AC-43` | `FR-01` | Edge Case | Running in the home directory with no Git repo prints in-memory Preview Card + warning and creates no `~/.faber-atlas/` | `Passing` |
 
 ---
 

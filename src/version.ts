@@ -12,3 +12,6 @@ export const OUTPUT_FILES = {
   topologyText: 'TopologyFULL.txt',
   structure: 'project_structure.md',
 } as const;
+
+/** The index folder ignores itself, so a scan or an offloaded log never leaves untracked files in git status. */
+export const SELF_IGNORE = '# Written by faber-atlas: this folder is a generated index.\n*\n';

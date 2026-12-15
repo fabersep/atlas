@@ -32,7 +32,7 @@ test('02/AC-01: init --preview inspects changes without modifying files', () => 
   const res = planOrApplyInit({ userHome: home, engines: ['claude-code'], preview: true });
   assert.equal(res.preview, true);
   assert.equal(res.applied, false);
-  assert.deepEqual(res.plans.map((p) => p.kind), ['mcp-config', 'scout-agent', 'rules', 'permissions']);
+  assert.deepEqual(res.plans.map((p) => p.kind), ['mcp-config', 'scout-agent', 'rules', 'permissions', 'hygiene-rules', 'log-scout-agent', 'quiet-tests-skill']);
   assert.equal(fs.readFileSync(claudeCfg, 'utf8'), initial);
   assert.equal(fs.existsSync(claudeScoutFilePath(home)), false);
 });

@@ -8,6 +8,7 @@ import { PACKS } from '../../packs/index.js';
 import { rankHubs } from '../graph/topology.js';
 import { checkLimits, health } from '../health/health.js';
 import { recordMcpMetric } from '../metrics/log.js';
+import { projectRootFrom } from '../projectRoot.js';
 import type { CodeMap, Topology } from '../model.js';
 import { readCodeMap, readTopology } from '../outputs.js';
 import { flow, impact, renderFlow } from '../queries/flow.js';
@@ -19,6 +20,8 @@ import { scan } from '../scan/scan.js';
 import { briefsText, neighborhoodList, neighborhoodText } from '../text/briefs.js';
 import { estimateTokens } from '../tokens.js';
 import { GENERATOR_VERSION } from '../version.js';
+
+export { projectRootFrom };
 
 /**
  * Thin zero-dependency stdio MCP server (`faber-atlas mcp`).
@@ -216,15 +219,6 @@ export const MCP_TOOLS = [
 export async function ensureFreshIndex(root: string, out: string): Promise<{ map: CodeMap; topology: Topology }> {
   const result = await scan({ root, out, packs: PACKS });
   return { map: result.map, topology: result.topology };
-}
-
-/** The nearest folder at or above `start` that holds `.git`; `start` itself when there is none. */
-export function projectRootFrom(start: string): string {
-  const begin = path.resolve(start);
-  for (let dir = begin; ; dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.git'))) return dir;
-    if (path.dirname(dir) === dir) return begin;
-  }
 }
 
 /** Atlas refuses to map the whole home folder or the file system root (an AI tool opened outside any project). */

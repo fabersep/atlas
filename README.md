@@ -41,6 +41,8 @@ Your assistant asks the map instead of searching blindly:
 3. **"What breaks if I change this?"** `impact` lists every caller, every web route and job that reaches that code, and the tests to update.
 4. **Automatic enrichment, zero friction.** `init` installs lightweight, non-blocking hooks: in **Claude Code**, whenever the assistant runs `Grep` on code, Atlas attaches matching structural symbols and call/event/job links alongside the result; in **Antigravity**, a `PreInvocation` hook injects a compact routing reminder when Scout is installed (or structural Atlas matches when Scout is disabled) before the first tool call. Nothing is blocked, and the assistant can skip reading whole files.
 
+5. **Long command output stays out of the conversation.** `faber-atlas hygiene run -- npm test` prints small output as is, turns a passing test run into one `PASS` line, and replaces any other large output with a short preview card, while the full output (secrets redacted) is saved under `.faber-atlas/logs/` for the assistant to grep, or for a cheap read-only `atlas-log-scout` helper to diagnose.
+
 Atlas also sets up an optional **Scout** helper (`haiku` in Claude Code, `flash` in Antigravity): your main model hands it the looking-up and gets back only the files and lines that matter. In our Claude Code measurement it cut the cost of code questions by 45%, but the answer took about twice as long (below).
 
 ## Why you can trust it

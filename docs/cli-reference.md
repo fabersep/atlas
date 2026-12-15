@@ -12,20 +12,40 @@ All query commands read artifacts from `--out` (default `./.faber-atlas`) withou
 
 ```bash
 # Auto-detect engines, wire MCP + default Scout (with .bak backups)
-faber-atlas init [--root <dir>] [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--agents-md]
+faber-atlas init [--root <dir>] [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--output-hook] [--agents-md]
 faber-atlas init --preview          # dry-run diff without writing
 faber-atlas init --undo             # cleanly remove Atlas MCP, Scout & managed blocks
 
 # Inspect or change Scout model & effort
 faber-atlas scout [--root <dir>] [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
 
-# Read-only health check (Node >= 20, index schema/freshness, parse errors, .gitignore, metrics)
+# Read-only health check (Node >= 20, index schema/freshness, parse errors, .gitignore, metrics, Output Hygiene)
 faber-atlas doctor [<folder>] [--out <dir>] [--json]
 
 # Privacy-first local stats (zero telemetry, zero paths/code)
 faber-atlas stats [--out <dir>] [--days <30>] [--json]
 faber-atlas stats --share           # anonymized Markdown benchmark card
 ```
+
+### Output Hygiene (CLI only, never an MCP tool)
+
+```bash
+# Run a command without a shell (stdin closed) and keep large output out of the agent's context
+faber-atlas hygiene run [--mode auto|check|general] [--no-redact] [--max-lines <40>] [--max-bytes <4096>] \
+  [--preview-head <5>] [--preview-tail <5>] [--preview-line-chars <200>] [--max-logs <20>] \
+  [--max-total-mb <20>] [--max-capture-mb <min(10, max-total-mb)>] -- <command> [args...]
+```
+
+- **Small output** (at most `max_lines` lines and `max_bytes` bytes): printed as is, ANSI codes stripped and secrets redacted, nothing written to disk.
+- **Large output:** saved to `<git root>/.faber-atlas/logs/<UTC time>-<pid>-<seq>-<slug>.<log|json|md|png|...>` (the folder ignores itself in git). A check command (built-in list such as `npm test`, `vitest`, `pytest`, `cargo test`, `go test`, `flutter test`, or your `check_commands`, or `--mode check`) that exits `0` prints one line: `PASS | exit=0 | <lines> | <size> | <time> | <command> | log: <path>`. Everything else prints a Preview Card: a header (`OUTPUT OFFLOADED`, `FAIL (OFFLOADED)` or `INTERRUPTED`, exit code, content kind, size, redaction count, `TRUNCATED_AT_CAPTURE_CAP`, saved path) and a body that fits the content: head and tail lines (plus up to 10 matching error lines on failure), a JSON shape and sample, NDJSON record count and first record, a Markdown outline, or a binary file type.
+- **Exit codes:** the command's own (`128 + signal` when it is killed or interrupted), `2` for a usage or config error, `127` when the command cannot be found.
+- **Config:** flags > repo-root `.faber-atlas.json` > `$FABER_USER_HOME/.faber/atlas/config.json` (else `~/.faber/atlas/config.json`) > defaults. Keys: `max_lines`, `max_bytes`, `preview_head`, `preview_tail`, `preview_line_chars`, `max_logs`, `max_total_mb`, `max_capture_mb`, `redact_secrets`, `check_commands`. `check_commands` entries extend the built-in list; `"!name"` removes a built-in entry.
+
+```json
+{ "max_lines": 60, "check_commands": ["my-verify", "make e2e"] }
+```
+
+`faber-atlas hygiene hook` is the opt-in Claude Code `PreToolUse` hook for Bash that `init --output-hook` installs: it wraps a single plain command in `faber-atlas hygiene run --` and leaves commands with env prefixes, `cd` chains, pipes, redirects, subshells, interactive tools or an existing wrapper untouched. The wrapped command needs `faber-atlas` on your `PATH` (`npm install -g @fabersep/atlas`).
 
 ### Scanning & Structural Queries
 
@@ -75,8 +95,10 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 | :--- | :--- | :--- |
 | Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), `mcp__faber-atlas` in `permissions.allow` (`--no-allow` skips it), and a `PreToolUse` `Grep` enrich hook (`faber-atlas pre-grep`, `--no-hooks` skips it) in `~/.claude/settings.json` |
 | Antigravity | `~/.gemini/config/mcp_config.json` | a block in `~/.gemini/GEMINI.md`, and a `PreInvocation` enrich hook (`faber-atlas pre-invoke`, `--no-hooks` skips it) under `"faber-atlas"` in `~/.gemini/config/hooks.json` |
-| Cursor | `~/.cursor/mcp.json` | (none: the main model uses the tools) |
+| Cursor | `~/.cursor/mcp.json` | (none: the main model uses the tools; `init` prints the Output Hygiene rule to paste into Cursor Settings > Rules) |
 | Claude Desktop (`--engine claude-desktop`) | `claude_desktop_config.json`, with `--root <folder>` | (none) |
+
+Output Hygiene adds, for Claude Code: an Output Hygiene block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), the read-only `~/.claude/agents/atlas-log-scout.md` agent (with the Scout's model and effort; `--no-scout` skips it), the `~/.claude/skills/atlas-quiet-tests/SKILL.md` skill, and with `--output-hook` only, a `PreToolUse` `Bash` hook (`faber-atlas hygiene hook`) in `~/.claude/settings.json`. For Antigravity: an Output Hygiene block (with the `atlas-log-scout` subagent and the quiet-tests steps) in `~/.gemini/GEMINI.md`. For Cursor and Codex, `init` prints the rule to add by hand. `init --undo` removes all of them.
 
 The entries carry no project path. The server works out which project to map each time a tool starts it: the workspace the tool reports (MCP `roots/list`), otherwise the git root above the folder the tool started in. It refuses to map your whole home folder. A tool that starts the server outside the project (the Antigravity app starts it in `/`) names the project per call: every MCP tool takes an optional `root` (absolute path), and the Scout instructions tell the agent to pass it. The server logs its start folder and the client's roots to stderr (the tool's MCP log). Claude Desktop has no project folder, so its entry is pinned with `--root`.
 

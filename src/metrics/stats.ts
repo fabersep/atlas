@@ -3,7 +3,7 @@ import { readCodeMap, readTopology } from '../outputs.js';
 import { renderMap } from '../queries/map.js';
 import { estimateTokens } from '../tokens.js';
 import { GENERATOR_VERSION } from '../version.js';
-import { readMetrics, type McpCallMetricEvent, type ScanMetricEvent } from './log.js';
+import { readMetrics, type HygieneMetricEvent, type McpCallMetricEvent, type ScanMetricEvent } from './log.js';
 
 export interface AtlasStats {
   generatorVersion: string;
@@ -36,6 +36,33 @@ export interface AtlasStats {
     mcpByTool: Record<string, number>;
     medianMcpLatencyMs: number | null;
     medianMcpResponseTokens: number | null;
+  };
+  /** Output Hygiene savings: output kept out of the agent's context by offloaded `hygiene run`s (05/FR-07). */
+  hygiene: {
+    runs: number;
+    passLines: number;
+    rawLines: number;
+    rawBytes: number;
+    emittedBytes: number;
+    savedBytes: number;
+    savedPct: number;
+    redactions: number;
+  };
+}
+
+function hygieneStats(events: HygieneMetricEvent[]): AtlasStats['hygiene'] {
+  const sum = (f: (e: HygieneMetricEvent) => number) => events.reduce((s, e) => s + f(e), 0);
+  const rawBytes = sum((e) => e.rawBytes);
+  const emittedBytes = sum((e) => e.emittedBytes);
+  return {
+    runs: events.length,
+    passLines: events.filter((e) => e.outcome === 'pass_line').length,
+    rawLines: sum((e) => e.rawLines),
+    rawBytes,
+    emittedBytes,
+    savedBytes: Math.max(0, rawBytes - emittedBytes),
+    savedPct: pctReduction(rawBytes, Math.min(rawBytes, emittedBytes)),
+    redactions: sum((e) => e.redactions),
   };
 }
 
@@ -131,6 +158,7 @@ export function computeStats(out: string, options: { days?: number; nowMs?: numb
       medianMcpLatencyMs: median(mcpCalls.map((c) => c.durationMs)),
       medianMcpResponseTokens: median(mcpCalls.map((c) => c.responseTokens)),
     },
+    hygiene: hygieneStats(events.filter((e): e is HygieneMetricEvent => e.event === 'hygiene')),
   };
 }
 
@@ -175,6 +203,15 @@ export function formatStats(stats: AtlasStats): string {
     lines.push(`  Tools used:       ${tools.map(([t, n]) => `${t}=${n}`).join(', ')}`);
   }
 
+  const hy = stats.hygiene;
+  if (hy.runs > 0) {
+    lines.push(
+      `  Output Hygiene:   ${hy.runs} offloaded runs (${hy.passLines} one-line PASS) | ${fmtNum(hy.rawLines)} lines, ` +
+        `${fmtNum(hy.rawBytes)} bytes kept out of context -> ${fmtNum(hy.emittedBytes)} bytes shown (-${hy.savedPct}%)` +
+        (hy.redactions ? ` | ${hy.redactions} secrets redacted` : ''),
+    );
+  }
+
   return lines.join('\n');
 }
 
@@ -213,6 +250,9 @@ export function formatShareCard(stats: AtlasStats): string {
     );
   }
 
+  if (stats.hygiene.runs > 0) {
+    rows.push(`| Output Hygiene (${stats.windowDays}d) | ${fmtNum(stats.hygiene.runs)} runs, ${fmtNum(stats.hygiene.rawBytes)} → ${fmtNum(stats.hygiene.emittedBytes)} bytes (**-${stats.hygiene.savedPct}%**) |`);
+  }
   rows.push('');
   rows.push('_Generated 100% locally with `faber-atlas stats --share` — zero telemetry, no paths or code included._');
   return rows.join('\n');

@@ -2,7 +2,7 @@
 id: atlas.master_prd
 type: master_prd
 status: verified
-last_updated: 2026-11-27
+last_updated: 2026-12-15
 ---
 
 # FaberSEP Atlas — Master Product Requirements Document (PRD)
@@ -14,7 +14,7 @@ last_updated: 2026-11-27
 ## 1. Executive Summary & Vision
 
 ### 1.1 What is FaberSEP Atlas?
-FaberSEP Atlas (`@fabersep/atlas`) is an open-source (Apache-2.0), local-only codebase intelligence engine, CLI (`faber-atlas`), and stdio MCP server for AI coding agents. It turns any supported repository into a deterministic, token-budgeted structural map: layered zoom views, declaration briefs, import neighborhoods, downstream execution flows, upstream impact trees, dependency hubs, code health reports, and privacy-first local efficiency stats.
+FaberSEP Atlas (`@fabersep/atlas`) is an open-source (Apache-2.0), local-only codebase intelligence engine, CLI (`faber-atlas`), and stdio MCP server for AI coding agents. It turns any supported repository into a deterministic, token-budgeted structural map: layered zoom views, declaration briefs, import neighborhoods, downstream execution flows, upstream impact trees, dependency hubs, code health reports, and privacy-first local efficiency stats. Alongside this code discovery, **Output Hygiene** keeps large command output (test runs, builds, CI logs, big query results) out of the agent's context: a deterministic wrapper saves it losslessly on disk and returns a one-line `PASS` or a short content-aware preview.
 
 ### 1.2 Core Value Proposition
 - **For AI Coding Agents & Developers:** Replaces noisy multi-turn grep loops and full-file reads with deterministic structural queries that cut primary-model token usage and latency while improving edit accuracy.
@@ -32,7 +32,8 @@ AI coding agents waste significant tokens and turns exploring medium-to-large co
 - **Pillar 1 (Progressive Structural Zoom):** Navigate from high-level folder roles (`--zoom 0`, ~200 tokens) to files & top-level declarations (`--zoom 1`) to compact method maps (`--zoom 2`), briefs, and token-budgeted neighborhoods.
 - **Pillar 2 (Execution Flow & Impact Awareness):** Trace downstream calls, interface implementations, and async bridges (events, jobs, MediatR) with `flow`, and trace upstream callers and entrypoints with `impact`.
 - **Pillar 3 (Drop-In Multi-Agent MCP & Auto-Freshness):** One-command `faber-atlas init` wires the stdio MCP server across Claude Code, Antigravity, Cursor, and Claude Desktop; every MCP query incrementally rescans changed files in milliseconds.
-- **Pillar 4 (Privacy-First Local Measurement):** Built-in `doctor`, `stats`, and anonymized `stats --share` let users verify token reduction, scan speed, and MCP usage 100% locally with zero telemetry.
+- **Pillar 4 (Output Hygiene):** `faber-atlas hygiene run -- <command>` passes small output through, collapses passing check commands to one line, and replaces other large output with a Preview Card while the full redacted output is saved under `.faber-atlas/logs/`; a cheap read-only `atlas-log-scout` diagnoses large failures and an `atlas-quiet-tests` skill quiets runners at the source.
+- **Pillar 5 (Privacy-First Local Measurement):** Built-in `doctor`, `stats`, and anonymized `stats --share` let users verify token reduction, scan speed, and MCP usage 100% locally with zero telemetry.
 
 ---
 
@@ -78,6 +79,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Core Scanner, Layered Map, Flow/Impact, Health & MCP** | Implemented | `docs/features/01-core-atlas/prd.md` | Incremental Tree-sitter scan (6 packs), `--zoom 0|1|2`, AST signals, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`, `health-compare`, stdio MCP |
 | **Multi-Agent Init, Doctor & Privacy-First Stats/Share** | In Progress | `docs/features/02-init-stats-and-doctor/prd.md` | Preview/apply/undo `init`, read-only `doctor`, local `metrics.jsonl`, `stats`, and anonymized `stats --share` card |
+| **Output Hygiene (Wrapper, Log Scout, Quiet Tests)** | Implemented (spec in review) | `docs/features/05-output-hygiene/prd.md` | CLI-only `hygiene run` wrapper with lossless redacted logs, content-aware Preview Cards, `atlas-log-scout`, `atlas-quiet-tests`, opt-in Claude Code hook, `stats` savings and `doctor` checks |
 | **Python Language Pack** | Planned | Tracked separately (Board #397) | Tree-sitter Python grammar, module resolution, AST signals, flow/impact |
 
 ---
@@ -85,7 +87,7 @@ flowchart LR
 ## 6. Constraints & Operating Boundaries
 
 - **Runtime / Platform Constraints:** Node.js `>=20`, macOS / Linux / Windows, 100% offline execution.
-- **Privacy & Security Guarantees:** Zero telemetry, zero network calls, secret files excluded by default, zero code/paths/symbols in local metrics or shareable cards.
+- **Privacy & Security Guarantees:** Zero telemetry, zero network calls, secret files excluded by default, zero code/paths/symbols/commands in local metrics or shareable cards; Output Hygiene redacts secrets before anything reaches disk, and command execution (`hygiene run`) is CLI-only, never an MCP tool.
 - **Packaging / Distribution:** Published to npm as `@fabersep/atlas` (Apache-2.0) and released on GitHub under `fabersep/atlas`.
 
 ---

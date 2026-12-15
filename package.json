@@ -26,7 +26,7 @@
   ],
   "type": "module",
   "bin": {
-    "faber-atlas": "dist/src/cli.js"
+    "faber-atlas": "dist/src/bin.js"
   },
   "exports": {
     ".": "./dist/src/index.js"
@@ -52,7 +52,7 @@
     "prepublishOnly": "npm run build",
     "test": "npm run build && node --test dist/test/*.test.js",
     "golden:update": "npm run build && node dist/test/updateGolden.js",
-    "faber-atlas": "node dist/src/cli.js"
+    "faber-atlas": "node dist/src/bin.js"
   },
   "dependencies": {
     "ignore": "7.0.12",

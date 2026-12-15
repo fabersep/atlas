@@ -35,7 +35,22 @@ export interface McpCallMetricEvent {
   ok: boolean;
 }
 
-export type MetricEvent = ScanMetricEvent | McpCallMetricEvent;
+/** One offloaded `hygiene run` (05/FR-07): closed enums and counters only, never commands, paths or output. */
+export interface HygieneMetricEvent {
+  ts: string;
+  event: 'hygiene';
+  mode: 'check' | 'general';
+  outcome: 'pass_line' | 'card' | 'fail_card' | 'interrupted';
+  kind: 'text' | 'json' | 'ndjson' | 'markdown' | 'binary';
+  rawLines: number;
+  rawBytes: number;
+  emittedLines: number;
+  emittedBytes: number;
+  redactions: number;
+  durationMs: number;
+}
+
+export type MetricEvent = ScanMetricEvent | McpCallMetricEvent | HygieneMetricEvent;
 
 export function metricsPath(out: string): string {
   return path.join(out, METRICS_FILE);
@@ -123,6 +138,10 @@ export function recordMcpMetric(
     },
     now.getTime(),
   );
+}
+
+export function recordHygieneMetric(out: string, data: Omit<HygieneMetricEvent, 'ts' | 'event'>, now = new Date()): void {
+  appendMetric(out, { ts: now.toISOString(), event: 'hygiene', ...data }, now.getTime());
 }
 
 export function readMetrics(out: string, days = 30, nowMs = Date.now()): MetricEvent[] {
