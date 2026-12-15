@@ -2,6 +2,7 @@
 
 export const HYGIENE_BLOCK_START = '<!-- faber-atlas-hygiene:start -->';
 export const HYGIENE_BLOCK_END = '<!-- faber-atlas-hygiene:end -->';
+export const HYGIENE_MANAGED_MARKER = '<!-- faber-atlas-managed -->';
 
 const RUN_RULE =
   'Run tests, builds, linters, type checks, CI log fetches and any other command that may print a lot as `faber-atlas hygiene run -- <command> [args...]` (`npx -y @fabersep/atlas hygiene run -- ...` when `faber-atlas` is not installed). Wrap single commands only; run pipes, redirects and `cd x && ...` chains as they are. Small output prints unchanged; a passing check prints one `PASS` line; large output prints a Preview Card and the full output is saved under `.faber-atlas/logs/`. From a Preview Card, grep or read the exact lines you need from the saved file instead of running the command again.';
@@ -44,6 +45,8 @@ export function renderLogScoutAgent(model = 'haiku', effort = 'low'): string {
     '',
     '## Protocol',
     ...LOG_SCOUT_PROTOCOL,
+    '',
+    HYGIENE_MANAGED_MARKER,
     '',
   ].join('\n');
 }
@@ -90,6 +93,8 @@ export function renderQuietTestsSkill(): string {
     '   Prefer a new script (for example `test:agent`) or a documented command over changing the default one, so normal human output stays as it is. For an unknown runner, suggest manual quiet flags instead of guessing edits.',
     '3. **Ask first.** Show the exact changes and wait for the user\'s yes before editing any config or script. Make no silent edits.',
     '4. **Apply and record.** After a yes, apply only the agreed changes and tell the user which commands to use in agent runs (run them through `faber-atlas hygiene run --`).',
+    '',
+    HYGIENE_MANAGED_MARKER,
     '',
   ].join('\n');
 }

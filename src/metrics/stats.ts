@@ -51,12 +51,18 @@ export interface AtlasStats {
 }
 
 function hygieneStats(events: HygieneMetricEvent[]): AtlasStats['hygiene'] {
-  const sum = (f: (e: HygieneMetricEvent) => number) => events.reduce((s, e) => s + f(e), 0);
+  const valid = events.filter((e) =>
+    typeof e.rawBytes === 'number' && Number.isFinite(e.rawBytes) && e.rawBytes >= 0 &&
+    typeof e.emittedBytes === 'number' && Number.isFinite(e.emittedBytes) && e.emittedBytes >= 0 &&
+    typeof e.rawLines === 'number' && Number.isFinite(e.rawLines) && e.rawLines >= 0 &&
+    typeof e.redactions === 'number' && Number.isFinite(e.redactions) && e.redactions >= 0,
+  );
+  const sum = (f: (e: HygieneMetricEvent) => number) => valid.reduce((s, e) => s + f(e), 0);
   const rawBytes = sum((e) => e.rawBytes);
   const emittedBytes = sum((e) => e.emittedBytes);
   return {
-    runs: events.length,
-    passLines: events.filter((e) => e.outcome === 'pass_line').length,
+    runs: valid.length,
+    passLines: valid.filter((e) => e.outcome === 'pass_line').length,
     rawLines: sum((e) => e.rawLines),
     rawBytes,
     emittedBytes,

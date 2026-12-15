@@ -6,7 +6,7 @@ import { formatBytes } from './card.js';
 import { HygieneConfigError, loadHygieneConfig, type HygieneConfig } from './config.js';
 import { HYGIENE_HOOK_MARK } from './hook.js';
 import { claudeSettingsFile } from './initPlans.js';
-import { listLogs } from './logs.js';
+import { isGitIgnoredByAtlas, listLogs } from './logs.js';
 
 /** Read-only Output Hygiene checks for `faber-atlas doctor` (05/FR-07): config, `.gitignore`, logs, opt-in hook. */
 
@@ -23,10 +23,10 @@ function configCheck(root: string): { check: DoctorCheck; config?: HygieneConfig
 function gitignoreCheck(out: string, logs: string): DoctorCheck {
   if (!fs.existsSync(logs)) return { id: 'hygiene-gitignore', status: 'PASS', message: 'No offloaded logs yet; .faber-atlas/ gets its own .gitignore before the first one.' };
   const ignore = path.join(out, '.gitignore');
-  const ok = fs.existsSync(ignore) && fs.readFileSync(ignore, 'utf8').split('\n').some((l) => l.trim() === '*');
+  const ok = isGitIgnoredByAtlas(out);
   return ok
     ? { id: 'hygiene-gitignore', status: 'PASS', message: 'Offloaded logs are ignored by git (.faber-atlas/.gitignore).' }
-    : { id: 'hygiene-gitignore', status: 'FAIL', message: `${ignore} is missing or does not ignore "*": offloaded logs could be committed.` };
+    : { id: 'hygiene-gitignore', status: 'FAIL', message: `${ignore} is missing or does not effectively ignore logs: offloaded logs could be committed.` };
 }
 
 function logsCheck(logs: string, config?: HygieneConfig): DoctorCheck {
@@ -41,7 +41,12 @@ function logsCheck(logs: string, config?: HygieneConfig): DoctorCheck {
 
 function hookCheck(userHome: string): DoctorCheck {
   const file = claudeSettingsFile(userHome);
-  const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  let raw = '';
+  try {
+    if (fs.existsSync(file)) raw = fs.readFileSync(file, 'utf8');
+  } catch {
+    return { id: 'hygiene-hook', status: 'PASS', message: 'Opt-in Claude Code Output Hygiene hook status unavailable (settings file unreadable).' };
+  }
   return raw.includes(HYGIENE_HOOK_MARK)
     ? { id: 'hygiene-hook', status: 'PASS', message: 'Opt-in Claude Code Output Hygiene hook is on (plain Bash commands run through "hygiene run").' }
     : { id: 'hygiene-hook', status: 'PASS', message: 'Opt-in Claude Code Output Hygiene hook is off ("faber-atlas init --output-hook" turns it on).' };

@@ -1,9 +1,11 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import { parseConfig, removeBlock, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
+import { BACKUP_SUFFIX, parseConfig, removeBlock, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
 import { defaultScoutEffort, defaultScoutModel } from '../init/scout.js';
 import {
   HYGIENE_BLOCK_END,
   HYGIENE_BLOCK_START,
+  HYGIENE_MANAGED_MARKER,
   manualHygieneNote,
   renderAntigravityHygieneBlock,
   renderClaudeHygieneBlock,
@@ -32,14 +34,24 @@ export const logScoutPath = (home: string) => path.join(home, '.claude', 'agents
 export const quietTestsSkillPath = (home: string) => path.join(home, '.claude', 'skills', 'atlas-quiet-tests', 'SKILL.md');
 export const claudeSettingsFile = (home: string) => path.join(home, '.claude', 'settings.json');
 
-function filePlan(filePath: string, kind: FilePlan['kind'], undo: boolean, content: string, read: PlannedReader): FilePlan {
+function filePlan(filePath: string, kind: FilePlan['kind'], undo: boolean, content: string, read: PlannedReader, notes: string[]): FilePlan {
   const before = read(filePath);
-  const after = undo ? '' : content;
-  return {
-    filePath, kind, engine: 'claude-code', before, after,
-    changed: undo ? before !== null : before !== after,
-    ...(undo && before !== null ? { deleted: true } : {}),
-  };
+  if (!undo) {
+    return { filePath, kind, engine: 'claude-code', before, after: content, changed: before !== content };
+  }
+  if (before === null) {
+    return { filePath, kind, engine: 'claude-code', before: null, after: '', changed: false };
+  }
+  const bakPath = `${filePath}${BACKUP_SUFFIX}`;
+  if (fs.existsSync(bakPath)) {
+    const restored = fs.readFileSync(bakPath, 'utf8');
+    return { filePath, kind, engine: 'claude-code', before, after: restored, changed: before !== restored, restoreBackupPath: bakPath };
+  }
+  if (before.includes(HYGIENE_MANAGED_MARKER)) {
+    return { filePath, kind, engine: 'claude-code', before, after: '', changed: true, deleted: true };
+  }
+  notes.push(`Kept ${filePath} during undo because it is not managed by Atlas and has no backup.`);
+  return { filePath, kind, engine: 'claude-code', before, after: before, changed: false };
 }
 
 function blockPlan(filePath: string, engine: EngineName, undo: boolean, block: string, read: PlannedReader): FilePlan {
@@ -52,8 +64,8 @@ function blockPlan(filePath: string, engine: EngineName, undo: boolean, block: s
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isHygieneGroup = (g: unknown) =>
-  isObject(g) && Array.isArray(g.hooks) && g.hooks.some((h) => isObject(h) && typeof h.command === 'string' && h.command.includes(HYGIENE_HOOK_MARK));
+const isHygieneHookEntry = (h: unknown) => isObject(h) && typeof h.command === 'string' && h.command.includes(HYGIENE_HOOK_MARK);
+const isHygieneGroup = (g: unknown) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some(isHygieneHookEntry);
 
 /** The opt-in Bash `PreToolUse` hook in Claude Code's settings: added with `--output-hook`, removed by undo. */
 export function editOutputHook(before: string | null, obj: Json, undo: boolean): string {
@@ -61,7 +73,14 @@ export function editOutputHook(before: string | null, obj: Json, undo: boolean):
   const groups = Array.isArray(hooks.PreToolUse) ? (hooks.PreToolUse as unknown[]) : [];
   const has = groups.some(isHygieneGroup);
   if (undo ? !has : has) return before ?? '';
-  const next = undo ? groups.filter((g) => !isHygieneGroup(g)) : [...groups, { matcher: 'Bash', hooks: [{ type: 'command', command: HYGIENE_HOOK_COMMAND, timeout: 10 }] }];
+  const next = undo
+    ? groups.flatMap((g) => {
+        if (!isObject(g) || !Array.isArray(g.hooks)) return [g];
+        const kept = g.hooks.filter((h) => !isHygieneHookEntry(h));
+        if (kept.length === g.hooks.length) return [g];
+        return kept.length > 0 ? [{ ...g, hooks: kept }] : [];
+      })
+    : [...groups, { matcher: 'Bash', hooks: [{ type: 'command', command: HYGIENE_HOOK_COMMAND, timeout: 10 }] }];
   if (next.length) hooks.PreToolUse = next;
   else delete hooks.PreToolUse;
   if (Object.keys(hooks).length) obj.hooks = hooks;
@@ -72,8 +91,8 @@ export function editOutputHook(before: string | null, obj: Json, undo: boolean):
 function claudePlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]): FilePlan[] {
   const plans: FilePlan[] = [];
   if (o.rules || o.undo) plans.push(blockPlan(path.join(o.userHome, '.claude', 'CLAUDE.md'), 'claude-code', o.undo, renderClaudeHygieneBlock({ scout: o.scout }), read));
-  if (o.scout || o.undo) plans.push(filePlan(logScoutPath(o.userHome), 'log-scout-agent', o.undo, renderLogScoutAgent(o.scoutModel ?? defaultScoutModel('claude-code'), o.scoutEffort ?? defaultScoutEffort('claude-code')), read));
-  plans.push(filePlan(quietTestsSkillPath(o.userHome), 'quiet-tests-skill', o.undo, renderQuietTestsSkill(), read));
+  if (o.scout || o.undo) plans.push(filePlan(logScoutPath(o.userHome), 'log-scout-agent', o.undo, renderLogScoutAgent(o.scoutModel ?? defaultScoutModel('claude-code'), o.scoutEffort ?? defaultScoutEffort('claude-code')), read, notes));
+  plans.push(filePlan(quietTestsSkillPath(o.userHome), 'quiet-tests-skill', o.undo, renderQuietTestsSkill(), read, notes));
   if (!o.outputHook && !o.undo) return plans;
   const file = claudeSettingsFile(o.userHome);
   const before = read(file);

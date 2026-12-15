@@ -46,6 +46,7 @@ export interface FilePlan {
   changed: boolean;
   deleted?: boolean;
   backupPath?: string;
+  restoreBackupPath?: string;
 }
 
 export interface InitOptions {
@@ -117,6 +118,38 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
       gap: true,
     },
   };
+}
+
+export const ALL_ENGINES: EngineName[] = ['claude-code', 'antigravity', 'cursor', 'claude-desktop', 'codex'];
+
+export function detectInstalledEngines(userHome: string): EngineName[] {
+  const detected: EngineName[] = [];
+  if (fs.existsSync(path.join(userHome, '.claude'))) detected.push('claude-code');
+  if (fs.existsSync(path.join(userHome, '.gemini'))) detected.push('antigravity');
+  if (fs.existsSync(path.join(userHome, '.cursor'))) detected.push('cursor');
+  const desktopFile = getEngineSpecs()['claude-desktop'].mcpConfigFile?.(userHome);
+  if (desktopFile && fs.existsSync(path.dirname(desktopFile))) detected.push('claude-desktop');
+  if (fs.existsSync(path.join(userHome, '.codex'))) detected.push('codex');
+  return detected;
+}
+
+/** Parses interactive tool selection input: empty (Enter) selects all detected, numbers pick from list, `q`/`n` cancels. */
+export function parseEngineSelection(input: string, detected: EngineName[], all: EngineName[] = ALL_ENGINES): EngineName[] | null {
+  const trimmed = input.trim().toLowerCase();
+  if (trimmed === 'q' || trimmed === 'quit' || trimmed === 'n' || trimmed === 'no') return null;
+  if (!trimmed || trimmed === 'all' || trimmed === 'a') return detected.length > 0 ? detected : ['claude-code'];
+  const picked: EngineName[] = [];
+  for (const part of trimmed.split(/[\s,]+/)) {
+    if (!part) continue;
+    const idx = Number(part);
+    if (Number.isInteger(idx) && idx >= 1 && idx <= all.length) {
+      const eng = all[idx - 1];
+      if (!picked.includes(eng)) picked.push(eng);
+    } else if (all.includes(part as EngineName) && !picked.includes(part as EngineName)) {
+      picked.push(part as EngineName);
+    }
+  }
+  return picked.length > 0 ? picked : null;
 }
 
 export function detectTargetEngines(userHome: string, requested?: EngineName[]): EngineName[] {
@@ -598,6 +631,9 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
         }
       }
       fs.writeFileSync(p.filePath, p.after, 'utf8');
+      if (undo && p.restoreBackupPath && fs.existsSync(p.restoreBackupPath)) {
+        fs.unlinkSync(p.restoreBackupPath);
+      }
       written.add(p.filePath);
     }
   }

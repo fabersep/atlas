@@ -33,16 +33,36 @@ export interface RunIo {
 const SIGNALS = ['SIGINT', 'SIGTERM'] as const;
 const signalExit = (sig: NodeJS.Signals) => 128 + (os.constants.signals[sig] ?? 0);
 
-/** Windows `.cmd`/`.bat` shims (npm, npx, pnpm) cannot be spawned without `cmd.exe`; everything else is spawned directly. */
-function spawnTarget(argv: string[]): ChildProcess {
+/** Resolves a Windows Node.js `.cmd` shim (npm, npx, pnpm, yarn, etc.) to its JS entrypoint without invoking cmd.exe. */
+export function resolveWindowsCmdShim(cmdFile: string): string | null {
+  try {
+    const content = fs.readFileSync(cmdFile, 'utf8');
+    const m = /"(?:%dp0%|%~dp0)[\\/]*([^"\r\n]+\.(?:cjs|mjs|js))"/i.exec(content);
+    if (!m) return null;
+    const candidate = path.resolve(path.dirname(cmdFile), m[1].replace(/\\/g, path.sep));
+    return fs.existsSync(candidate) && fs.statSync(candidate).isFile() ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Spawns without a shell; on Windows, resolves Node `.cmd` shims directly to `node <script>` and rejects raw batch files. */
+function spawnTarget(argv: string[]): { child: ChildProcess } | { error: NodeJS.ErrnoException } {
   const opts = { stdio: ['ignore', 'pipe', 'pipe'] as ('ignore' | 'pipe')[], windowsHide: true };
-  if (process.platform !== 'win32') return spawn(argv[0], argv.slice(1), opts);
-  const exts = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';');
-  const dirs = path.isAbsolute(argv[0]) || argv[0].includes('\\') ? [''] : (process.env.PATH ?? '').split(';');
-  const found = dirs.flatMap((d) => ['', ...exts].map((e) => path.join(d, argv[0] + e))).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-  if (!found || !/\.(cmd|bat)$/i.test(found)) return spawn(found ?? argv[0], argv.slice(1), opts);
-  const quote = (a: string) => `"${a.replace(/"/g, '""')}"`;
-  return spawn([found, ...argv.slice(1)].map(quote).join(' '), { ...opts, shell: true });
+  try {
+    if (process.platform !== 'win32') return { child: spawn(argv[0], argv.slice(1), opts) };
+    const exts = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';');
+    const dirs = path.isAbsolute(argv[0]) || argv[0].includes('\\') ? [''] : (process.env.PATH ?? '').split(';');
+    const found = dirs.flatMap((d) => ['', ...exts].map((e) => path.join(d, argv[0] + e))).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
+    if (!found || !/\.(cmd|bat)$/i.test(found)) return { child: spawn(found ?? argv[0], argv.slice(1), opts) };
+    const jsEntry = resolveWindowsCmdShim(found);
+    if (jsEntry) return { child: spawn(process.execPath, [jsEntry, ...argv.slice(1)], opts) };
+    const err = new Error(`Refusing to execute Windows batch script via shell: ${found}`) as NodeJS.ErrnoException;
+    err.code = 'EACCES';
+    return { error: err };
+  } catch (err) {
+    return { error: err as NodeJS.ErrnoException };
+  }
 }
 
 const COLLECT_EVERY = 2 * 1024 * 1024;
@@ -64,7 +84,7 @@ function pipeCollector(): (bytes: number) => void {
 }
 
 function commandLabel(argv: string[], redact: boolean): string {
-  const text = new Redactor(redact).redact(argv.join(' '), false);
+  const text = new Redactor(redact).redactArgs(argv).join(' ');
   return displayLine(text, 80);
 }
 
@@ -74,13 +94,33 @@ interface Finished {
   durationMs: number;
 }
 
-function finishLog(capture: Capture, kind: ContentKind, ext: string, config: HygieneConfig): string | null {
+function renamePartQuiet(partPath: string | null, ext: string, capture: Capture): string | null {
+  if (!partPath) return null;
+  const finalPath = partPath.slice(0, -PART_SUFFIX.length) + `.${ext}`;
+  try {
+    fs.renameSync(partPath, finalPath);
+    return finalPath;
+  } catch (err) {
+    capture.diskError ??= (err as Error).message;
+    try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+    return null;
+  }
+}
+
+function finishLogs(capture: Capture, ext: string, config: HygieneConfig): { savedPath: string | null; stderrSavedPath: string | null } {
   capture.closeDisk();
-  if (!capture.partPath) return null;
-  const finalPath = capture.partPath.slice(0, -PART_SUFFIX.length) + `.${ext}`;
-  fs.renameSync(capture.partPath, finalPath);
-  pruneLogs(path.dirname(finalPath), { maxLogs: config.max_logs, maxTotalBytes: config.max_total_mb * 1024 * 1024 }, finalPath);
-  return finalPath;
+  const savedPath = renamePartQuiet(capture.partPath, ext, capture);
+  const stderrSavedPath = renamePartQuiet(capture.stderrPartPath, 'log', capture);
+  const dir = savedPath ? path.dirname(savedPath) : stderrSavedPath ? path.dirname(stderrSavedPath) : null;
+  const keep = [savedPath, stderrSavedPath].filter((p): p is string => p !== null);
+  if (dir) {
+    try {
+      pruneLogs(dir, { maxLogs: config.max_logs, maxTotalBytes: config.max_total_mb * 1024 * 1024 }, keep);
+    } catch {
+      // Pruning errors must never clobber the child exit code or saved log path.
+    }
+  }
+  return { savedPath, stderrSavedPath };
 }
 
 const EXT: Record<ContentKind, string> = { text: 'log', json: 'json', ndjson: 'json', markdown: 'md', binary: 'bin' };
@@ -90,7 +130,7 @@ type Outcome = HygieneMetricEvent['outcome'];
 function report(req: RunRequest, capture: Capture, done: Finished): { text: string; outcome: Outcome; kind: ContentKind; lines: number } {
   const text = capture.binary ? null : detectTextKind(capture.analyzer, capture.truncated);
   const kind: ContentKind = text?.kind ?? 'binary';
-  const savedPath = finishLog(capture, kind, capture.binary?.ext ?? EXT[kind], req.config);
+  const { savedPath, stderrSavedPath } = finishLogs(capture, capture.binary?.ext ?? EXT[kind], req.config);
   const isCheck = req.mode === 'check' || (req.mode === 'auto' && isCheckCommand(req.argv, req.config.check_commands));
   const warnings: string[] = [];
   if (capture.truncated) warnings.push(`TRUNCATED_AT_CAPTURE_CAP: the saved log stops at max_capture_mb (${req.config.max_capture_mb} MB); the lines shown still cover the whole output.`);
@@ -101,7 +141,7 @@ function report(req: RunRequest, capture: Capture, done: Finished): { text: stri
     exitCode: done.exitCode, kind, mime: capture.binary?.mime, lines: capture.tracker.lines,
     bytes: capture.binary ? capture.binaryBytes : capture.bytes, durationMs: done.durationMs,
     redactions: capture.redactions, truncated: capture.truncated, label: commandLabel(req.argv, req.config.redact_secrets),
-    savedPath, warnings,
+    savedPath, stderrSavedPath, warnings,
   };
   if (isCheck && done.exitCode === 0 && !done.interrupted && !capture.binary && savedPath && !capture.truncated) {
     return { text: renderPassLine(facts), outcome: 'pass_line', kind, lines: facts.lines };
@@ -154,12 +194,13 @@ function recordRun(req: RunRequest, capture: Capture, out: ReturnType<typeof rep
 export async function runHygiene(req: RunRequest, io: RunIo): Promise<number> {
   const started = Date.now();
   const capture = new Capture(req.config, req.projectRoot, logBaseName(req.argv));
-  const result = await watchChild(spawnTarget(req.argv), capture);
+  const spawned = spawnTarget(req.argv);
+  const result: ChildResult = 'error' in spawned ? { spawnError: spawned.error } : await watchChild(spawned.child, capture);
   if ('spawnError' in result) {
     const code = result.spawnError.code;
     io.stderr.write(`faber-atlas hygiene: cannot run "${req.argv[0]}": ${code === 'ENOENT' ? 'command not found' : result.spawnError.message}\n`);
     capture.closeDisk();
-    return code === 'ENOENT' || code === 'EACCES' ? 127 : 1;
+    return code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' ? 127 : 1;
   }
   capture.end();
   const done: Finished = { exitCode: result.code, interrupted: result.interrupted, durationMs: Date.now() - started };

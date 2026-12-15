@@ -196,8 +196,9 @@ flowchart TD
 
 - **GAP-01 / GAP-02 / GAP-03:** Atlas `init` currently does not install standalone skill files for Claude Code, Antigravity, Cursor, or Codex. Before implementing `atlas-quiet-tests` installation, verify each engine's supported global skill path or fall back to rule text / manual instructions as listed in FR-07.
   - **As implemented:** Claude Code gets `~/.claude/skills/atlas-quiet-tests/SKILL.md` (Claude Code's personal skills folder). Antigravity gets the quiet-tests steps as rule text in its `~/.gemini/GEMINI.md` block (no verified skill path). Cursor has no global rules file Atlas can write, so `init` prints the Output Hygiene rule for Cursor Settings > Rules; Codex gets printed instructions as well.
-- **Implementation notes (owner may revisit):**
-  - Binary output: the saved file holds stdout only, byte for byte, so it stays a valid file; stderr lines of a binary run are shown in the Binary Preview Card, not saved.
+- **Implementation notes (owner confirmed):**
+  - Binary output: the saved binary file holds stdout verbatim (byte for byte) so it stays a valid file; redacted stderr of a binary run is saved to a companion `.stderr.log` file alongside it and both paths are shown in the Binary Preview Card.
+  - Interactive `init`: on a TTY without `--engine`/`--preview`/`--undo`/`--yes`, `faber-atlas init` lists tools on the machine (marking detected ones), lets the user pick by number or press Enter to apply to all detected tools, and `q` to cancel.
   - JSON detection parses stdout only up to `2 MB` (or `max_capture_mb`, if lower) to keep memory bounded; larger JSON falls back to the plain-text card.
   - Project and global config use top-level keys (`{"max_lines": 60}`); `check_commands` entries extend the built-in list and `"!name"` removes a built-in entry.
   - A passing check command whose output hit the capture cap prints the Preview Card (with `TRUNCATED_AT_CAPTURE_CAP`) instead of the one-line `PASS`.

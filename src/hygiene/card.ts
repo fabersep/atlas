@@ -34,11 +34,15 @@ export function formatBytes(n: number): string {
 
 export const formatDuration = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)}s`);
 
-/** Decodes a latin1 line back to UTF-8 (invalid bytes become U+FFFD) and clamps it with an explicit marker. */
+const TRUNC_SUFFIX = ' …[truncated]';
+
+/** Decodes a latin1 line back to UTF-8 (invalid bytes become U+FFFD) and clamps it strictly to `maxChars`. */
 export function displayLine(latin1: string, maxChars: number, cut = false): string {
   const text = Buffer.from(latin1, 'latin1').toString('utf8');
   const chars = [...text];
-  return chars.length > maxChars || cut ? `${chars.slice(0, maxChars).join('')} …[truncated]` : text;
+  if (chars.length <= maxChars && !cut) return text;
+  if (maxChars <= TRUNC_SUFFIX.length) return chars.slice(0, Math.max(0, maxChars)).join('');
+  return `${chars.slice(0, maxChars - TRUNC_SUFFIX.length).join('')}${TRUNC_SUFFIX}`;
 }
 
 export interface RunFacts {
@@ -53,6 +57,7 @@ export interface RunFacts {
   truncated: boolean;
   label: string;
   savedPath: string | null;
+  stderrSavedPath?: string | null;
   warnings: string[];
 }
 
@@ -131,18 +136,25 @@ export function jsonShape(v: unknown): string[] {
 }
 
 function jsonSample(v: unknown, o: CardOptions): string[] {
-  const lines = JSON.stringify(v, null, 2).split('\n');
+  const raw = JSON.stringify(v, null, 2);
+  if (raw === undefined) return ['(empty)'];
+  const lines = raw.split('\n');
   const shown = lines.slice(0, 12).map((l) => displayLine(l, o.lineChars));
   return lines.length > 12 ? [...shown, `… (+${lines.length - 12} lines)`] : shown;
 }
 
 function structuredBody(f: RunFacts, s: StdoutAnalyzer, json: unknown, o: CardOptions): string[] {
   if (f.kind === 'json') {
+    const shape = jsonShape(json).map((l) => displayLine(l, o.lineChars));
+    if (Array.isArray(json) && json.length === 0) {
+      return ['--- json shape ---', ...shape, '--- sample (empty array) ---', '[]'];
+    }
     const sample = Array.isArray(json) ? json[0] : json;
-    return ['--- json shape ---', ...jsonShape(json), `--- sample (${Array.isArray(json) ? 'first item' : 'top level'}) ---`, ...jsonSample(sample, o)];
+    return ['--- json shape ---', ...shape, `--- sample (${Array.isArray(json) ? 'first item' : 'top level'}) ---`, ...jsonSample(sample, o)];
   }
   if (f.kind === 'ndjson') {
-    return [`--- ndjson: ${s.records} records; shape of the first record ---`, ...jsonShape(s.firstRecord), '--- first record ---', ...jsonSample(s.firstRecord, o)];
+    const shape = jsonShape(s.firstRecord).map((l) => displayLine(l, o.lineChars));
+    return [`--- ndjson: ${s.records} records; shape of the first record ---`, ...shape, '--- first record ---', ...jsonSample(s.firstRecord, o)];
   }
   const outline = s.headings.map((h: Heading) => displayLine(`${'  '.repeat(h.level - 1)}${'#'.repeat(h.level)} ${h.text}`, o.lineChars));
   const more = s.headingCount > s.headings.length ? [`… +${s.headingCount - s.headings.length} more headings`] : [];
@@ -152,9 +164,10 @@ function structuredBody(f: RunFacts, s: StdoutAnalyzer, json: unknown, o: CardOp
 const HINT = 'Next: grep or read exact lines of the saved file; for a large failure or multi-job CI log, delegate diagnosis of the saved file to the read-only log-scout subagent.';
 
 export function renderCard(f: RunFacts, t: OutputTracker, s: StdoutAnalyzer, json: unknown, o: CardOptions): string {
+  const stderrHeading = f.stderrSavedPath ? `--- stderr (saved: ${f.stderrSavedPath}) ---` : '--- stderr ---';
   const body = f.kind === 'binary'
     ? [`Binary stdout (${f.mime ?? 'binary'}, ${formatBytes(f.bytes)}) saved verbatim; raw bytes are never printed.`,
-      ...(t.lines ? ['--- stderr ---', ...textBody({ ...f, kind: 'text' }, t, o)] : [])]
+      ...(t.lines ? [stderrHeading, ...textBody({ ...f, kind: 'text' }, t, o)] : [])]
     : f.kind === 'text' ? textBody(f, t, o) : structuredBody(f, s, json, o);
   return [header(f), ...f.warnings.map((w) => `WARNING: ${w}`), ...body, HINT].join('\n');
 }

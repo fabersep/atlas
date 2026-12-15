@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline/promises';
 import { PACKS } from '../packs/index.js';
 import { rankHubs } from './graph/topology.js';
 import { compareHealth } from './health/compare.js';
 import { checkLimits, health } from './health/health.js';
 import { HealthLimitsError, type HealthReport } from './health/types.js';
 import { hygieneCli } from './hygiene/cli.js';
-import { formatInitPlan, planOrApplyInit, type EngineName } from './init/init.js';
+import { ALL_ENGINES, detectInstalledEngines, formatInitPlan, parseEngineSelection, planOrApplyInit, type EngineName } from './init/init.js';
 import {
   defaultUserHome,
   discoverLiveAgyModels,
@@ -341,13 +342,36 @@ async function main(argv: string[]): Promise<number> {
       });
       return 0;
     case 'init': {
-      const engines = args.values.get('engine') as EngineName[] | undefined;
+      let engines = args.values.get('engine') as EngineName[] | undefined;
       const preview = args.flags.has('preview') || args.flags.has('dry-run');
       const undo = args.flags.has('undo');
+      const skipPrompt = args.flags.has('yes') || args.flags.has('y') || args.flags.has('json');
       const scoutEffort = value(args, 'scout-effort') as EffortLevel | undefined;
       if (scoutEffort && scoutEffort !== 'low' && scoutEffort !== 'medium' && scoutEffort !== 'high') {
         console.error('init --scout-effort must be low, medium, or high.');
         return 2;
+      }
+      if (!engines?.length && !preview && !undo && !skipPrompt && process.stdin.isTTY && process.stdout.isTTY) {
+        const userHome = defaultUserHome();
+        const detected = detectInstalledEngines(userHome);
+        console.log('FaberSEP Atlas init — tools on this machine:');
+        ALL_ENGINES.forEach((eng, idx) => {
+          const mark = detected.includes(eng) ? ' (detected)' : '';
+          console.log(`  ${idx + 1}. ${eng}${mark}`);
+        });
+        console.log('');
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        try {
+          const answer = await rl.question("Select tools (e.g. 1,2), press Enter to apply to all detected, or 'q' to cancel: ");
+          const chosen = parseEngineSelection(answer, detected);
+          if (!chosen) {
+            console.log('Cancelled; no files were modified.');
+            return 0;
+          }
+          engines = chosen;
+        } finally {
+          rl.close();
+        }
       }
       const result = planOrApplyInit({
         root: value(args, 'root') ?? args.positional[1],

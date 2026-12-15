@@ -6,11 +6,13 @@ import { test } from 'node:test';
 import { HygieneConfigError, loadHygieneConfig } from '../src/hygiene/config.js';
 import { hygieneHookOutput, shouldWrap } from '../src/hygiene/hook.js';
 import { logScoutPath, quietTestsSkillPath } from '../src/hygiene/initPlans.js';
-import { pruneLogs } from '../src/hygiene/logs.js';
-import { planOrApplyInit } from '../src/init/init.js';
+import { commandSlug, isStalePart, listLogs, pruneLogs } from '../src/hygiene/logs.js';
+import { Redactor } from '../src/hygiene/redact.js';
+import { resolveWindowsCmdShim } from '../src/hygiene/run.js';
+import { BACKUP_SUFFIX, parseEngineSelection, planOrApplyInit } from '../src/init/init.js';
 import { runDoctor } from '../src/metrics/doctor.js';
 import { metricsPath, readMetrics } from '../src/metrics/log.js';
-import { computeStats, formatStats } from '../src/metrics/stats.js';
+import { computeStats, formatShareCard, formatStats } from '../src/metrics/stats.js';
 import { scan } from '../src/scan/scan.js';
 import { PACKS } from '../packs/index.js';
 import { REPO, tempDir, writeFiles } from './helpers.js';
@@ -64,11 +66,23 @@ const logsOf = (root: string) => {
 const savedPath = (out: string) => /(?:saved|log): (\S+)$/m.exec(out.split('\n')[0])?.[1];
 const lines = (n: number, f: (i: number) => string) => `for (let i = 1; i <= ${n}; i++) console.log((${f.toString()})(i));`;
 
-test('05/AC-01, AC-02: small output passes through cleaned, interleaved, exit code kept, nothing written', () => {
+test('05/AC-01, AC-02: small output passes through cleaned, interleaved in order, exit code kept, nothing written', () => {
   const p = project();
-  const r = gen(p, `process.stdout.write('\\x1b[32mone\\x1b[0m\\n'); process.stderr.write('two\\n'); console.log('\\x1b[1mthree\\x1b[22m'); console.log('four'); console.log('five'); process.exitCode = 2;`);
+  const r = gen(
+    p,
+    `process.stdout.write('\\x1b[32mone\\x1b[0m\\n');
+     setTimeout(() => {
+       process.stderr.write('two\\n');
+       setTimeout(() => {
+         console.log('\\x1b[1mthree\\x1b[22m');
+         console.log('four');
+         console.log('five');
+         process.exitCode = 2;
+       }, 25);
+     }, 25);`,
+  );
   assert.equal(r.status, 2);
-  assert.deepEqual(r.stdout.trim().split('\n').sort(), ['five', 'four', 'one', 'three', 'two']);
+  assert.deepEqual(r.stdout.trim().split('\n'), ['one', 'two', 'three', 'four', 'five']);
   assert.ok(!r.stdout.includes('\x1b'));
   assert.equal(fs.existsSync(path.join(p.root, '.faber-atlas')), false);
 });
@@ -203,7 +217,8 @@ test('05/AC-14: preview lines are clamped to 200 chars, saved lines stay whole',
   const p = project();
   const r = gen(p, lines(60, (i) => String(i % 10).repeat(500)));
   const shown = r.stdout.split('--- first 5 lines ---\n')[1].split('\n')[0];
-  assert.equal(shown, `${'1'.repeat(200)} …[truncated]`);
+  assert.equal(shown.length, 200);
+  assert.ok(shown.endsWith(' …[truncated]'));
   assert.equal(fs.readFileSync(savedPath(r.stdout)!, 'utf8').split('\n')[0].length, 500);
 });
 
@@ -316,10 +331,13 @@ function peakRss(args: string[], p: { root: string; home: string }): Promise<num
   });
 }
 
-test('05/AC-26: a 20 MB single-line JSON keeps memory bounded, caps the log, and falls back to a text card', async () => {
+test('05/AC-26: a 20 MB single-line valid JSON keeps memory bounded, caps the log, and falls back to a text card', async () => {
   const p = project();
-  fs.writeFileSync(path.join(p.root, 'big.mjs'), `const chunk = '{"a":' + '1'.repeat(1000) + ','; let n = 0;
-    const w = () => { while (n < 20 * 1024 * 1024) { n += chunk.length; if (!process.stdout.write(chunk)) return process.stdout.once('drain', w); } }; w();`);
+  fs.writeFileSync(
+    path.join(p.root, 'big.mjs'),
+    `const chunk = '"' + '1'.repeat(1000) + '",'; let n = 0; process.stdout.write('{"items":[');
+    const w = () => { while (n < 20 * 1024 * 1024) { n += chunk.length; if (!process.stdout.write(chunk)) return process.stdout.once('drain', w); } process.stdout.end('"end"]}'); }; w();`,
+  );
   const r = hygiene(p, ['--max-capture-mb', '1', '--', NODE, 'big.mjs']);
   assert.match(r.stdout.split('\n')[0], /kind=text \| 1 lines \| 20\.0 MB .*TRUNCATED_AT_CAPTURE_CAP/);
   assert.ok(r.stdout.split('\n').every((l) => l.length < 400), 'clamped preview');
@@ -495,4 +513,173 @@ test('05/AC-36: doctor checks Output Hygiene config, log .gitignore, retention a
     if (prev === undefined) delete process.env.FABER_USER_HOME;
     else process.env.FABER_USER_HOME = prev;
   }
+});
+
+test('05/security: F-1 symlinked logs/ rejected and non-Atlas files never pruned', () => {
+  const p = project();
+  const outside = tempDir();
+  const keepFile = path.join(outside, 'important.txt');
+  fs.writeFileSync(keepFile, 'precious');
+  fs.mkdirSync(path.join(p.root, '.faber-atlas'), { recursive: true });
+  fs.writeFileSync(path.join(p.root, '.faber-atlas', '.gitignore'), '*\n');
+  fs.symlinkSync(outside, path.join(p.root, '.faber-atlas', 'logs'));
+  const r = gen(p, lines(80, (i) => `line ${i}`));
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /WARNING: The log could not be saved to disk/);
+  assert.equal(fs.existsSync(keepFile), true);
+  assert.equal(listLogs(path.join(p.root, '.faber-atlas', 'logs')).finished.length, 0);
+
+  const realLogs = tempDir();
+  const unrelated = path.join(realLogs, 'user-note.txt');
+  fs.writeFileSync(unrelated, 'keep me');
+  const atlasLog = path.join(realLogs, '20261201T000000000Z-1-1-node.log');
+  fs.writeFileSync(atlasLog, 'old');
+  pruneLogs(realLogs, { maxLogs: 0, maxTotalBytes: 0 }, '');
+  assert.equal(fs.existsSync(unrelated), true);
+  assert.equal(fs.existsSync(atlasLog), false);
+});
+
+test('05/security: F-2 long-line secret split across 16 KB segment boundary is still redacted', () => {
+  const p = project();
+  const r = gen(p, `console.log('x'.repeat(16120) + ' Bearer ' + 'S'.repeat(600) + ' tail'); ${lines(60, (i) => `row ${i}`)}`);
+  const saved = fs.readFileSync(savedPath(r.stdout)!, 'utf8');
+  assert.ok(!saved.includes('S'.repeat(50)), 'secret continuation across segment must not leak');
+  assert.ok(saved.includes('Bearer [REDACTED]'));
+});
+
+test('05/security: F-3 CLI argument secrets stay out of log filenames and Preview Cards', () => {
+  assert.equal(commandSlug(['curl', 'https://alice:supersecret@example.com', '--token', 'sk-ant-123456789012345678901234']), 'curl');
+  const redactor = new Redactor(true);
+  const cleaned = redactor.redactArgs(['cmd', 'API_KEY=topsecret', '--password', 'hunter2', '--token=tok123', 'https://u:p@host']).join(' ');
+  assert.ok(!cleaned.includes('topsecret') && !cleaned.includes('hunter2') && !cleaned.includes('tok123') && !cleaned.includes(':p@'));
+  const p = project();
+  const script = path.join(p.root, 'emit.mjs');
+  fs.writeFileSync(script, lines(80, (i) => `row ${i}`));
+  const r = hygiene(p, ['--mode', 'general', '--', NODE, script, 'API_KEY=secretarg999', '--password', 'pass999']);
+  assert.ok(!r.stdout.includes('secretarg999') && !r.stdout.includes('pass999'));
+  assert.ok(!savedPath(r.stdout)!.includes('secretarg999') && !savedPath(r.stdout)!.includes('pass999'));
+});
+
+test('05/security: F-4 resolveWindowsCmdShim resolves Node shims directly and rejects raw batch files', () => {
+  const dir = tempDir();
+  const js = path.join(dir, 'node_modules', 'tool', 'cli.js');
+  fs.mkdirSync(path.dirname(js), { recursive: true });
+  fs.writeFileSync(js, 'console.log("ok");');
+  const shim = path.join(dir, 'tool.cmd');
+  fs.writeFileSync(shim, '@ECHO off\r\n"%_prog%" "%dp0%\\node_modules\\tool\\cli.js" %*\r\n');
+  assert.equal(resolveWindowsCmdShim(shim), js);
+  const rawBat = path.join(dir, 'raw.bat');
+  fs.writeFileSync(rawBat, '@echo off\r\necho hello\r\n');
+  assert.equal(resolveWindowsCmdShim(rawBat), null);
+});
+
+test('05/security: F-5 & F-6 weak .gitignore blocks disk writes and logs use 0700/0600 permissions', () => {
+  const p = project();
+  fs.mkdirSync(path.join(p.root, '.faber-atlas'), { recursive: true });
+  fs.writeFileSync(path.join(p.root, '.faber-atlas', '.gitignore'), '*\n!logs/\n');
+  const blocked = gen(p, lines(80, (i) => `row ${i}`));
+  assert.equal(blocked.status, 0);
+  assert.match(blocked.stdout, /WARNING: The log could not be saved to disk/);
+
+  const p2 = project();
+  const ok = gen(p2, lines(80, (i) => `row ${i}`));
+  const file = savedPath(ok.stdout)!;
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  }
+});
+
+test('05/correctness: F-9, F-16, OQ-2 heavy stderr before PNG stdout keeps binary intact and saves redacted stderr log', () => {
+  const p = project();
+  const r = gen(
+    p,
+    `for (let i = 1; i <= 80; i++) process.stderr.write('err ' + i + ' Bearer mysecret1234567890\\n');
+     setTimeout(() => { process.stdout.write(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])); }, 25);`,
+  );
+  assert.match(r.stdout.split('\n')[0], /kind=binary \(image\/png\)/);
+  const binPath = savedPath(r.stdout)!;
+  assert.ok(binPath.endsWith('.png'));
+  assert.deepEqual(fs.readFileSync(binPath).subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const stderrMatch = /--- stderr \(saved: ([^)]+)\) ---/.exec(r.stdout);
+  assert.ok(stderrMatch, 'expected companion stderr log path in binary card');
+  const stderrLog = fs.readFileSync(stderrMatch[1], 'utf8');
+  assert.ok(stderrLog.includes('err 80 Bearer [REDACTED]'));
+  assert.ok(!stderrLog.includes('mysecret1234567890'));
+});
+
+test('05/correctness: F-12 empty JSON array offloaded renders card without crashing & F-18 --preview-tail 0 hides tail', () => {
+  const p = project();
+  const emptyJson = gen(p, `process.stdout.write('[]');`, ['--max-bytes', '1']);
+  assert.equal(emptyJson.status, 0);
+  assert.match(emptyJson.stdout, /kind=json/);
+  assert.match(emptyJson.stdout, /--- sample \(empty array\) ---\n\[\]/);
+
+  const noTail = gen(p, lines(80, (i) => `row ${i}`), ['--preview-tail', '0']);
+  assert.equal(noTail.status, 0);
+  assert.ok(!noTail.stdout.includes('--- last '));
+});
+
+test('05/correctness: F-14 live PID with old mtime is never treated as stale', () => {
+  const oldMtime = Date.now() - 3 * 60 * 60 * 1000;
+  const ownPart = `20261201T000000000Z-${process.pid}-1-node.part`;
+  assert.equal(isStalePart(ownPart, oldMtime), false);
+});
+
+test('05/security: F-15 malformed hygiene metric with string counters is ignored and never leaks into share card', async () => {
+  const p = project();
+  fs.writeFileSync(path.join(p.root, 'a.ts'), 'export const x = 1;\n');
+  const out = path.join(p.root, '.faber-atlas');
+  await scan({ root: p.root, out, packs: PACKS });
+  fs.appendFileSync(
+    metricsPath(out),
+    `${JSON.stringify({ ts: new Date().toISOString(), event: 'hygiene', mode: 'check', outcome: 'pass_line', kind: 'text', rawLines: 10, rawBytes: '/secret/path', emittedLines: 1, emittedBytes: 10, redactions: 0, durationMs: 5 })}\n`,
+  );
+  assert.equal(readMetrics(out).filter((e) => e.event === 'hygiene').length, 0);
+  const card = formatShareCard(computeStats(out));
+  assert.ok(!card.includes('/secret/path'));
+});
+
+test('05/init: F-7, F-8, OQ-1 undo restores backups, preserves unmanaged files and sibling hooks, and interactive selection parses cleanly', () => {
+  const home = tempDir();
+  const scoutFile = logScoutPath(home);
+  const skillFile = quietTestsSkillPath(home);
+  fs.mkdirSync(path.dirname(scoutFile), { recursive: true });
+  fs.mkdirSync(path.dirname(skillFile), { recursive: true });
+  fs.writeFileSync(scoutFile, '# User custom log scout\n');
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.writeFileSync(
+    settings,
+    JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: 'Bash',
+            hooks: [
+              { type: 'command', command: 'my-user-bash-guard' },
+              { type: 'command', command: 'npx -y @fabersep/atlas hygiene hook', timeout: 10 },
+            ],
+          },
+        ],
+      },
+    }, null, 2),
+  );
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  assert.equal(fs.existsSync(`${scoutFile}${BACKUP_SUFFIX}`), true);
+
+  fs.writeFileSync(skillFile, '# My own non-Atlas skill\n');
+
+  planOrApplyInit({ userHome: home, engines: ['claude-code'], undo: true });
+  assert.equal(fs.readFileSync(scoutFile, 'utf8'), '# User custom log scout\n');
+  assert.equal(fs.existsSync(`${scoutFile}${BACKUP_SUFFIX}`), false);
+  assert.equal(fs.readFileSync(skillFile, 'utf8'), '# My own non-Atlas skill\n');
+  const after = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  assert.deepEqual(after.hooks.PreToolUse, [
+    { matcher: 'Bash', hooks: [{ type: 'command', command: 'my-user-bash-guard' }] },
+  ]);
+
+  assert.deepEqual(parseEngineSelection('', ['claude-code', 'antigravity']), ['claude-code', 'antigravity']);
+  assert.deepEqual(parseEngineSelection('1, 3', ['claude-code']), ['claude-code', 'cursor']);
+  assert.equal(parseEngineSelection('q', ['claude-code']), null);
 });

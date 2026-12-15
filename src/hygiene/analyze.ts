@@ -62,6 +62,7 @@ export class OutputTracker {
 
   /** The last `count` lines that are not already in the head. */
   tailLines(count: number): NumberedLine[] {
+    if (count <= 0) return [];
     return this.tail.slice(-count).filter((l) => l.n > this.head.length);
   }
 }
@@ -75,10 +76,13 @@ const MAX_JSON_LINE = 64 * 1024;
 const MAX_HEADINGS = 30;
 const OPENING_LINES = 8;
 
+const JSON_BLOCK_SIZE = 64 * 1024;
+
 /** Content-kind evidence from stdout alone: a bounded JSON buffer, NDJSON records, Markdown headings. */
 export class StdoutAnalyzer {
-  /** Copies (not slices) of stdout, so the buffer never keeps larger parent strings alive. */
-  private jsonChunks: Buffer[] = [];
+  /** Fixed-size 64 KB blocks so millions of short lines never create millions of Buffer objects. */
+  private jsonBlocks: Buffer[] = [];
+  private jsonBlockUsed = 0;
   private jsonBytes = 0;
   jsonOverflow = false;
   records = 0;
@@ -92,20 +96,44 @@ export class StdoutAnalyzer {
 
   constructor(private readonly jsonLimit: number) {}
 
+  private appendJsonBytes(str: string): void {
+    let offset = 0;
+    while (offset < str.length) {
+      if (this.jsonBlocks.length === 0 || this.jsonBlockUsed === JSON_BLOCK_SIZE) {
+        this.jsonBlocks.push(Buffer.allocUnsafe(JSON_BLOCK_SIZE));
+        this.jsonBlockUsed = 0;
+      }
+      const block = this.jsonBlocks[this.jsonBlocks.length - 1];
+      const room = JSON_BLOCK_SIZE - this.jsonBlockUsed;
+      const take = Math.min(room, str.length - offset);
+      block.write(str.slice(offset, offset + take), this.jsonBlockUsed, take, 'latin1');
+      this.jsonBlockUsed += take;
+      offset += take;
+    }
+  }
+
   push(piece: string, lineEnd: boolean): void {
     if (!this.jsonOverflow) {
-      this.jsonBytes += piece.length + 1;
+      const addLen = piece.length + (lineEnd ? 1 : 0);
+      this.jsonBytes += addLen;
       if (this.jsonBytes > this.jsonLimit) {
         this.jsonOverflow = true;
-        this.jsonChunks = [];
-      } else this.jsonChunks.push(Buffer.from(lineEnd ? `${piece}\n` : piece, 'latin1'));
+        this.jsonBlocks = [];
+        this.jsonBlockUsed = 0;
+      } else if (addLen > 0) {
+        this.appendJsonBytes(lineEnd ? `${piece}\n` : piece);
+      }
     }
     this.assembler.push(piece, lineEnd);
   }
 
   /** The whole stdout as a latin1 string, when it fit in the JSON buffer. */
   get json(): string {
-    return this.jsonOverflow ? '' : Buffer.concat(this.jsonChunks).toString('latin1');
+    if (this.jsonOverflow || this.jsonBlocks.length === 0) return '';
+    if (this.jsonBlocks.length === 1) return this.jsonBlocks[0].toString('latin1', 0, this.jsonBlockUsed);
+    const parts = this.jsonBlocks.slice(0, -1);
+    parts.push(this.jsonBlocks[this.jsonBlocks.length - 1].subarray(0, this.jsonBlockUsed));
+    return Buffer.concat(parts, this.jsonBytes).toString('latin1');
   }
 
   private line(text: string, cut: boolean): void {
