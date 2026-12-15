@@ -118,10 +118,10 @@ When a failure log has hundreds of cascading errors or multiple CI jobs that a s
 
 ## Setup per AI Tool
 
-Run the standard one-time setup:
+Run the standard one-time setup (after `npm install -g @fabersep/atlas`):
 
 ```bash
-npx @fabersep/atlas init
+faber-atlas init
 ```
 
 Add `--preview` first to inspect every planned change without writing, or `--undo` to cleanly remove everything Atlas added.
@@ -208,7 +208,7 @@ Example `.faber-atlas.json`:
 
 ## Checking Health & Savings
 
-- **Verify setup:** `npx @fabersep/atlas doctor` checks Output Hygiene config validity, `.faber-atlas/.gitignore`, saved/stale log counts, and whether the opt-in Claude Code hook is active.
-- **Measure savings:** `npx @fabersep/atlas stats` reports how many lines and bytes Output Hygiene kept out of your conversations (strictly numeric, zero commands or paths logged).
+- **Verify setup:** `faber-atlas doctor` checks Output Hygiene config validity, `.faber-atlas/.gitignore`, saved/stale log counts, and whether the opt-in Claude Code hook is active.
+- **Measure savings:** `faber-atlas stats` reports how many lines and bytes Output Hygiene kept out of your conversations (strictly numeric, zero commands or paths logged).
 
 For every flag and low-level detail, see the [CLI Reference](cli-reference.md) and the [05-output-hygiene PRD](features/05-output-hygiene/prd.md).

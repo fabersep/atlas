@@ -1,6 +1,6 @@
 # FaberSEP Atlas — CLI, MCP & Library Reference
 
-Complete technical reference for `@fabersep/atlas` (`faber-atlas`). For the high-level Scout workflow, see [README.md](../README.md) and [Scout Guide](scout-guide.md).
+Complete technical reference for `@fabersep/atlas` (`faber-atlas`). For an overview of how Code Discovery and Output Hygiene work, see [README.md](../README.md), [How It Works](how-it-works.md), [Output Hygiene Guide](output-hygiene-guide.md), and [Scout Guide](scout-guide.md).
 
 ---
 
@@ -106,16 +106,16 @@ Every edited file gets a `<file>.faber-atlas.bak` copy the first time (same perm
 
 ## Manual MCP Setup Snippets
 
-If you prefer configuring MCP manually instead of running `faber-atlas init`:
+If you prefer configuring MCP manually instead of running `faber-atlas init` (assumes `npm install -g @fabersep/atlas`; replace `faber-atlas` with `npx -y @fabersep/atlas` if not installed globally):
 
 **Claude Code**
 ```bash
-claude mcp add --scope user faber-atlas -- npx -y @fabersep/atlas mcp
+claude mcp add --scope user faber-atlas -- faber-atlas mcp
 ```
 
 **Antigravity (`agy`)**
 ```bash
-agy mcp add faber-atlas -- npx -y @fabersep/atlas mcp
+agy mcp add faber-atlas -- faber-atlas mcp
 ```
 
 **Cursor (`.cursor/mcp.json`) / Claude Desktop (`claude_desktop_config.json`)**
@@ -123,8 +123,8 @@ agy mcp add faber-atlas -- npx -y @fabersep/atlas mcp
 {
   "mcpServers": {
     "faber-atlas": {
-      "command": "npx",
-      "args": ["-y", "@fabersep/atlas", "mcp", "--root", "/absolute/path/to/project"]
+      "command": "faber-atlas",
+      "args": ["mcp", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -134,6 +134,7 @@ agy mcp add faber-atlas -- npx -y @fabersep/atlas mcp
 
 | Tool | Purpose |
 | :--- | :--- |
+| `investigate` | One-call structural entry: matching symbols plus key call, event, and job links |
 | `search` | Fast structural search across symbols, files, HTTP routes, events, and jobs (with signatures & call/event/job links) |
 | `map` | Layered structural map (`zoom`: `0`, `1`, `2`; optional `folder`, `includeTests`, `fields`, `full`, `depth`) |
 | `brief` | Declaration skeletons (without bodies) and AST signals for named files |

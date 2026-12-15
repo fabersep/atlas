@@ -1,0 +1,82 @@
+# FaberSEP Atlas — Benchmarks
+
+All measurements below were run on real open-source and production repositories. Every table counts **total** tokens, wall time, and accuracy across the full session — including any Scout subagent costs.
+
+**Key takeaway:** Atlas delivers the largest token and cost savings on **multi-turn sessions and multi-layer codebases**, where structural lookup (`search`, `flow`, `impact`) and enrich hooks replace repeated `Grep` + full-file `Read` loops. Adding a cheap Scout subagent lowers total cost further on complex code questions (`-37%` to `-45%`), at the trade-off of longer wall time (`~2×`) while the main model waits. On tiny repos or single-file edits, plain `Grep` is already fast and gains are smaller.
+
+---
+
+## 1. Claude Code (`Sonnet`, low effort) — Multi-turn navigation
+
+**Repo:** [Immich](https://github.com/immich-app/immich) `server/` (778 TypeScript files) · **Workload:** 6 consecutive code-navigation questions in one session (`--resume`).
+
+| Metric | Baseline (`Grep` + `Read`) | With Atlas (`search` + `PreToolUse` enrich) | Change |
+| :--- | ---: | ---: | ---: |
+| Tool calls (file reads) | 20 (9 reads) | **11 (1 read)** | **-45%** |
+| Total input tokens | 697k | **594k** | **-15%** |
+| Output tokens | 6,463 | **4,492** | **-30%** |
+| Cache-neutral cost | $0.31 | **$0.25** | **-19%** |
+| Wall time | 47 s | **37 s** | **-21%** |
+| Correct | 6 / 6 | **6 / 6** | — |
+
+---
+
+## 2. Antigravity (`PreInvocation` enrich hook) — Multi-turn trace, impact & edit plans
+
+**Workload:** 4 consecutive trace, impact, and edit-plan tasks in one conversation across two production apps.
+
+| Project | Model | Baseline total tokens | With Atlas enrich | Change | Correct |
+| :--- | :--- | ---: | ---: | ---: | :---: |
+| Flutter/Dart app (288 files) | `gemini-3.8-flash-low` | 3.86M | **2.10M** | **-46%** | 4/4 → 4/4 |
+| Flutter/Dart app (288 files) | `gemini-4-hydrogen-low` | 743k | **488k** | **-34%** (-13% time) | **3/4 → 4/4** |
+| TypeScript API (157 files) | `gemini-4-hydrogen-low` | 1.09M | **859k** | **-21%** | 4/4 → 4/4 |
+
+---
+
+## 3. Claude Code Scout (`Sonnet` low + `Haiku` low Scout) — Cost vs. wall time
+
+Measured 2026-11-28 on [Outline](https://github.com/outline/outline) (`227f85c`, 2,662 files) and a private Flutter + TypeScript app (992 files). Each repo had 3 trace/impact questions and 1 edit, each run twice in every arm (48 fresh `claude -p` sessions). Totals include every model, Scout included.
+
+| Metric | Sonnet low alone (`Grep` + `Read`) | + Atlas (MCP, Grep hook, rules) | + Atlas + Haiku low Scout | Scout vs. alone |
+| :--- | ---: | ---: | ---: | ---: |
+| Total cost (Scout included) | $2.14 | $2.28 | **$1.34** | **-37%** (questions **-45%**, edits +20%) |
+| Wall time | **467 s** | 422 s | 926 s | +98% |
+| Main-model turns | 193 | 167 | **37** | **-81%** |
+| Correct | 16 / 16 | 14 / 16 | 15 / 16 | — |
+
+- **Cheaper on questions:** Sonnet reads one compact Scout report instead of searching for 8–20 turns; Haiku's share of the bill is 12%.
+- **Slower wall time:** Haiku executes its tool calls sequentially while Sonnet waits, roughly doubling wall time.
+- **Edits:** small edits do not benefit from a Scout; use Scout when cost on exploration matters more than latency.
+- **Full setup & per-run table:** [Outline Claude Scout summary](../bench/results/outline-227f85c-claude-scout/SUMMARY.md).
+
+---
+
+## 4. Suite 1.1 — Antigravity (`gemini-4-hydrogen-low`) on Immich Mobile
+
+**Repo:** [Immich](https://github.com/immich-app/immich) `v3.4.2` (`mobile/` Flutter/Dart) · **Workload:** 10 fresh-session tasks across 5 categories (directional, 1 run per task; Setups B and D pending).
+
+| Setup | Subagent model | Paths | Symbols | Facts | Edits (`flutter analyze`) | Routing | Main tok | Sub tok | Total tok | Wall time |
+| :--- | :--- | ---: | ---: | ---: | :---: | :---: | ---: | ---: | ---: | ---: |
+| **A** (Main model alone) | — | 18/20 | 37/40 | 29/33 | 2/2 passed | — | 272.3k | — | **272.3k** | **234 s** |
+| **C** (`+ Atlas + flash_lite` Scout) | `gemini-3.5-flash-lite` | 18/20 | 36/40 | 29/33 | 2/2 passed | 10/10 | **235.3k** | 127.3k | 362.6k | 254 s |
+
+When the main model is already lightweight (`gemini-4-hydrogen-low`), delegating to a subagent lowers main-model context (`-14%`) while adding subagent tokens (`127.3k` on `gemini-3.5-flash-lite`). On Antigravity builds where `Model: "flash"` resolves to `gemini-4-hydrogen-tiered-high`, accuracy rises (`20/20` paths, `38/40` symbols, `30/33` facts) at higher subagent token cost (`248.4k`) and wall time (`392 s`).
+
+Suite harness: [bench/suite/README.md](../bench/suite/README.md).
+
+---
+
+## 5. Indexing Speed, Map Compression & `immich-server` Primary-Context Isolation
+
+- **Scan speed & compression:** On an 848-file full-stack app (Flutter client + TypeScript API + React admin), the map is **83% smaller** than the source code it describes; the initial scan takes **1.3 s** and an incremental update after a file edit takes **55 ms** (Apple M4 Pro).
+- **`immich-server` (`7b27863`, 775 files, 7,593 declarations):**
+  - Layered map sizes: `--zoom 0` = 171 tokens (18 lines), `--zoom 1` = 9,930 tokens (`controllers + services + repositories` = 3,095 tokens), `--zoom 2` = 17,725 tokens.
+  - Zero-LLM AST signals: 531 entrypoints, 221 thrown exceptions, 7 role tags.
+  - Primary model (`gemini-4-hydrogen-low`) + Scout (`gemini-3.8-flash-low`) across 4 tasks: primary tokens **119,415 → 76,757 (-35.7%)**, primary latency **61.8 s → 31.5 s (-49.0%)**, accuracy **3/4 → 4/4**.
+  - Raw tables: [Phase 1 summary](../bench/results/immich-server-7b27863-phase1-scout/SUMMARY.md) · [Phase 2 summary](../bench/results/immich-server-7b27863-phase2-flow-scout/SUMMARY.md).
+
+To measure compression, scan latency, and Output Hygiene savings on your own repository, run:
+
+```bash
+faber-atlas stats
+```
