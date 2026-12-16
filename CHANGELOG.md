@@ -2,6 +2,14 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0](https://github.com/fabersep/atlas/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* **hygiene:** add Antigravity PreToolUse hook and turn-start reminders ([705f32b](https://github.com/fabersep/atlas/commit/705f32b8f10c03121c58e88c9115f3e31e883fdf))
+* **hygiene:** add Antigravity PreToolUse hook and turn-start reminders ([5ecf0a5](https://github.com/fabersep/atlas/commit/5ecf0a5564978cbbc81930a0fb437223089219b1))
+
 ## [0.2.0](https://github.com/fabersep/atlas/compare/v0.1.1...v0.2.0) (2026-12-15)
 
 
