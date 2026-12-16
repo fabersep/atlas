@@ -89,7 +89,7 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
         For Claude Code it also adds a short Atlas block to ~/.claude/CLAUDE.md (--no-rules skips it),
         allows Atlas's read-only tools (--no-allow skips it), and installs a PreToolUse Grep enrich hook
         in ~/.claude/settings.json (--no-hooks skips it). Output Hygiene rules, the log-scout agent and the
-        atlas-quiet-tests skill are added too; --output-hook also wraps plain Bash commands in "hygiene run".
+        atlas-quiet-tests skill are added too; --output-hook also wraps plain shell commands in "hygiene run" (Claude Code & Antigravity).
   scout [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]
         Inspect or configure the read-only Scout model and reasoning effort per environment.
         Run interactively without flags to pick from supported tiers, or pass --model/--effort directly.

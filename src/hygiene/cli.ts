@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import { HygieneConfigError, loadHygieneConfig, type PartialConfig } from './config.js';
-import { hygieneHookOutput, type BashHookInput } from './hook.js';
+import { hygieneHookOutput, type HygieneHookInput } from './hook.js';
 import { hygieneProjectRoot } from './logs.js';
 import { runHygiene, type HygieneMode } from './run.js';
 
 export const HYGIENE_USAGE = `Usage: faber-atlas hygiene run [--mode auto|check|general] [--no-redact] [--max-lines <n>] [--max-bytes <n>]
          [--preview-head <n>] [--preview-tail <n>] [--preview-line-chars <n>] [--max-logs <n>]
          [--max-total-mb <n>] [--max-capture-mb <n>] -- <command> [args...]
-       faber-atlas hygiene hook   (Claude Code PreToolUse hook for Bash, installed by "init --output-hook")`;
+       faber-atlas hygiene hook   (PreToolUse hook for Claude Code Bash & Antigravity run_command, installed by "init --output-hook")`;
 
 const NUMBER_FLAGS: Record<string, keyof PartialConfig> = {
   'max-lines': 'max_lines', 'max-bytes': 'max_bytes', 'preview-head': 'preview_head', 'preview-tail': 'preview_tail',
@@ -62,11 +62,11 @@ async function runCommand(argv: string[]): Promise<number> {
 }
 
 function runHook(): number {
-  let input: BashHookInput = {};
+  let input: HygieneHookInput = {};
   if (!process.stdin.isTTY) {
     const raw = fs.readFileSync(0, 'utf8');
     try {
-      input = raw.trim() ? (JSON.parse(raw) as BashHookInput) : {};
+      input = raw.trim() ? (JSON.parse(raw) as HygieneHookInput) : {};
     } catch {
       // Not hook JSON: let the command run as it is.
       return 0;

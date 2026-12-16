@@ -125,12 +125,13 @@ Even when code discovery is optimized by Atlas, primary AI models still suffer s
 | Engine | Output Hygiene Rule / Pin | `log-scout` Subagent | `atlas-quiet-tests` Skill | Opt-In `PreToolUse` Hook (`--output-hook`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Claude Code** | Global instructions rule | Native agent file (`~/.claude/agents/atlas-log-scout.md`) | `GAP-01`: verify global Claude Code skill path; fallback: rule text | Optional (`--output-hook`, default off) |
-| **Antigravity** | Global `~/.gemini/GEMINI.md` routing rule | Subagent definition & prompt in routing rule | `GAP-02`: verify Antigravity skill install path; fallback: rule text | Not applicable (rule-based) |
+| **Antigravity** | Global `~/.gemini/GEMINI.md` routing rule + `pre-invoke` reminder | Subagent definition & prompt in routing rule | `GAP-02`: verify Antigravity skill install path; fallback: rule text | Optional (`--output-hook`, default off; `run_command` in `~/.gemini/config/hooks.json`) |
 | **Cursor** | Rules block (`faber-atlas hygiene run`) | Manual delegation guidance in rules | `GAP-03`: rule text only (Cursor has no verified global skill installer in Atlas `init`) | Not applicable (rule-based) |
 | **Codex** | Manual setup instructions printed (`AGENTS.md` / rules block) | Manual delegation guidance in instructions | `GAP-03`: manual instructions only (matching Atlas Master PRD `GAP-02`) | Not applicable (rule-based) |
 
 - **`faber-atlas init --preview`:** Lists all planned Output Hygiene file additions, edits, and opt-in hook changes without writing to disk (matching `AGENTS.md` Rule 4).
-- **Opt-in Claude Code `PreToolUse` hook (`--output-hook`, default off):** Wraps eligible single commands with `faber-atlas hygiene run -- ...` and passes through unmodified any command that is already wrapped, interactive, or contains env-assignment prefixes (`FOO=1 cmd`), directory-change chains (`cd x && ...`), pipes, redirections, or subshells.
+- **Opt-in `PreToolUse` hook (`--output-hook`, default off):** Supports both Claude Code (`Bash` in `~/.claude/settings.json`) and Antigravity (`run_command` under `"faber-atlas-hygiene"` in `~/.gemini/config/hooks.json`). Wraps eligible single commands with `faber-atlas hygiene run -- ...` and passes through unmodified any daemon command (`IsDaemon: true`), already-wrapped command, interactive tool, or command containing env-assignment prefixes (`FOO=1 cmd`), directory-change chains (`cd x && ...`), pipes, redirections, or subshells.
+- **Turn-start reminder (`pre-invoke` / `pre-prompt`):** When the Output Hygiene rule block is installed in `~/.gemini/GEMINI.md` or `~/.claude/CLAUDE.md`, `pre-invoke` and `pre-prompt` append a one-sentence hygiene reminder to the injected turn context so models see it fresh on every turn without enabling auto-rewrite.
 - **`faber-atlas init --undo`:** Cleanly removes all Output Hygiene rules, skills, subagent files, and opt-in hooks added by `init` and restores `.faber-atlas.bak` backups.
 - **Privacy-first stats (`faber-atlas stats`):** `faber-atlas hygiene run` appends a closed-enum `hygiene` metric event to `.faber-atlas/metrics.jsonl` containing only anonymized counters (mode, outcome kind, content kind, raw lines/bytes, emitted lines/bytes, redaction count, duration — strictly zero command strings, file paths, or output text). `faber-atlas stats` displays cumulative Output Hygiene savings.
 - **`faber-atlas doctor`:** Reports `PASS / WARN / FAIL` checks for Output Hygiene config validity, `.faber-atlas/.gitignore` protection, log directory retention/stale partial-log state, and opt-in hook wiring.
@@ -216,3 +217,5 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-15 | discussion | whole spec | gemini-4-neon-medium | claude-opus-medium | done | private |
 | 2026-12-15 | approval | whole spec | gemini-4-neon-medium | claude-opus-medium | owner | private |
+| 2026-12-15 | waiver | FR-07 Antigravity PreToolUse hook & turn-start hygiene reminder | gemini-4-neon-medium | — | owner requested both fixes directly | private |
+| 2026-12-15 | approval | FR-07 Antigravity PreToolUse hook & turn-start hygiene reminder | gemini-4-neon-medium | — | owner | private |

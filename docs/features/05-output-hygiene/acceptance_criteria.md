@@ -263,10 +263,15 @@ last_updated: 2026-12-15
 - **WHEN:** A subsequent `faber-atlas hygiene run` finishes and runs retention pruning
 - **THEN:** The stale partial log from the dead process is removed from `.faber-atlas/logs/`
 
-#### Scenario AC-34: Opt-in Claude Code hook wraps eligible commands and skips unsafe shell syntax
-- **GIVEN:** Claude Code initialized with `faber-atlas init --output-hook`
-- **WHEN:** The hook inspects `npm test`, `faber-atlas hygiene run -- npm test`, `FOO=1 npm test`, `cd apps/web && npm test`, and `cat a.txt | grep foo > out.txt`
-- **THEN:** Only `npm test` is wrapped as `faber-atlas hygiene run -- npm test`; all other four commands pass through untouched
+#### Scenario AC-34: Opt-in hook wraps eligible commands and skips unsafe shell syntax (Claude Code & Antigravity)
+- **GIVEN:** Claude Code or Antigravity initialized with `faber-atlas init --output-hook`
+- **WHEN:** The hook inspects `npm test`, `faber-atlas hygiene run -- npm test`, `FOO=1 npm test`, `cd apps/web && npm test`, `cat a.txt | grep foo > out.txt`, and (for Antigravity) a `run_command` with `IsDaemon: true`
+- **THEN:** Only `npm test` is wrapped as `faber-atlas hygiene run -- npm test` (`updatedInput.command` for Claude Code `Bash`, `overwrite.CommandLine` for Antigravity `run_command`); all other commands pass through untouched
+
+#### Scenario AC-44: Turn-start hooks inject a fresh hygiene reminder when hygiene rules are installed
+- **GIVEN:** `~/.gemini/GEMINI.md` or `~/.claude/CLAUDE.md` contains the `faber-atlas-hygiene` managed block
+- **WHEN:** `faber-atlas pre-invoke` (Antigravity) or `faber-atlas pre-prompt` (Claude Code) runs on a new user turn
+- **THEN:** The injected context includes a single-sentence reminder to wrap verbose single commands with `faber-atlas hygiene run -- <cmd>` (staying on one line when Scout routing is active), and omits the reminder when the hygiene block is absent
 
 ---
 

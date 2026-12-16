@@ -1,10 +1,12 @@
 /**
- * The opt-in Claude Code `PreToolUse` hook for Bash (05/FR-07, `init --output-hook`): wraps one plain command with
- * `faber-atlas hygiene run --` and leaves everything else untouched.
+ * The opt-in `PreToolUse` hook for shell commands (05/FR-07, `init --output-hook`): wraps one plain command with
+ * `faber-atlas hygiene run --` and leaves everything else untouched. Supports Claude Code (`Bash`) and
+ * Antigravity (`run_command`).
  */
 
 export const HYGIENE_HOOK_MARK = '@fabersep/atlas hygiene hook';
 export const HYGIENE_HOOK_COMMAND = `npx -y ${HYGIENE_HOOK_MARK}`;
+export const ANTIGRAVITY_HYGIENE_HOOK_KEY = 'faber-atlas-hygiene';
 export const WRAP_PREFIX = 'faber-atlas hygiene run -- ';
 
 /** Shell syntax the hook never rewrites: chains, pipes, redirects, subshells, substitutions, background jobs, newlines. */
@@ -30,14 +32,41 @@ export interface BashHookInput {
   tool_input?: { command?: unknown; [key: string]: unknown };
 }
 
-/** The hook's stdout: an `updatedInput` with the wrapped command, or empty (run the command as it is). */
-export function hygieneHookOutput(input: BashHookInput): string {
-  const command = input.tool_input?.command;
-  if (input.tool_name !== 'Bash' || typeof command !== 'string' || !shouldWrap(command)) return '';
-  return JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      updatedInput: { ...input.tool_input, command: `${WRAP_PREFIX}${command.trim()}` },
-    },
-  });
+export interface AntigravityHookInput {
+  toolCall?: {
+    name?: unknown;
+    args?: { CommandLine?: unknown; IsDaemon?: unknown; [key: string]: unknown };
+  };
+}
+
+export type HygieneHookInput = BashHookInput & AntigravityHookInput;
+
+/** The hook's stdout: rewritten command payload for Claude Code or Antigravity, or pass-through when untouched. */
+export function hygieneHookOutput(input: HygieneHookInput): string {
+  if (input.tool_name === 'Bash') {
+    const command = input.tool_input?.command;
+    if (typeof command !== 'string' || !shouldWrap(command)) return '';
+    return JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        updatedInput: { ...input.tool_input, command: `${WRAP_PREFIX}${command.trim()}` },
+      },
+    });
+  }
+  if (input.toolCall && typeof input.toolCall === 'object') {
+    const commandLine = input.toolCall.args?.CommandLine;
+    if (
+      input.toolCall.name !== 'run_command' ||
+      input.toolCall.args?.IsDaemon === true ||
+      typeof commandLine !== 'string' ||
+      !shouldWrap(commandLine)
+    ) {
+      return '{}';
+    }
+    return JSON.stringify({
+      decision: 'allow',
+      overwrite: { CommandLine: `${WRAP_PREFIX}${commandLine.trim()}` },
+    });
+  }
+  return '';
 }
