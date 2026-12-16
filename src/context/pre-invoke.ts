@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PACKS } from '../../packs/index.js';
+import { HYGIENE_BLOCK_START, HYGIENE_HOOK_REMINDER } from '../hygiene/assets.js';
 import { antigravityRulesPath, defaultScoutModel, SCOUT_BLOCK_START } from '../init/scout.js';
 import { readCodeMap } from '../outputs.js';
 import { renderSearch, search } from '../queries/search.js';
@@ -110,33 +111,36 @@ export async function preInvokeEnrich(
     // With the Scout installed in GEMINI.md, keep the hook to a single compact routing line without dumping
     // raw search hits: raw file:line matches caused the main model to skip the Scout and call read_file directly.
     const rulesFile = antigravityRulesPath(userHome);
-    if (fs.existsSync(rulesFile)) {
-      const rulesText = fs.readFileSync(rulesFile, 'utf8');
-      if (rulesText.includes(SCOUT_BLOCK_START)) {
-        const model = rulesText.match(/Model:\s*"([^"]+)"/)?.[1]?.trim() ?? defaultScoutModel('antigravity');
-        const routingMsg =
-          `FaberSEP Atlas (project root: ${root}): for multi-file trace/flow, "what happens when", vague bugs, or unknown-entry-point multi-file coding/fix discovery, ` +
-          `define a read-only "atlas-scout" subagent with EnableMCPTools=true (built-in research has no MCP tools) and invoke it via invoke_subagent(TypeName="atlas-scout", Model="${model}"), passing the question/task and root="${root}". ` +
-          `For "what breaks if I change <symbol>", call faber-atlas impact first (call_mcp_tool ServerName="faber-atlas", ToolName="impact", root="${root}") before any grep or run_command. ` +
-          `Handle named files/symbols, literals, local edits, and loaded context yourself — use Atlas before grep/glob, and reserve full-file read_file strictly for files you are editing (use brief/neighborhood or line ranges to explore).`;
-        return JSON.stringify({
-          injectSteps: [{ systemMessage: { systemMessage: routingMsg } }],
-        });
-      }
+    const rulesText = fs.existsSync(rulesFile) ? fs.readFileSync(rulesFile, 'utf8') : '';
+    const hasHygiene = rulesText.includes(HYGIENE_BLOCK_START);
+    if (rulesText.includes(SCOUT_BLOCK_START)) {
+      const model = rulesText.match(/Model:\s*"([^"]+)"/)?.[1]?.trim() ?? defaultScoutModel('antigravity');
+      const baseRouting =
+        `FaberSEP Atlas (project root: ${root}): for multi-file trace/flow, "what happens when", vague bugs, or unknown-entry-point multi-file coding/fix discovery, ` +
+        `define a read-only "atlas-scout" subagent with EnableMCPTools=true (built-in research has no MCP tools) and invoke it via invoke_subagent(TypeName="atlas-scout", Model="${model}"), passing the question/task and root="${root}". ` +
+        `For "what breaks if I change <symbol>", call faber-atlas impact first (call_mcp_tool ServerName="faber-atlas", ToolName="impact", root="${root}") before any grep or run_command. ` +
+        `Handle named files/symbols, literals, local edits, and loaded context yourself — use Atlas before grep/glob, and reserve full-file read_file strictly for files you are editing (use brief/neighborhood or line ranges to explore).`;
+      const routingMsg = hasHygiene ? `${baseRouting} ${HYGIENE_HOOK_REMINDER}` : baseRouting;
+      return JSON.stringify({
+        injectSteps: [{ systemMessage: { systemMessage: routingMsg } }],
+      });
     }
 
     const query = extractPromptKeywords(prompt);
-    if (!query) return '{}';
-
-    const map = await loadFastMap(root);
-    const result = search(map, query, { limit: 8 });
-    if (result.hits.length === 0) return '{}';
+    const hits = query ? search(await loadFastMap(root), query, { limit: 8 }) : null;
+    if (!hits || hits.hits.length === 0) {
+      if (!hasHygiene) return '{}';
+      return JSON.stringify({
+        injectSteps: [{ systemMessage: { systemMessage: `FaberSEP Atlas: ${HYGIENE_HOOK_REMINDER}` } }],
+      });
+    }
 
     const message = [
-      renderSearch(result),
+      renderSearch(hits),
       '',
       `FaberSEP Atlas structural matches for this request (project root: ${root}). ` +
         `Inspect exact lines with read_file, or call faber-atlas flow/impact (pass root="${root}") instead of broad grep searches.`,
+      ...(hasHygiene ? ['', HYGIENE_HOOK_REMINDER] : []),
     ].join('\n');
 
     return JSON.stringify({

@@ -129,22 +129,22 @@ Add `--preview` first to inspect every planned change without writing, or `--und
 | Tool | Setup Mode | What `faber-atlas init` installs for Output Hygiene |
 | :--- | :--- | :--- |
 | **Claude Code** | Automatic | Output Hygiene block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), read-only `~/.claude/agents/atlas-log-scout.md` (`--no-scout` skips it), `~/.claude/skills/atlas-quiet-tests/SKILL.md`, and **opt-in** `--output-hook` (`PreToolUse` `Bash` hook in `~/.claude/settings.json`). |
-| **Antigravity** | Automatic | Output Hygiene block in `~/.gemini/GEMINI.md` containing the `hygiene run` rule, `atlas-log-scout` subagent protocol, and `atlas-quiet-tests` steps. |
+| **Antigravity** | Automatic | Output Hygiene block in `~/.gemini/GEMINI.md` (with `atlas-log-scout` protocol and `atlas-quiet-tests` steps), turn-start reminder in `pre-invoke`, and **opt-in** `--output-hook` (`PreToolUse` `run_command` hook in `~/.gemini/config/hooks.json`). |
 | **Codex** | Manual rule snippet | `faber-atlas init --engine codex` prints the ready-to-paste rule for your `AGENTS.md` (or `~/.codex/AGENTS.md`). The `faber-atlas hygiene run` CLI works directly in Codex shell turns. |
 | **Cursor** | Manual rule snippet | `faber-atlas init --engine cursor` prints the ready-to-paste rule for **Cursor Settings > Rules**. |
 
-### Opt-in Auto-Wrap Hook for Claude Code
+### Opt-in Auto-Wrap Hook (Claude Code & Antigravity)
 
-By default, `init` does **not** install a Bash hook — Claude Code uses the rule in `~/.claude/CLAUDE.md` to call `faber-atlas hygiene run -- ...` when appropriate.
+By default, `init` does **not** install a shell-rewrite hook — Claude Code and Antigravity use their global rules (plus the turn-start reminder in `pre-prompt` / `pre-invoke`) to call `faber-atlas hygiene run -- ...` when appropriate.
 
-If you want plain Bash commands in Claude Code to be wrapped automatically, install Atlas globally (so `faber-atlas` is on `PATH`) and enable the opt-in hook:
+If you want plain shell commands (`Bash` in Claude Code, `run_command` in Antigravity) to be wrapped automatically, install Atlas globally (so `faber-atlas` is on `PATH`) and enable the opt-in hook:
 
 ```bash
 npm install -g @fabersep/atlas
 faber-atlas init --output-hook
 ```
 
-The hook (`faber-atlas hygiene hook`) only wraps a single plain command; it leaves commands containing environment prefixes, `cd ... && ...` chains, pipes, redirects, subshells, interactive tools (`vim`, `ssh`, `less`, etc.), or an existing wrapper untouched.
+The hook (`faber-atlas hygiene hook`) only wraps a single plain command; it leaves commands containing environment prefixes, `cd ... && ...` chains, pipes, redirects, subshells, interactive tools (`vim`, `ssh`, `less`, etc.), daemon processes (`IsDaemon: true`), or an existing wrapper untouched.
 
 ### Manual Setup Snippet (Codex & Cursor)
 
@@ -208,7 +208,7 @@ Example `.faber-atlas.json`:
 
 ## Checking Health & Savings
 
-- **Verify setup:** `faber-atlas doctor` checks Output Hygiene config validity, `.faber-atlas/.gitignore`, saved/stale log counts, and whether the opt-in Claude Code hook is active.
+- **Verify setup:** `faber-atlas doctor` checks Output Hygiene config validity, `.faber-atlas/.gitignore`, saved/stale log counts, and whether the opt-in auto-wrap hook is active.
 - **Measure savings:** `faber-atlas stats` reports how many lines and bytes Output Hygiene kept out of your conversations (strictly numeric, zero commands or paths logged).
 
 For every flag and low-level detail, see the [CLI Reference](cli-reference.md) and the [05-output-hygiene PRD](features/05-output-hygiene/prd.md).

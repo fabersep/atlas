@@ -3,6 +3,8 @@
 export const HYGIENE_BLOCK_START = '<!-- faber-atlas-hygiene:start -->';
 export const HYGIENE_BLOCK_END = '<!-- faber-atlas-hygiene:end -->';
 export const HYGIENE_MANAGED_MARKER = '<!-- faber-atlas-managed -->';
+export const HYGIENE_HOOK_REMINDER =
+  'For tests, builds, linters, type checks, or other verbose commands, wrap single commands with `faber-atlas hygiene run -- <cmd>`.';
 
 const RUN_RULE =
   'Run tests, builds, linters, type checks, CI log fetches and any other command that may print a lot as `faber-atlas hygiene run -- <command> [args...]` (`npx -y @fabersep/atlas hygiene run -- ...` when `faber-atlas` is not installed). Wrap single commands only; run pipes, redirects and `cd x && ...` chains as they are. Small output prints unchanged; a passing check prints one `PASS` line; large output prints a Preview Card and the full output is saved under `.faber-atlas/logs/`. From a Preview Card, grep or read the exact lines you need from the saved file instead of running the command again.';

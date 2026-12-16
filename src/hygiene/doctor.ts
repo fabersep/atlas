@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { antigravityHooksPath } from '../init/init.js';
 import type { DoctorCheck } from '../metrics/doctor.js';
 import { formatBytes } from './card.js';
 import { HygieneConfigError, loadHygieneConfig, type HygieneConfig } from './config.js';
@@ -39,17 +40,26 @@ function logsCheck(logs: string, config?: HygieneConfig): DoctorCheck {
     : { id: 'hygiene-logs', status: 'PASS', message: `${summary}.` };
 }
 
-function hookCheck(userHome: string): DoctorCheck {
-  const file = claudeSettingsFile(userHome);
-  let raw = '';
+function hasHookMark(file: string): boolean | null {
   try {
-    if (fs.existsSync(file)) raw = fs.readFileSync(file, 'utf8');
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').includes(HYGIENE_HOOK_MARK) : false;
   } catch {
-    return { id: 'hygiene-hook', status: 'PASS', message: 'Opt-in Claude Code Output Hygiene hook status unavailable (settings file unreadable).' };
+    return null;
   }
-  return raw.includes(HYGIENE_HOOK_MARK)
-    ? { id: 'hygiene-hook', status: 'PASS', message: 'Opt-in Claude Code Output Hygiene hook is on (plain Bash commands run through "hygiene run").' }
-    : { id: 'hygiene-hook', status: 'PASS', message: 'Opt-in Claude Code Output Hygiene hook is off ("faber-atlas init --output-hook" turns it on).' };
+}
+
+function hookCheck(userHome: string): DoctorCheck {
+  const claude = hasHookMark(claudeSettingsFile(userHome));
+  const agy = hasHookMark(antigravityHooksPath(userHome));
+  if (claude === null && agy === null) {
+    return { id: 'hygiene-hook', status: 'PASS', message: 'Opt-in Output Hygiene hook status unavailable (config files unreadable).' };
+  }
+  const enabled: string[] = [];
+  if (claude) enabled.push('Claude Code');
+  if (agy) enabled.push('Antigravity');
+  return enabled.length > 0
+    ? { id: 'hygiene-hook', status: 'PASS', message: `Opt-in Output Hygiene hook is on for ${enabled.join(', ')} (plain commands run through "hygiene run").` }
+    : { id: 'hygiene-hook', status: 'PASS', message: 'Opt-in Output Hygiene hook is off ("faber-atlas init --output-hook" turns it on).' };
 }
 
 export function hygieneChecks(root: string, out: string, userHome = process.env.FABER_USER_HOME ?? os.homedir()): DoctorCheck[] {

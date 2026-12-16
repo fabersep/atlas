@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BACKUP_SUFFIX, parseConfig, removeBlock, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
+import { antigravityHooksPath, BACKUP_SUFFIX, parseConfig, removeBlock, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
 import { defaultScoutEffort, defaultScoutModel } from '../init/scout.js';
 import {
   HYGIENE_BLOCK_END,
@@ -12,7 +12,7 @@ import {
   renderLogScoutAgent,
   renderQuietTestsSkill,
 } from './assets.js';
-import { HYGIENE_HOOK_COMMAND, HYGIENE_HOOK_MARK } from './hook.js';
+import { ANTIGRAVITY_HYGIENE_HOOK_KEY, HYGIENE_HOOK_COMMAND, HYGIENE_HOOK_MARK } from './hook.js';
 
 /** Output Hygiene wiring per engine (05/FR-07 matrix). Undo removes every piece, whatever flags it is given. */
 
@@ -106,13 +106,62 @@ function claudePlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]
   return plans;
 }
 
+/** The opt-in Antigravity `PreToolUse` hook for `run_command` in `~/.gemini/config/hooks.json`. */
+export function editAntigravityOutputHook(before: string | null, obj: Json, undo: boolean): string {
+  if (undo) {
+    if (!(ANTIGRAVITY_HYGIENE_HOOK_KEY in obj) || before === null) return before ?? '';
+    delete obj[ANTIGRAVITY_HYGIENE_HOOK_KEY];
+    return `${JSON.stringify(obj, null, 2)}\n`;
+  }
+  const want = {
+    PreToolUse: [
+      {
+        matcher: 'run_command',
+        hooks: [{ type: 'command', command: HYGIENE_HOOK_COMMAND, timeout: 10 }],
+      },
+    ],
+  };
+  if (before !== null && JSON.stringify(obj[ANTIGRAVITY_HYGIENE_HOOK_KEY]) === JSON.stringify(want)) return before;
+  obj[ANTIGRAVITY_HYGIENE_HOOK_KEY] = want;
+  return `${JSON.stringify(obj, null, 2)}\n`;
+}
+
+function antigravityPlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]): FilePlan[] {
+  const plans: FilePlan[] = [
+    blockPlan(
+      path.join(o.userHome, '.gemini', 'GEMINI.md'),
+      'antigravity',
+      o.undo,
+      renderAntigravityHygieneBlock(o.scoutModel ?? defaultScoutModel('antigravity')),
+      read,
+    ),
+  ];
+  if (!o.outputHook && !o.undo) return plans;
+  const file = antigravityHooksPath(o.userHome);
+  const before = read(file);
+  const parsed = parseConfig(before);
+  if (parsed === null) {
+    notes.push(
+      `${file} is not plain JSON, so the Output Hygiene hook was not changed. Add a "${ANTIGRAVITY_HYGIENE_HOOK_KEY}" PreToolUse hook for "run_command" running "${HYGIENE_HOOK_COMMAND}".`,
+    );
+    return plans;
+  }
+  const after = editAntigravityOutputHook(before, parsed, o.undo);
+  plans.push({
+    filePath: file,
+    kind: 'output-hook',
+    engine: 'antigravity',
+    before,
+    after,
+    changed: (before ?? '') !== after && !(o.undo && before === null),
+  });
+  return plans;
+}
+
 export function hygienePlans(engine: EngineName, o: HygieneInitOptions, read: PlannedReader): { plans: FilePlan[]; notes: string[] } {
   const notes: string[] = [];
   if (engine === 'claude-code') return { plans: claudePlans(o, read, notes), notes };
-  if (engine === 'antigravity') {
-    const file = path.join(o.userHome, '.gemini', 'GEMINI.md');
-    return { plans: [blockPlan(file, 'antigravity', o.undo, renderAntigravityHygieneBlock(o.scoutModel ?? defaultScoutModel('antigravity')), read)], notes };
-  }
+  if (engine === 'antigravity') return { plans: antigravityPlans(o, read, notes), notes };
   if ((engine === 'cursor' || engine === 'codex') && !o.undo) notes.push(manualHygieneNote(engine));
   return { plans: [], notes };
 }
