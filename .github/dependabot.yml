@@ -1,0 +1,14 @@
+# Dependabot security updates stay on for real dependencies.
+# Pack fixtures under packs/*/fixtures/ are scanner test inputs: they are never
+# installed, and their versions are part of the golden outputs, so bumping them
+# only breaks the golden tests.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # 0 disables version-update PRs; security-update PRs still open.
+    open-pull-requests-limit: 0
+    exclude-paths:
+      - "packs/*/fixtures/**"
