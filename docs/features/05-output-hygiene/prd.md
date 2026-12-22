@@ -3,7 +3,7 @@ id: feature.output_hygiene.prd
 type: prd
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-15
+last_updated: 2026-12-22
 ---
 
 # Output Hygiene (Quiet Tests, Lossless Log Wrapper & Log Scout) — Product Requirements Document (PRD)
@@ -219,3 +219,4 @@ flowchart TD
 | 2026-12-15 | approval | whole spec | gemini-4-neon-medium | claude-opus-medium | owner | private |
 | 2026-12-15 | waiver | FR-07 Antigravity PreToolUse hook & turn-start hygiene reminder | gemini-4-neon-medium | — | owner requested both fixes directly | private |
 | 2026-12-15 | approval | FR-07 Antigravity PreToolUse hook & turn-start hygiene reminder | gemini-4-neon-medium | — | owner | private |
+| 2026-12-22 | approval | AC-31 (preview lists changes with `--details`, following `02/AC-29`) | claude-sonnet | — | owner | private |
