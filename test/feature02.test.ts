@@ -242,7 +242,7 @@ test('02/AC-05: doctor reports PASS on a healthy, freshly scanned repository', a
   });
   await scan({ root, packs: PACKS });
 
-  const report = runDoctor(root);
+  const report = runDoctor(root, undefined, tempDir());
   assert.equal(report.ok, true);
   assert.ok(report.checks.every((c) => c.status === 'PASS'), JSON.stringify(report.checks));
 });

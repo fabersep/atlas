@@ -2,7 +2,7 @@
 id: atlas.master_prd
 type: master_prd
 status: verified
-last_updated: 2026-12-15
+last_updated: 2026-12-22
 ---
 
 # FaberSEP Atlas — Master Product Requirements Document (PRD)
@@ -114,4 +114,4 @@ flowchart LR
 ## 9. Context Gaps, Assumptions & Open Questions
 
 - **GAP-01:** Python, Go, and Rust language packs are deferred post-v0.1 so v0.1 ships cleanly with the 6 verified packs (`typescript`, `dart`, `csharp`, `msbuild`, `json`, `yaml`).
-- **GAP-02:** Codex CLI lacks a single verified cross-platform MCP JSON path for auto-wiring; `init` reports this honestly and prints manual setup instructions.
+- **GAP-02:** Codex keeps its MCP servers in TOML, which `init` cannot edit safely without a parser; it prints the exact `codex mcp add` command and TOML entry instead (`02/AC-34`).

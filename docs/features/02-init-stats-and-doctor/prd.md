@@ -28,11 +28,12 @@ Developers adopting Atlas need three things beyond the core engine:
   - For Claude Code, init also adds a short managed block to its global instructions `~/.claude/CLAUDE.md` saying when to use Atlas and how to load its tools (`02/AC-21`; `--no-rules` skips it), because Claude Code shows MCP tools by name only until the model loads them: in a measurement on 2026-11-28 (Sonnet, small TypeScript repo) Atlas was used in 0 of 4 questions without the block and in 2 of 4 and 2 of 6 with it. It also adds `mcp__faber-atlas` to `permissions.allow` in `~/.claude/settings.json`, so Atlas's read-only tools run without a prompt (`02/AC-22`; `--no-allow` skips it). Antigravity's permission file is not documented, so init only tells the user to choose "Always allow" at the first prompt.
   - `--agents-md` (opt-in, per project) upserts a general `<!-- faber-atlas:start -->` navigation block into the current project's `AGENTS.md`; it is the only thing init writes into a project.
   - `--undo` removes only what Atlas wrote: its MCP entry, its hook commands, its managed blocks and the files that carry its marker. A file the user wrote at the same path is restored from its backup or left alone, and other commands in a shared hook group stay (`02/AC-27`).
-  - Engines without a verified auto-wire path (e.g., Codex) are reported honestly as manual setup with copy-paste guidance.
+  - Codex is set up by hand (`02/AC-34`): init prints Codex's own `codex mcp add` command and the matching TOML entry, and never edits `~/.codex/config.toml`. Codex writes servers added later inside a marked block at the end of that file, so an undo of such a block would delete them, and a safe edit would need a TOML parser.
+  - Claude Code's `PreToolUse` search hook runs for the Grep tool and, through `if` conditions (Claude Code 2.1.85 or later), for `grep`, `rg`, `egrep` and `fgrep` shell commands only (`02/AC-24`, `02/AC-32`), so no other command waits for it. These shell searches get the same short Atlas matches as the Grep tool, as context only (never allowed, rewritten or blocked), and nothing when the command is not understood. A new setup run upgrades an older entry. Before answering, the hook refreshes a stale index when that is quick, otherwise it answers from the stored index and says it may be old; like the prompt hook, it never builds a missing index (`02/AC-33`).
 - **FR-01b (Dedicated Scout Configuration — `faber-atlas scout`):**
   - Lists current Scout model/effort per supported environment and lets users pick interactively from stable tier aliases (or custom model names) or set directly via `--engine`, `--model`, and `--effort` (`low` default for speed/cost). Supports optional `--discover` to query live `agy models` with graceful offline fallback.
 - **FR-02 (Read-Only Doctor):**
-  - `faber-atlas doctor` runs read-only checks and reports `PASS`, `WARN`, or `FAIL` for: Node version (`>=20`), index existence and schema compatibility, index freshness (stale/modified file count), parse errors, `.gitignore` coverage for `.faber-atlas/`, and local metrics log hygiene.
+  - `faber-atlas doctor` runs read-only checks and reports `PASS`, `WARN`, or `FAIL` for: Node version (`>=20`), index existence and schema compatibility, index freshness (stale/modified file count), parse errors, `.gitignore` coverage for `.faber-atlas/`, local metrics log hygiene, and the Claude Code search hook (`WARN` when it needs `init` again, `02/AC-32`).
   - An index that does not exist yet is a `WARN` with a hint (the MCP server builds it on its first call, or `faber-atlas scan .`), since that is the normal state right after init; an index that exists but cannot be read (another schema version) is a `FAIL`.
   - Every scan writes `.faber-atlas/.gitignore` (`*`) once, so the index never shows up in `git status`; doctor counts that as ignored (`02/AC-15`).
   - Supports `--json`. Exits `0` when no `FAIL` checks exist, `1` if any `FAIL` exists. Never modifies files.
@@ -58,7 +59,7 @@ Developers adopting Atlas need three things beyond the core engine:
 
 | Requirement | Acceptance Criteria |
 | :--- | :--- |
-| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20`, `02/AC-21`, `02/AC-22`, `02/AC-26`, `02/AC-27`, `02/AC-28`, `02/AC-29`, `02/AC-30`, `02/AC-31` |
+| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20`, `02/AC-21`, `02/AC-22`, `02/AC-26`, `02/AC-27`, `02/AC-28`, `02/AC-29`, `02/AC-30`, `02/AC-31`, `02/AC-32`, `02/AC-33`, `02/AC-34` |
 | FR-01b | `02/AC-11` |
 | FR-02 | `02/AC-05`, `02/AC-06`, `02/AC-15` |
 | FR-03 | `02/AC-07`, `02/AC-08`, `02/AC-16` |

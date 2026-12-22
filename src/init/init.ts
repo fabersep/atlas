@@ -14,7 +14,7 @@ import {
 } from './scout.js';
 import { hygienePlans } from '../hygiene/initPlans.js';
 import { isHomeOrFsRoot } from '../projectRoot.js';
-import { hasHook, isManagedFile, managedFileEdit, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook, writeBackup } from './ownership.js';
+import { hasHook, isManagedFile, managedFileEdit, markedHooks, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook, writeBackup } from './ownership.js';
 import { WHOLE_FILE_KINDS } from './report.js';
 
 export { BACKUP_SUFFIX } from './ownership.js';
@@ -125,6 +125,12 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
   };
 }
 
+/** Codex's config is TOML, which Atlas cannot edit safely without a parser; Codex's own command can (02/AC-34). */
+const CODEX_MANUAL_NOTE =
+  'codex is set up by hand (GAP-02). Run: codex mcp add faber-atlas -- npx -y @fabersep/atlas mcp\n' +
+  '  Or add this to ~/.codex/config.toml, if it has no faber-atlas server yet:\n' +
+  '  [mcp_servers.faber-atlas]\n  command = "npx"\n  args = ["-y", "@fabersep/atlas", "mcp"]';
+
 export const ALL_ENGINES: EngineName[] = ['claude-code', 'antigravity', 'cursor', 'claude-desktop', 'codex'];
 
 export function detectInstalledEngines(userHome: string): EngineName[] {
@@ -188,6 +194,18 @@ export function upsertBlock(existing: string, block: string, start: string, end:
 
 export const PRE_GREP_HOOK_MARK = '@fabersep/atlas pre-grep';
 export const PRE_GREP_HOOK_COMMAND = `npx -y ${PRE_GREP_HOOK_MARK}`;
+const preGrepHandler = { type: 'command', command: PRE_GREP_HOOK_COMMAND, timeout: 15 };
+/** Grep calls and plain grep/rg shell commands; `if` keeps every other shell command from starting the hook (02/AC-32). */
+export const PRE_GREP_HOOK_GROUPS = [
+  { matcher: 'Grep', hooks: [preGrepHandler] },
+  { matcher: 'Bash', hooks: ['grep', 'rg', 'egrep', 'fgrep'].map((tool) => ({ ...preGrepHandler, if: `Bash(${tool} *)` })) },
+];
+
+/** Whether Atlas's search hook is installed exactly as init writes it today: nothing missing, outdated or doubled. */
+export function isPreGrepCurrent(groups: unknown[]): boolean {
+  const key = (list: unknown[]) => markedHooks(list, PRE_GREP_HOOK_MARK).map((h) => `${h.matcher} ${h.condition}`).sort().join('\n');
+  return key(groups) === key(PRE_GREP_HOOK_GROUPS);
+}
 export const PRE_PROMPT_HOOK_MARK = '@fabersep/atlas pre-prompt';
 export const PRE_PROMPT_HOOK_COMMAND = `npx -y ${PRE_PROMPT_HOOK_MARK}`;
 export const PRE_INVOKE_HOOK_MARK = '@fabersep/atlas pre-invoke';
@@ -213,7 +231,7 @@ function editAntigravityHooks(before: string | null, obj: JsonObject, undo: bool
 }
 
 /**
- * Claude Code's settings: Atlas's allow rule (02/AC-22), its PreToolUse Grep enrich hook (02/AC-24),
+ * Claude Code's settings: Atlas's allow rule (02/AC-22), its PreToolUse Grep and shell-search enrich hook (02/AC-24, 02/AC-32),
  * and its UserPromptSubmit enrich hook (03/AC-09), added or removed together in one edit of the file;
  * `before` itself when nothing changes.
  */
@@ -246,11 +264,12 @@ function editClaudeSettings(
       if (rest.length) hooks!.PreToolUse = rest;
       else delete hooks!.PreToolUse;
       changed = true;
-    } else if (!opts.undo && !hasPreGrep) {
+    } else if (!opts.undo && !isPreGrepCurrent(preToolGroups ?? [])) {
+      // Entries from an earlier build are replaced, never added to.
       const nextHooks: JsonObject = (isObject(obj.hooks) ? obj.hooks : undefined) ?? {};
       nextHooks.PreToolUse = [
-        ...(preToolGroups ?? []),
-        { matcher: 'Grep', hooks: [{ type: 'command', command: PRE_GREP_HOOK_COMMAND, timeout: 15 }] },
+        ...withoutHook(preToolGroups ?? [], PRE_GREP_HOOK_MARK),
+        ...PRE_GREP_HOOK_GROUPS,
       ];
       obj.hooks = nextHooks;
       changed = true;
@@ -446,8 +465,8 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
     if (spec.gap || !spec.mcpConfigFile) {
       notes.push(
         undo
-          ? `${engineName} is set up by hand: remove its "faber-atlas" server and rules yourself if you added them.`
-          : `Engine "${engineName}" requires manual MCP wiring (GAP-02). Run: npx -y @fabersep/atlas mcp`,
+          ? 'codex is set up by hand. If you added Atlas there, remove its server with "codex mcp remove faber-atlas" and its rules from your AGENTS.md.'
+          : CODEX_MANUAL_NOTE,
       );
       addHygiene(engineName);
       continue;
@@ -516,7 +535,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       if (sParsed === null) {
         notes.push(
           `${settingsFile} is not plain JSON, so it was left unchanged. To skip Atlas's permission prompts, add "${CLAUDE_ALLOW_RULE}" to permissions.allow; ` +
-            `to enrich Grep with Atlas matches, add a PreToolUse hook for "Grep" running "${PRE_GREP_HOOK_COMMAND}".`,
+            `to enrich Grep and grep/rg shell commands with Atlas matches, add these PreToolUse groups to hooks: ${JSON.stringify(PRE_GREP_HOOK_GROUPS)}`,
         );
       } else {
         const sAfter = editClaudeSettings(sBefore, sParsed, { undo, allow: options.allow !== false, hook: withHook });

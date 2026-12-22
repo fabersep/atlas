@@ -93,10 +93,11 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 
 | Tool | MCP entry | Scout & Hooks |
 | :--- | :--- | :--- |
-| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), `mcp__faber-atlas` in `permissions.allow` (`--no-allow` skips it), and a `PreToolUse` `Grep` enrich hook (`faber-atlas pre-grep`, `--no-hooks` skips it) in `~/.claude/settings.json` |
+| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), `mcp__faber-atlas` in `permissions.allow` (`--no-allow` skips it), and a `PreToolUse` enrich hook (`faber-atlas pre-grep`) for the Grep tool and for `grep`/`rg` shell commands (`--no-hooks` skips it) in `~/.claude/settings.json` |
 | Antigravity | `~/.gemini/config/mcp_config.json` | a block in `~/.gemini/GEMINI.md`, and a `PreInvocation` enrich hook (`faber-atlas pre-invoke`, `--no-hooks` skips it) under `"faber-atlas"` in `~/.gemini/config/hooks.json` |
 | Cursor | `~/.cursor/mcp.json` | (none: the main model uses the tools; `init` prints the Output Hygiene rule to paste into Cursor Settings > Rules) |
 | Claude Desktop | `claude_desktop_config.json`, with `--root <folder>` | (none) |
+| Codex | By hand: `init` prints the `codex mcp add` command and the TOML entry | (none) |
 
 Output Hygiene adds, for Claude Code: an Output Hygiene block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), the read-only `~/.claude/agents/atlas-log-scout.md` agent (with the Scout's model and effort; `--no-scout` skips it), the `~/.claude/skills/atlas-quiet-tests/SKILL.md` skill, and with `--output-hook` only, a `PreToolUse` `Bash` hook (`faber-atlas hygiene hook`) in `~/.claude/settings.json`. For Antigravity: an Output Hygiene block (with the `atlas-log-scout` subagent and the quiet-tests steps) in `~/.gemini/GEMINI.md`. For Cursor and Codex, `init` prints the rule to add by hand. `init --undo` removes all of them.
 
