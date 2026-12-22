@@ -1,8 +1,8 @@
 ---
 id: atlas.feature.02_init_stats_and_doctor.bdd
 type: acceptance_criteria
-status: verified
-last_updated: 2026-11-28
+status: in_review
+last_updated: 2026-12-22
 ---
 
 # Feature 02: Acceptance Criteria (BDD)
@@ -137,9 +137,10 @@ last_updated: 2026-11-28
 - **THEN** `initialize` returns non-empty `instructions`, `tools/list` includes `search` and marks `search`, `map`, `flow`, and `impact` with `_meta["anthropic/alwaysLoad"]: true`, and `search` returns ranked structural matches (file, line range, signature, entrypoints, call/event/job links).
 
 ### 02/AC-24: `PreToolUse` Grep enrich hook attaches Atlas structural matches without blocking Grep
+> Installation and the shell-command case are extended by `02/AC-32`; the hook also runs for `grep`/`rg` shell commands.
 - **GIVEN** a scanned git project and a Claude Code `PreToolUse` hook payload for `Grep`
 - **WHEN** `faber-atlas pre-grep` runs on a code search pattern matching symbols in the index
-- **THEN** it returns `permissionDecision: "allow"` with `additionalContext` listing matching Atlas symbols and a `flow`/`impact` hint; non-code files, non-Grep tools, misses, and folders outside a project return `{}` without throwing
+- **THEN** it returns `permissionDecision: "allow"` with `additionalContext` listing matching Atlas symbols and a `flow`/`impact` hint; non-code files, other tools (except the shell searches of `02/AC-32`), misses, and folders outside a project return `{}` without throwing
 - **AND** `faber-atlas init --engine claude-code` installs the `PreToolUse` hook once in `~/.claude/settings.json` alongside existing hooks, `--no-hooks` skips it, and `init --undo` removes only Atlas's hook.
 
 ### 02/AC-25: Antigravity `PreInvocation` enrich hook injects Atlas matches once per new prompt
@@ -147,3 +148,59 @@ last_updated: 2026-11-28
 - **WHEN** `faber-atlas pre-invoke` runs on a new user prompt matching symbols in the index
 - **THEN** it returns `injectSteps` with a `systemMessage` containing Atlas structural matches and the project `root`, skips duplicate re-invocations of the same `conversationId` + prompt, fires again when `lastUserInput` changes, and returns `{}` on misses or outside a project
 - **AND** `faber-atlas init --engine antigravity` installs `"faber-atlas"` under `~/.gemini/config/hooks.json` idempotently alongside other hooks, `--no-hooks` skips it, and `init --undo` removes only `"faber-atlas"`.
+
+## Safe setup (FR-01)
+
+### 02/AC-26: The home folder is never mapped, also when it is configured
+- **GIVEN** `--root` set to the home folder (directly or through a link) or the file system root
+- **WHEN** an agent calls a tool on that server, or the user runs `faber-atlas init --engine claude-desktop` for that folder
+- **THEN** the call returns an error that says to set `--root` to a project folder and writes no index, and init leaves the Claude Desktop config as it was and says how to name a project
+- **AND** running init again without `--root` keeps the project Claude Desktop already maps.
+
+### 02/AC-27: Undo keeps everything the user wrote
+- **GIVEN** a user's own `~/.claude/agents/atlas-scout.md`, and user commands added to the hook groups Atlas created
+- **WHEN** the user runs `faber-atlas init --undo`, with or without an earlier setup, once or twice
+- **THEN** the user's file has its original content, their commands stay in their groups, and only Atlas's own files, commands and entries are gone
+- **AND** a backup that only holds an older Atlas file is removed instead of restored, and `faber-atlas scout` backs up a user's own Scout file before replacing it.
+
+### 02/AC-28: Setup and undo cover the same tools
+- **GIVEN** a machine where only Claude Desktop is installed
+- **WHEN** the user runs `faber-atlas init` in a project and later `faber-atlas init --undo`, both without `--engine`
+- **THEN** both act on Claude Desktop, and no other tool's files are created.
+
+### 02/AC-29: Setup output never shows the user's config values
+- **GIVEN** config, settings and rules files that hold private values, some written as one-line JSON
+- **WHEN** the user runs init or undo, with or without `--preview`, in the default, `--details` or `--json` format
+- **THEN** none of those values appears in the output, the default output has one line per tool, and `--details` names every Atlas entry that changes.
+
+### 02/AC-30: Help and mistyped options write nothing
+- **GIVEN** a user home with agent configuration files
+- **WHEN** the user runs a command with `--help` or `-h`, or runs `init` or `scout` with an unknown option, an unknown tool or a missing value
+- **THEN** help prints the usage with exit code `0`, the mistakes are named with exit code `2`, and no file changes.
+
+### 02/AC-31: The user picks from the detected tools
+- **GIVEN** `faber-atlas init` in a terminal on a machine with detected tools
+- **WHEN** the picker opens
+- **THEN** it lists only those tools, all selected; arrows move, Space toggles, Enter applies to the selected ones, and `q`, Esc or Ctrl+C cancels without writing.
+
+## Search hook for shell commands, fresh index and Codex (FR-01)
+
+### 02/AC-32: The search hook also enriches plain `grep` and `rg` shell commands
+- **GIVEN** a scanned git project and a Claude Code `PreToolUse` payload for `Bash` whose command is a plain `grep`, `egrep`, `fgrep` or `rg` search (options, quotes, `-e`, include globs, a trailing pipe or `2>&1` allowed)
+- **WHEN** `faber-atlas pre-grep` runs on it and the pattern matches symbols in the index
+- **THEN** it returns `additionalContext` with the same short matches as for Grep, and never a `permissionDecision` or `updatedInput`, so the command is neither allowed, changed nor delayed beyond the lookup
+- **AND** it returns `{}` for any other command (other tools, `cd x && grep`, command substitution, a pattern read from a file, no pattern, a file listing such as `rg --files`, a long option it does not know), for non-code targets, broad patterns, misses and folders outside a project
+- **AND** the output hook of `05/FR-07`, which also matches `Bash`, and this hook both act on one command without clashing: one only rewrites it, the other only adds context
+- **AND** `faber-atlas init --engine claude-code` installs the hook for `Grep`, and for `Bash` with one handler each for `if: Bash(grep *)`, `Bash(rg *)`, `Bash(egrep *)` and `Bash(fgrep *)`, so other shell commands start no Atlas process; outdated or doubled Atlas entries are replaced, other commands in their groups stay, `init --preview --details` shows the hook as updated, `init --undo` removes only Atlas's commands, and `doctor` reports `PASS` when the hook is current or not installed (`--no-hooks` is a valid choice), and `WARN` with the fix when it is outdated or doubled.
+
+### 02/AC-33: The search hook answers from a fresh index, or says the index may be old
+- **GIVEN** a project whose index is older than its files
+- **WHEN** the search hook runs
+- **THEN** with up to 40 changed files it rescans incrementally and answers from the result; the rescan stops before the next file once 6 s have passed and then writes nothing; with more changed files, or after such a stop, it answers from the stored index and adds a line saying the index may be old and how many files changed
+- **AND** an index written by another Atlas version is not refreshed by the hook; it answers as in the last case above
+- **AND** neither this hook nor Claude Code's prompt hook (`03/AC-08`) builds a missing index: they go on without matches at once and leave the first scan to the MCP server or `faber-atlas scan`.
+
+### 02/AC-34: Codex setup prints exact steps and never edits its config
+- **GIVEN** a `~/.codex/config.toml` with any content
+- **WHEN** the user runs `faber-atlas init --engine codex`, then `--undo`
+- **THEN** the file is not changed, no output shows any value from it, setup prints `codex mcp add faber-atlas -- npx -y @fabersep/atlas mcp` and the same entry as TOML, and undo prints `codex mcp remove faber-atlas`.

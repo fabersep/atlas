@@ -8,7 +8,7 @@ import { PACKS } from '../../packs/index.js';
 import { rankHubs } from '../graph/topology.js';
 import { checkLimits, health } from '../health/health.js';
 import { recordMcpMetric } from '../metrics/log.js';
-import { projectRootFrom } from '../projectRoot.js';
+import { isHomeOrFsRoot, projectRootFrom } from '../projectRoot.js';
 import type { CodeMap, Topology } from '../model.js';
 import { readCodeMap, readTopology } from '../outputs.js';
 import { flow, impact, renderFlow } from '../queries/flow.js';
@@ -223,19 +223,19 @@ export async function ensureFreshIndex(root: string, out: string): Promise<{ map
 
 /** Atlas refuses to map the whole home folder or the file system root (an AI tool opened outside any project). */
 export class NoProjectError extends Error {
-  constructor(folder: string) {
+  constructor(folder: string, pinned = false) {
     super(
       `${folder} is not a project folder, so Atlas will not map it. ` +
-        'AI agent: call this tool again with "root" set to the absolute path of the project you are working in. ' +
-        '(Or open your AI tool in a project folder, or start the server with --root <folder>.)',
+        (pinned
+          ? 'This server was started with that folder as --root. Set --root to one project folder in the MCP config of your AI tool, then restart it.'
+          : 'AI agent: call this tool again with "root" set to the absolute path of the project you are working in. ' +
+        '(Or open your AI tool in a project folder, or start the server with --root <folder>.)'),
     );
   }
 }
 
-function assertProject(root: string, userHome: string): string {
-  const real = (p: string) => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p));
-  const r = real(root);
-  if (r === real(userHome) || path.dirname(r) === r) throw new NoProjectError(root);
+function assertProject(root: string, userHome: string, pinned = false): string {
+  if (isHomeOrFsRoot(root, userHome)) throw new NoProjectError(root, pinned);
   return root;
 }
 
@@ -309,10 +309,10 @@ export class McpHandler {
   /**
    * The project a call maps (02/AC-18, 02/AC-20): `--root`; else the call's own `root` argument; else the git root
    * at or above the client's workspace root (the one holding the start folder, or the first), or above the folder
-   * the tool started the server in. Never the home folder or `/`.
+   * the tool started the server in. Never the home folder or `/`, not even with `--root` (02/AC-26).
    */
   resolveRoot(argRoot?: unknown): string {
-    if (this.explicitRoot) return this.explicitRoot;
+    if (this.explicitRoot) return assertProject(this.explicitRoot, this.userHome, true);
     if (typeof argRoot === 'string' && argRoot.trim()) {
       const given = argRoot.trim();
       if (!path.isAbsolute(given)) throw new Error(`root must be an absolute path (got "${given}").`);

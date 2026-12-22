@@ -12,8 +12,8 @@ All query commands read artifacts from `--out` (default `./.faber-atlas`) withou
 
 ```bash
 # Auto-detect engines, wire MCP + default Scout (with .bak backups)
-faber-atlas init [--root <dir>] [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--output-hook] [--agents-md]
-faber-atlas init --preview          # dry-run diff without writing
+faber-atlas init [--root <dir>] [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--output-hook] [--agents-md] [--details] [--yes] [--json]
+faber-atlas init --preview          # what would change, without writing (--details lists every change)
 faber-atlas init --undo             # cleanly remove Atlas MCP, Scout & managed blocks
 
 # Inspect or change Scout model & effort
@@ -93,16 +93,17 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 
 | Tool | MCP entry | Scout & Hooks |
 | :--- | :--- | :--- |
-| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), `mcp__faber-atlas` in `permissions.allow` (`--no-allow` skips it), and a `PreToolUse` `Grep` enrich hook (`faber-atlas pre-grep`, `--no-hooks` skips it) in `~/.claude/settings.json` |
+| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), `mcp__faber-atlas` in `permissions.allow` (`--no-allow` skips it), and a `PreToolUse` enrich hook (`faber-atlas pre-grep`) for the Grep tool and for `grep`/`rg` shell commands (`--no-hooks` skips it) in `~/.claude/settings.json` |
 | Antigravity | `~/.gemini/config/mcp_config.json` | a block in `~/.gemini/GEMINI.md`, and a `PreInvocation` enrich hook (`faber-atlas pre-invoke`, `--no-hooks` skips it) under `"faber-atlas"` in `~/.gemini/config/hooks.json` |
 | Cursor | `~/.cursor/mcp.json` | (none: the main model uses the tools; `init` prints the Output Hygiene rule to paste into Cursor Settings > Rules) |
-| Claude Desktop (`--engine claude-desktop`) | `claude_desktop_config.json`, with `--root <folder>` | (none) |
+| Claude Desktop | `claude_desktop_config.json`, with `--root <folder>` | (none) |
+| Codex | By hand: `init` prints the `codex mcp add` command and the TOML entry | (none) |
 
 Output Hygiene adds, for Claude Code: an Output Hygiene block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), the read-only `~/.claude/agents/atlas-log-scout.md` agent (with the Scout's model and effort; `--no-scout` skips it), the `~/.claude/skills/atlas-quiet-tests/SKILL.md` skill, and with `--output-hook` only, a `PreToolUse` `Bash` hook (`faber-atlas hygiene hook`) in `~/.claude/settings.json`. For Antigravity: an Output Hygiene block (with the `atlas-log-scout` subagent and the quiet-tests steps) in `~/.gemini/GEMINI.md`. For Cursor and Codex, `init` prints the rule to add by hand. `init --undo` removes all of them.
 
-The entries carry no project path. The server works out which project to map each time a tool starts it: the workspace the tool reports (MCP `roots/list`), otherwise the git root above the folder the tool started in. It refuses to map your whole home folder. A tool that starts the server outside the project (the Antigravity app starts it in `/`) names the project per call: every MCP tool takes an optional `root` (absolute path), and the Scout instructions tell the agent to pass it. The server logs its start folder and the client's roots to stderr (the tool's MCP log). Claude Desktop has no project folder, so its entry is pinned with `--root`.
+The entries carry no project path. The server works out which project to map each time a tool starts it: the workspace the tool reports (MCP `roots/list`), otherwise the git root above the folder the tool started in. It refuses to map your whole home folder. A tool that starts the server outside the project (the Antigravity app starts it in `/`) names the project per call: every MCP tool takes an optional `root` (absolute path), and the Scout instructions tell the agent to pass it. The server logs its start folder and the client's roots to stderr (the tool's MCP log). Claude Desktop has no project folder, so its entry is pinned with `--root`: the folder you give, else the project it already maps, else the current folder. The home folder is refused there too.
 
-Every edited file gets a `<file>.faber-atlas.bak` copy the first time (same permissions as the original). A config file with comments or broken JSON is never rewritten; init prints the entry to add by hand instead. `faber-atlas init --undo` removes only Atlas's entries. The index lives in `<project>/.faber-atlas/`, which ignores itself in git.
+Every edited file gets a `<file>.faber-atlas.bak` copy the first time (same permissions as the original). A config file with comments or broken JSON is never rewritten; init prints the entry to add by hand instead. `faber-atlas init --undo` removes only Atlas's entries and files; your own files and hook commands stay. Init output never shows other values from these files. The index lives in `<project>/.faber-atlas/`, which ignores itself in git.
 
 ## Manual MCP Setup Snippets
 

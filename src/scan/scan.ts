@@ -27,6 +27,8 @@ export interface ScanOptions {
   /** The same for data files (JSON, YAML), which are only shaped; 20 MB when absent. */
   maxDataFileBytes?: number;
   packs: LanguagePack[];
+  /** Epoch ms after which the scan stops with an error, checked before each file is parsed, before the graph is built and before writing. */
+  deadline?: number;
 }
 
 export interface ScanResult {
@@ -44,6 +46,10 @@ function sizeLimit(options: ScanOptions, pack: LanguagePack): number {
   return pack.data ? (options.maxDataFileBytes ?? DEFAULT_MAX_DATA_FILE_BYTES) : (options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES);
 }
 
+function checkDeadline(options: ScanOptions): void {
+  if (options.deadline !== undefined && Date.now() >= options.deadline) throw new Error('The scan ran out of time.');
+}
+
 async function recordsOf(options: ScanOptions, files: WalkedFile[], previous: Map<string, FileRecord>) {
   const records: FileRecord[] = [];
   let parsed = 0;
@@ -53,6 +59,7 @@ async function recordsOf(options: ScanOptions, files: WalkedFile[], previous: Ma
     if (old && old.sizeBytes === file.sizeBytes && old.mtimeMs === file.mtimeMs) records.push(old);
     else if (!pack) records.push(unsupportedRecord(file));
     else {
+      checkDeadline(options);
       records.push(await parsedRecord(options.root, file, pack, sizeLimit(options, pack)));
       parsed++;
     }
@@ -89,6 +96,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   const files = walk(root, options.exclude);
   const previous = options.full ? new Map() : reusable(previousCodeMap(out, GENERATOR_VERSION));
   const { records: raw, parsed } = await recordsOf({ ...options, root }, files, previous);
+  checkDeadline(options);
   const resolved = resolveImports(root, raw, options.packs);
   const records = resolved.map((r) => {
     const roles = inferFileRoles(r, r.roles);
@@ -98,6 +106,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   const codeLanguages = new Set(options.packs.filter((p) => p.resolve).map((p) => p.id));
   const map: CodeMap = { ...generator, rootName: path.basename(root), summary: summarize(records, parsed, Date.now() - started), files: records, audit: dependencyAudit(records) };
   const topology = buildTopology(records, codeLanguages, generator);
+  checkDeadline(options);
   writeOutputs(out, map, topology);
   recordScanMetric(out, map.summary, previous.size > 0);
   return { map, topology, out };

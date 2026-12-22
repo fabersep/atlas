@@ -168,7 +168,7 @@ test('02/AC-24: init installs PreToolUse Grep hook once, keeps other hooks, resp
     hooks?: { PreToolUse?: Array<{ matcher?: string; hooks: Array<{ command: string }> }> };
   };
   assert.equal(afterInit.theme, 'dark');
-  assert.equal(afterInit.hooks?.PreToolUse?.length, 2);
+  assert.equal(afterInit.hooks?.PreToolUse?.length, 3, 'the user\'s hook, then Atlas for Grep and for Bash');
   assert.equal(afterInit.hooks?.PreToolUse?.[1].matcher, 'Grep');
   assert.equal(afterInit.hooks?.PreToolUse?.[1].hooks[0].command, PRE_GREP_HOOK_COMMAND);
 

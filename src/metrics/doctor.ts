@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { searchHookCheck } from '../context/hook-check.js';
 import { hygieneChecks } from '../hygiene/doctor.js';
 import { OutputMissingError, readCodeMap, readTopology } from '../outputs.js';
 import { walk } from '../walk/walk.js';
@@ -58,7 +60,7 @@ function checkGitignore(root: string, out: string): DoctorCheck {
 }
 
 /** Read-only health check for a repository's FaberSEP Atlas setup. Never mutates files. */
-export function runDoctor(rootInput: string, outInput?: string): DoctorReport {
+export function runDoctor(rootInput: string, outInput?: string, userHome = process.env.FABER_USER_HOME ?? os.homedir()): DoctorReport {
   const root = path.resolve(rootInput);
   const out = path.resolve(outInput ?? path.join(root, '.faber-atlas'));
   const checks: DoctorCheck[] = [];
@@ -144,6 +146,9 @@ export function runDoctor(rootInput: string, outInput?: string): DoctorReport {
 
   // 7. Output Hygiene (config, log .gitignore, retention, opt-in hook)
   checks.push(...hygieneChecks(root, out));
+
+  // 8. Claude Code search hook (Grep and grep/rg shell commands)
+  checks.push(searchHookCheck(userHome));
 
   return {
     ok: !checks.some((c) => c.status === 'FAIL'),

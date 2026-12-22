@@ -8,7 +8,8 @@ export { inferFileRoles, ROLE_TAGS } from './scan/roles.js';
 export { neighborhood, UnknownFileError, type Neighborhood, type NeighborhoodEntry, type NeighborhoodOptions } from './queries/neighborhood.js';
 export { rankHubs as hubs } from './graph/topology.js';
 export { ensureFreshIndex, McpHandler, MCP_TOOLS, serveMcp, type McpServerOptions } from './mcp/server.js';
-export { planOrApplyInit, formatInitPlan, detectTargetEngines, type EngineName, type InitOptions, type InitResult } from './init/init.js';
+export { formatInitPlan, initReport } from './init/report.js';
+export { planOrApplyInit, detectTargetEngines, type EngineName, type InitOptions, type InitResult } from './init/init.js';
 export {
   readCurrentScoutConfigs,
   setScoutConfig,

@@ -1,11 +1,10 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { antigravityHooksPath, BACKUP_SUFFIX, parseConfig, removeBlock, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
+import { antigravityHooksPath, parseConfig, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
+import { hasHook, managedFileEdit, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook } from '../init/ownership.js';
 import { defaultScoutEffort, defaultScoutModel } from '../init/scout.js';
 import {
   HYGIENE_BLOCK_END,
   HYGIENE_BLOCK_START,
-  HYGIENE_MANAGED_MARKER,
   manualHygieneNote,
   renderAntigravityHygieneBlock,
   renderClaudeHygieneBlock,
@@ -35,23 +34,7 @@ export const quietTestsSkillPath = (home: string) => path.join(home, '.claude', 
 export const claudeSettingsFile = (home: string) => path.join(home, '.claude', 'settings.json');
 
 function filePlan(filePath: string, kind: FilePlan['kind'], undo: boolean, content: string, read: PlannedReader, notes: string[]): FilePlan {
-  const before = read(filePath);
-  if (!undo) {
-    return { filePath, kind, engine: 'claude-code', before, after: content, changed: before !== content };
-  }
-  if (before === null) {
-    return { filePath, kind, engine: 'claude-code', before: null, after: '', changed: false };
-  }
-  const bakPath = `${filePath}${BACKUP_SUFFIX}`;
-  if (fs.existsSync(bakPath)) {
-    const restored = fs.readFileSync(bakPath, 'utf8');
-    return { filePath, kind, engine: 'claude-code', before, after: restored, changed: before !== restored, restoreBackupPath: bakPath };
-  }
-  if (before.includes(HYGIENE_MANAGED_MARKER)) {
-    return { filePath, kind, engine: 'claude-code', before, after: '', changed: true, deleted: true };
-  }
-  notes.push(`Kept ${filePath} during undo because it is not managed by Atlas and has no backup.`);
-  return { filePath, kind, engine: 'claude-code', before, after: before, changed: false };
+  return { filePath, kind, engine: 'claude-code', ...managedFileEdit(filePath, read(filePath), content, undo, notes) };
 }
 
 function blockPlan(filePath: string, engine: EngineName, undo: boolean, block: string, read: PlannedReader): FilePlan {
@@ -64,22 +47,14 @@ function blockPlan(filePath: string, engine: EngineName, undo: boolean, block: s
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isHygieneHookEntry = (h: unknown) => isObject(h) && typeof h.command === 'string' && h.command.includes(HYGIENE_HOOK_MARK);
-const isHygieneGroup = (g: unknown) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some(isHygieneHookEntry);
-
 /** The opt-in Bash `PreToolUse` hook in Claude Code's settings: added with `--output-hook`, removed by undo. */
 export function editOutputHook(before: string | null, obj: Json, undo: boolean): string {
   const hooks = isObject(obj.hooks) ? obj.hooks : {};
   const groups = Array.isArray(hooks.PreToolUse) ? (hooks.PreToolUse as unknown[]) : [];
-  const has = groups.some(isHygieneGroup);
+  const has = hasHook(groups, HYGIENE_HOOK_MARK);
   if (undo ? !has : has) return before ?? '';
   const next = undo
-    ? groups.flatMap((g) => {
-        if (!isObject(g) || !Array.isArray(g.hooks)) return [g];
-        const kept = g.hooks.filter((h) => !isHygieneHookEntry(h));
-        if (kept.length === g.hooks.length) return [g];
-        return kept.length > 0 ? [{ ...g, hooks: kept }] : [];
-      })
+    ? withoutHook(groups, HYGIENE_HOOK_MARK)
     : [...groups, { matcher: 'Bash', hooks: [{ type: 'command', command: HYGIENE_HOOK_COMMAND, timeout: 10 }] }];
   if (next.length) hooks.PreToolUse = next;
   else delete hooks.PreToolUse;
@@ -108,21 +83,14 @@ function claudePlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]
 
 /** The opt-in Antigravity `PreToolUse` hook for `run_command` in `~/.gemini/config/hooks.json`. */
 export function editAntigravityOutputHook(before: string | null, obj: Json, undo: boolean): string {
-  if (undo) {
-    if (!(ANTIGRAVITY_HYGIENE_HOOK_KEY in obj) || before === null) return before ?? '';
-    delete obj[ANTIGRAVITY_HYGIENE_HOOK_KEY];
-    return `${JSON.stringify(obj, null, 2)}\n`;
-  }
-  const want = {
-    PreToolUse: [
-      {
-        matcher: 'run_command',
-        hooks: [{ type: 'command', command: HYGIENE_HOOK_COMMAND, timeout: 10 }],
-      },
-    ],
-  };
-  if (before !== null && JSON.stringify(obj[ANTIGRAVITY_HYGIENE_HOOK_KEY]) === JSON.stringify(want)) return before;
-  obj[ANTIGRAVITY_HYGIENE_HOOK_KEY] = want;
+  const groups = namedHookEvent(obj, ANTIGRAVITY_HYGIENE_HOOK_KEY, 'PreToolUse');
+  // Undo removes the command wherever it is; setup counts it only under the matcher that runs it.
+  const present = undo ? groups : groups.filter((g) => isObject(g) && g.matcher === 'run_command');
+  const has = hasHook(present, HYGIENE_HOOK_MARK);
+  if (undo ? !has || before === null : has) return before ?? '';
+  const want = { matcher: 'run_command', hooks: [{ type: 'command', command: HYGIENE_HOOK_COMMAND, timeout: 10 }] };
+  const next = undo ? withoutHook(groups, HYGIENE_HOOK_MARK) : [...groups, want];
+  setNamedHookEvent(obj, ANTIGRAVITY_HYGIENE_HOOK_KEY, 'PreToolUse', next);
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 

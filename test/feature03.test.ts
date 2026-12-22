@@ -214,22 +214,17 @@ test('03/AC-08 & 03/AC-09: pre-prompt hook enriches Claude Code prompts and init
   assert.equal(enriched.hookSpecificOutput?.hookEventName, 'UserPromptSubmit');
   assert.ok(enriched.hookSpecificOutput?.additionalContext.includes('InvoiceService.generateReceipt'));
 
-  // 03/AC-11: no Scout installed -> no Scout routing; Scout installed -> compact routing line only (no raw search dump)
+  // 03/AC-11: the prompt hook never names the Scout, with or without it installed
   assert.ok(!enriched.hookSpecificOutput?.additionalContext.includes('atlas-scout'));
   fs.mkdirSync(path.join(home, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'agents', 'atlas-scout.md'), '---\nname: atlas-scout\n---\n');
-  const routed = (
+  const withScout = (
     JSON.parse(await prePromptEnrich({ cwd: root, prompt: 'Where does generateReceipt run?' }, { userHome: home })) as {
       hookSpecificOutput: { additionalContext: string };
     }
   ).hookSpecificOutput.additionalContext;
-  assert.ok(routed.startsWith('FaberSEP Atlas: for multi-file trace/flow'), routed);
-  assert.ok(!routed.includes('\n'), 'must remain a single compact routing line');
-  assert.ok(routed.includes('atlas-scout') && routed.includes('mcp__faber-atlas__impact'), routed);
-  assert.ok(routed.includes('unknown-entry-point multi-file coding/fix discovery'), routed);
-  assert.ok(routed.includes('Handle named files/symbols, literals, local edits, and loaded context yourself'), routed);
-  assert.ok(routed.includes('reserve full-file Read strictly for files you are editing'), routed);
-  assert.ok(!routed.includes('InvoiceService.generateReceipt'), 'must not dump raw search hits when Scout is installed');
+  assert.equal(withScout, enriched.hookSpecificOutput?.additionalContext, 'the Scout file changes nothing in the prompt hook');
+  assert.ok(!withScout.includes('atlas-scout') && !withScout.includes('delegate'), withScout);
   // Internal Claude Code task notifications are always ignored
   assert.equal(
     await prePromptEnrich(
@@ -280,7 +275,7 @@ test('03/AC-08 & 03/AC-09: pre-prompt hook enriches Claude Code prompts and init
       UserPromptSubmit: Array<{ hooks: Array<{ command: string }> }>;
     };
   };
-  assert.equal(afterInit.hooks.PreToolUse.length, 2);
+  assert.equal(afterInit.hooks.PreToolUse.length, 3);
   assert.equal(afterInit.hooks.PreToolUse[1].hooks[0].command, PRE_GREP_HOOK_COMMAND);
   assert.equal(afterInit.hooks.UserPromptSubmit.length, 2);
   assert.equal(afterInit.hooks.UserPromptSubmit[1].hooks[0].command, PRE_PROMPT_HOOK_COMMAND);
