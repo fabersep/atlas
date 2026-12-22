@@ -65,8 +65,10 @@ export function describeChanges(plan: FilePlan): string[] {
   const linesOf = (text: string) => new Set(text.split('\n').map((l) => l.trimEnd()).filter(Boolean));
   const before = linesOf(plan.before ?? '');
   const after = linesOf(plan.after);
+  // Removed lines are only counted: the user may have added their own lines inside an Atlas block.
+  const removed = [...before].filter((l) => !after.has(l)).length;
   return [
-    ...[...before].filter((l) => !after.has(l)).map((l) => `- ${l}`),
+    ...(removed ? [`- ${removed} line${removed === 1 ? '' : 's'} of the Atlas block`] : []),
     ...[...after].filter((l) => !before.has(l)).map((l) => `+ ${l}`),
   ];
 }

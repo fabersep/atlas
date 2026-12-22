@@ -3,7 +3,7 @@ id: feature.output_hygiene.acceptance_criteria
 type: acceptance_criteria
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-15
+last_updated: 2026-12-22
 ---
 
 # Output Hygiene — Acceptance Criteria (BDD)
@@ -46,7 +46,7 @@ last_updated: 2026-12-15
 | `AC-28` | `FR-04` | Edge Case | Leftover partial log from a dead process is cleaned up on subsequent pruning | `Passing` |
 | `AC-29` | `FR-05` | Happy Path | Log Scout subagent groups cascading failures from an offloaded log into root causes | `Passing (definition only; live agent run is manual)` |
 | `AC-30` | `FR-06` | Happy Path | Quiet Tests skill detects runner and proposes minimal flags without silent edits | `Passing (definition only; live agent run is manual)` |
-| `AC-31` | `FR-07` | Happy Path | `faber-atlas init --preview` lists planned Output Hygiene changes without modifying files | `Passing` |
+| `AC-31` | `FR-07` | Happy Path | `faber-atlas init --preview --details` lists planned Output Hygiene changes without modifying files | `Passing` |
 | `AC-32` | `FR-07` | Happy Path | `faber-atlas init` wires Output Hygiene per engine without enabling the opt-in hook by default | `Passing` |
 | `AC-33` | `FR-07` | Happy Path | `faber-atlas init --undo` removes all Output Hygiene entries and restores backups cleanly | `Passing` |
 | `AC-34` | `FR-07` | Edge Case | Opt-in Claude Code hook wraps eligible commands and skips `FOO=1 cmd`, `cd x && cmd`, pipes, redirects, and already-wrapped commands | `Passing` |
@@ -151,7 +151,7 @@ last_updated: 2026-12-15
 
 #### Scenario AC-31: Init preview lists planned Output Hygiene changes without writing
 - **GIVEN:** A developer machine with supported AI coding tools configured
-- **WHEN:** `faber-atlas init --preview` executes
+- **WHEN:** `faber-atlas init --preview --details` executes
 - **THEN:** The preview output lists all planned Output Hygiene rules, `~/.claude/agents/atlas-log-scout.md`, and any opt-in hook entries without creating or modifying any files on disk
 
 #### Scenario AC-32: Init wires Output Hygiene per engine without enabling the hook by default

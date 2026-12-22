@@ -482,6 +482,10 @@ test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine with
   assert.equal(preview.plans.filter((p) => p.kind === 'output-hook').length, 2);
   assert.ok(preview.notes.some((n) => n.includes('Cursor') && n.includes('hygiene run')));
   assert.equal(fs.existsSync(logScoutPath(home)), false);
+  const listed = spawnSync(NODE, [BIN, 'init', '--engine', 'claude-code', '--output-hook', '--preview', '--details'], {
+    cwd: home, encoding: 'utf8', env: { ...process.env, HOME: home, FABER_USER_HOME: home },
+  }).stdout;
+  for (const line of ['faber-atlas-hygiene', 'atlas-log-scout.md', 'hygiene hook']) assert.ok(listed.includes(line), listed);
   assert.equal(fs.readFileSync(settings, 'utf8'), before);
   assert.equal(fs.readFileSync(agyHooks, 'utf8'), agyBefore);
 
