@@ -12,7 +12,7 @@ import { logScoutPath, quietTestsSkillPath } from '../src/hygiene/initPlans.js';
 import { commandSlug, isStalePart, listLogs, pruneLogs } from '../src/hygiene/logs.js';
 import { Redactor } from '../src/hygiene/redact.js';
 import { resolveWindowsCmdShim } from '../src/hygiene/run.js';
-import { antigravityHooksPath, BACKUP_SUFFIX, parseEngineSelection, planOrApplyInit } from '../src/init/init.js';
+import { antigravityHooksPath, BACKUP_SUFFIX, planOrApplyInit } from '../src/init/init.js';
 import { runDoctor } from '../src/metrics/doctor.js';
 import { metricsPath, readMetrics } from '../src/metrics/log.js';
 import { computeStats, formatShareCard, formatStats } from '../src/metrics/stats.js';
@@ -482,6 +482,10 @@ test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine with
   assert.equal(preview.plans.filter((p) => p.kind === 'output-hook').length, 2);
   assert.ok(preview.notes.some((n) => n.includes('Cursor') && n.includes('hygiene run')));
   assert.equal(fs.existsSync(logScoutPath(home)), false);
+  const listed = spawnSync(NODE, [BIN, 'init', '--engine', 'claude-code', '--output-hook', '--preview', '--details'], {
+    cwd: home, encoding: 'utf8', env: { ...process.env, HOME: home, FABER_USER_HOME: home },
+  }).stdout;
+  for (const line of ['faber-atlas-hygiene', 'atlas-log-scout.md', 'hygiene hook']) assert.ok(listed.includes(line), listed);
   assert.equal(fs.readFileSync(settings, 'utf8'), before);
   assert.equal(fs.readFileSync(agyHooks, 'utf8'), agyBefore);
 
@@ -711,7 +715,7 @@ test('05/security: F-15 malformed hygiene metric with string counters is ignored
   assert.ok(!card.includes('/secret/path'));
 });
 
-test('05/init: F-7, F-8, OQ-1 undo restores backups, preserves unmanaged files and sibling hooks, and interactive selection parses cleanly', () => {
+test('05/init: F-7, F-8, OQ-1 undo restores backups, and preserves unmanaged files and sibling hooks', () => {
   const home = tempDir();
   const scoutFile = logScoutPath(home);
   const skillFile = quietTestsSkillPath(home);
@@ -749,8 +753,4 @@ test('05/init: F-7, F-8, OQ-1 undo restores backups, preserves unmanaged files a
   assert.deepEqual(after.hooks.PreToolUse, [
     { matcher: 'Bash', hooks: [{ type: 'command', command: 'my-user-bash-guard' }] },
   ]);
-
-  assert.deepEqual(parseEngineSelection('', ['claude-code', 'antigravity']), ['claude-code', 'antigravity']);
-  assert.deepEqual(parseEngineSelection('1, 3', ['claude-code']), ['claude-code', 'cursor']);
-  assert.equal(parseEngineSelection('q', ['claude-code']), null);
 });

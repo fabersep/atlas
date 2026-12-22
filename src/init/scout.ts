@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
+import { isManagedFile, MANAGED_MARKER, removeBlock, writeBackup } from './ownership.js';
 
 export const SCOUT_BLOCK_START = '<!-- faber-atlas-scout:start -->';
 export const SCOUT_BLOCK_END = '<!-- faber-atlas-scout:end -->';
@@ -86,6 +87,8 @@ export function renderClaudeScoutAgent(model = 'haiku', effort: EffortLevel = 'l
     '- Use `Grep`/`Glob` as a fallback for literal strings, config keys, or dynamic event/registry wiring that Atlas does not index.',
     '- Keep the final report <= 400 words: verified `file:line` pointers, call/event chains, affected tests, and a 1-line **Coverage** note listing what you searched and any dynamic links you could not statically verify.',
     '',
+    MANAGED_MARKER,
+    '',
   ].join('\n');
 }
 
@@ -127,9 +130,7 @@ export function upsertScoutBlock(existing: string, block: string): string {
 }
 
 export function removeScoutBlock(existing: string): string {
-  const regex = new RegExp(`\\n?${escapeRegex(SCOUT_BLOCK_START)}[\\s\\S]*?${escapeRegex(SCOUT_BLOCK_END)}\\n?`, 'g');
-  const next = existing.replace(regex, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  return next ? `${next}\n` : '';
+  return removeBlock(existing, SCOUT_BLOCK_START, SCOUT_BLOCK_END);
 }
 
 export function readCurrentScoutConfigs(userHome: string = defaultUserHome()): ScoutConfig[] {
@@ -172,6 +173,8 @@ export function setScoutConfig(options: {
     const filePath = claudeScoutFilePath(userHome);
     const effort = options.effort ?? 'low';
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const own = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
+    if (own !== null && !isManagedFile(own)) writeBackup(filePath, own, true);
     fs.writeFileSync(filePath, renderClaudeScoutAgent(options.model, effort), 'utf8');
     return { engine: 'claude-code', model: options.model, effort, filePath, installed: true };
   }

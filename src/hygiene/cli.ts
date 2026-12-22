@@ -79,6 +79,11 @@ function runHook(): number {
 
 /** `faber-atlas hygiene <run|hook>`: CLI only, never exposed through the MCP server (05/NG-06). */
 export async function hygieneCli(argv: string[]): Promise<number> {
+  const isHelp = (arg: string | undefined) => arg === '--help' || arg === '-h';
+  if (isHelp(argv[0]) || ((argv[0] === 'run' || argv[0] === 'hook') && isHelp(argv[1]))) {
+    process.stdout.write(`${HYGIENE_USAGE}\n`);
+    return 0;
+  }
   if (argv[0] === 'run') return runCommand(argv.slice(1));
   if (argv[0] === 'hook') return runHook();
   process.stderr.write(`${HYGIENE_USAGE}\n`);

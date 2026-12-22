@@ -9,3 +9,10 @@ export function projectRootFrom(start: string): string {
     if (path.dirname(dir) === dir) return begin;
   }
 }
+
+/** The user's home folder or the file system root, also through a link: Atlas never maps either (02/AC-19, 02/AC-26). */
+export function isHomeOrFsRoot(folder: string, userHome: string): boolean {
+  const real = (p: string) => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p));
+  const dir = real(folder);
+  return dir === real(userHome) || path.dirname(dir) === dir;
+}

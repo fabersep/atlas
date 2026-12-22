@@ -1,8 +1,8 @@
 ---
 id: atlas.feature.02_init_stats_and_doctor.bdd
 type: acceptance_criteria
-status: verified
-last_updated: 2026-11-28
+status: in_review
+last_updated: 2026-12-22
 ---
 
 # Feature 02: Acceptance Criteria (BDD)
@@ -147,3 +147,37 @@ last_updated: 2026-11-28
 - **WHEN** `faber-atlas pre-invoke` runs on a new user prompt matching symbols in the index
 - **THEN** it returns `injectSteps` with a `systemMessage` containing Atlas structural matches and the project `root`, skips duplicate re-invocations of the same `conversationId` + prompt, fires again when `lastUserInput` changes, and returns `{}` on misses or outside a project
 - **AND** `faber-atlas init --engine antigravity` installs `"faber-atlas"` under `~/.gemini/config/hooks.json` idempotently alongside other hooks, `--no-hooks` skips it, and `init --undo` removes only `"faber-atlas"`.
+
+## Safe setup (FR-01)
+
+### 02/AC-26: The home folder is never mapped, also when it is configured
+- **GIVEN** `--root` set to the home folder (directly or through a link) or the file system root
+- **WHEN** an agent calls a tool on that server, or the user runs `faber-atlas init --engine claude-desktop` for that folder
+- **THEN** the call returns an error that says to set `--root` to a project folder and writes no index, and init leaves the Claude Desktop config as it was and says how to name a project
+- **AND** running init again without `--root` keeps the project Claude Desktop already maps.
+
+### 02/AC-27: Undo keeps everything the user wrote
+- **GIVEN** a user's own `~/.claude/agents/atlas-scout.md`, and user commands added to the hook groups Atlas created
+- **WHEN** the user runs `faber-atlas init --undo`, with or without an earlier setup, once or twice
+- **THEN** the user's file has its original content, their commands stay in their groups, and only Atlas's own files, commands and entries are gone
+- **AND** a backup that only holds an older Atlas file is removed instead of restored, and `faber-atlas scout` backs up a user's own Scout file before replacing it.
+
+### 02/AC-28: Setup and undo cover the same tools
+- **GIVEN** a machine where only Claude Desktop is installed
+- **WHEN** the user runs `faber-atlas init` in a project and later `faber-atlas init --undo`, both without `--engine`
+- **THEN** both act on Claude Desktop, and no other tool's files are created.
+
+### 02/AC-29: Setup output never shows the user's config values
+- **GIVEN** config, settings and rules files that hold private values, some written as one-line JSON
+- **WHEN** the user runs init or undo, with or without `--preview`, in the default, `--details` or `--json` format
+- **THEN** none of those values appears in the output, the default output has one line per tool, and `--details` names every Atlas entry that changes.
+
+### 02/AC-30: Help and mistyped options write nothing
+- **GIVEN** a user home with agent configuration files
+- **WHEN** the user runs a command with `--help` or `-h`, or runs `init` or `scout` with an unknown option, an unknown tool or a missing value
+- **THEN** help prints the usage with exit code `0`, the mistakes are named with exit code `2`, and no file changes.
+
+### 02/AC-31: The user picks from the detected tools
+- **GIVEN** `faber-atlas init` in a terminal on a machine with detected tools
+- **WHEN** the picker opens
+- **THEN** it lists only those tools, all selected; arrows move, Space toggles, Enter applies to the selected ones, and `q`, Esc or Ctrl+C cancels without writing.
