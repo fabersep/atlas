@@ -34,7 +34,7 @@ export interface MapOptions {
 }
 
 const TEST_DIR = /(^|\/)(test|tests|__tests__|__mocks__|e2e)\//i;
-const TEST_FILE = /(\.(spec|test|e2e-spec|e2e-test)\.[^.]+$|_test\.dart$|(Tests?|Specs?)\.cs$)/i;
+const TEST_FILE = /(\.(spec|test|e2e-spec|e2e-test)\.[^.]+$|_test\.dart$|(Tests?|Specs?)\.cs$|^test_.*\.py$|_test\.py$|^conftest\.py$)/i;
 
 /** Whether a project-relative path looks like a test or spec file. */
 export function isTestFile(filePath: string): boolean {

@@ -151,10 +151,10 @@ test('CIN-04: a syntax error keeps the symbols outside the broken part and marks
 
 test('CIN-05: unsupported languages are listed and reported, never guessed', async () => {
   const root = tempDir();
-  writeFiles(root, { 'app/main.py': 'class Service:\n    def run(self): pass\n', 'app/util.py': 'import os\n', 'src/a.ts': 'export const a = 1;\n' });
+  writeFiles(root, { 'app/main.rb': 'class Service\n  def run; end\nend\n', 'app/util.rb': 'require "os"\n', 'src/a.ts': 'export const a = 1;\n' });
   const { map, topology } = await scan({ root, out: path.join(tempDir(), 'out'), packs: PACKS });
-  const py = map.files.filter((f) => f.path.endsWith('.py'));
-  assert.deepEqual(py.map((f) => [f.language, f.symbols.length, f.imports.length]), [['other', 0, 0], ['other', 0, 0]]);
-  assert.deepEqual(map.summary.unsupported, { '.py': 2 });
-  assert.ok(!topology.nodes.some((n) => n.path.endsWith('.py')));
+  const ruby = map.files.filter((f) => f.path.endsWith('.rb'));
+  assert.deepEqual(ruby.map((f) => [f.language, f.symbols.length, f.imports.length]), [['other', 0, 0], ['other', 0, 0]]);
+  assert.deepEqual(map.summary.unsupported, { '.rb': 2 });
+  assert.ok(!topology.nodes.some((n) => n.path.endsWith('.rb')));
 });
