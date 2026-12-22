@@ -15,7 +15,7 @@ import {
 import { hygienePlans } from '../hygiene/initPlans.js';
 import { isHomeOrFsRoot } from '../projectRoot.js';
 import { codexPlan } from './codex.js';
-import { hasHook, isManagedFile, managedFileEdit, withoutHook, writeBackup } from './ownership.js';
+import { hasHook, isManagedFile, managedFileEdit, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook, writeBackup } from './ownership.js';
 import { WHOLE_FILE_KINDS } from './report.js';
 
 export { BACKUP_SUFFIX } from './ownership.js';
@@ -187,13 +187,6 @@ export function upsertBlock(existing: string, block: string, start: string, end:
   return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
 }
 
-export function removeBlock(existing: string, start: string, end: string): string {
-  const regex = new RegExp(`\\n?${escapeRegex(start)}[\\s\\S]*?${escapeRegex(end)}\\n?`, 'g');
-  if (!regex.test(existing)) return existing;
-  const next = existing.replace(regex, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  return next ? `${next}\n` : '';
-}
-
 export const PRE_GREP_HOOK_MARK = '@fabersep/atlas pre-grep';
 export const PRE_GREP_HOOK_COMMAND = `npx -y ${PRE_GREP_HOOK_MARK}`;
 /** Grep calls and plain grep/rg shell commands (02/AC-32). */
@@ -209,14 +202,16 @@ export function antigravityHooksPath(userHome: string): string {
 
 /** Antigravity's global hooks.json: one named "faber-atlas" hook with a PreInvocation handler (02/AC-25). */
 function editAntigravityHooks(before: string | null, obj: JsonObject, undo: boolean): string {
+  const handlers = namedHookEvent(obj, 'faber-atlas', 'PreInvocation');
+  const isAtlas = (h: unknown) => isObject(h) && typeof h.command === 'string' && h.command.includes(PRE_INVOKE_HOOK_MARK);
+  const others = handlers.filter((h) => !isAtlas(h));
+  const want = { type: 'command', command: PRE_INVOKE_HOOK_COMMAND, timeout: 15 };
   if (undo) {
-    if (!('faber-atlas' in obj) || before === null) return before ?? '';
-    delete obj['faber-atlas'];
-    return `${JSON.stringify(obj, null, 2)}\n`;
+    if (others.length === handlers.length || before === null) return before ?? '';
+  } else if (before !== null && handlers.some((h) => JSON.stringify(h) === JSON.stringify(want))) {
+    return before;
   }
-  const want = { PreInvocation: [{ type: 'command', command: PRE_INVOKE_HOOK_COMMAND, timeout: 15 }] };
-  if (before !== null && JSON.stringify(obj['faber-atlas']) === JSON.stringify(want)) return before;
-  obj['faber-atlas'] = want;
+  setNamedHookEvent(obj, 'faber-atlas', 'PreInvocation', undo ? others : [...others, want]);
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
@@ -329,9 +324,7 @@ export function upsertManagedBlock(existing: string, block: string): string {
 }
 
 export function removeManagedBlock(existing: string): string {
-  const regex = new RegExp(`\\n?${escapeRegex(BLOCK_START)}[\\s\\S]*?${escapeRegex(BLOCK_END)}\\n?`, 'g');
-  const next = existing.replace(regex, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  return next ? `${next}\n` : '';
+  return removeBlock(existing, BLOCK_START, BLOCK_END);
 }
 
 type JsonObject = Record<string, unknown>;
@@ -607,7 +600,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
         continue;
       }
       fs.mkdirSync(path.dirname(p.filePath), { recursive: true });
-      if (!undo && p.before !== null && !written.has(p.filePath) && !isManagedFile(p.before)) {
+      if (!undo && p.before !== null && !written.has(p.filePath) && !(WHOLE_FILE_KINDS.has(p.kind) && isManagedFile(p.before))) {
         const bakPath = writeBackup(p.filePath, p.before, WHOLE_FILE_KINDS.has(p.kind));
         if (bakPath) {
           p.backupPath = bakPath;

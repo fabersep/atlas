@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 
 /**
@@ -8,10 +9,21 @@ import fs from 'node:fs';
 /** Marks a file that Atlas wrote as a whole. */
 export const MANAGED_MARKER = '<!-- faber-atlas-managed -->';
 
-/** Scout files written before the marker existed are recognized by their own opening line. */
-const UNMARKED_SCOUT = /^name: atlas-scout$[\s\S]*^You are \*\*Atlas Scout\*\*/m;
+/**
+ * The Scout files the releases without a marker wrote (0.1.1, 0.2.0), hashed with model and effort blanked. Any
+ * other unmarked file is the user's, also an edited copy of one of these.
+ */
+const UNMARKED_SCOUTS = new Set([
+  '7e7a9d42113785b52d685a9d55589865b0c1624850904fd9ff08eb6fa61a5947',
+  '56c008ff15195ed3a882ba264197bf3ef5f45ab063a6c8081dcaee0500858bdf',
+]);
 
-export const isManagedFile = (content: string): boolean => content.includes(MANAGED_MARKER) || UNMARKED_SCOUT.test(content);
+function isUnmarkedScout(content: string): boolean {
+  const text = content.replace(/\r\n/g, '\n').replace(/^model: .*$/m, 'model:').replace(/^effort: .*$/m, 'effort:');
+  return UNMARKED_SCOUTS.has(createHash('sha256').update(text).digest('hex'));
+}
+
+export const isManagedFile = (content: string): boolean => content.includes(MANAGED_MARKER) || isUnmarkedScout(content);
 
 /** Backups get Atlas's own suffix, so they never collide with another tool's `.bak`, and keep the original's permissions. */
 export const BACKUP_SUFFIX = '.faber-atlas.bak';
@@ -24,7 +36,9 @@ export function writeBackup(filePath: string, content: string, replace = false):
   const bakPath = `${filePath}${BACKUP_SUFFIX}`;
   if (!replace && fs.existsSync(bakPath)) return undefined;
   const mode = fs.statSync(filePath).mode & 0o777;
-  fs.writeFileSync(bakPath, content, { encoding: 'utf8', mode });
+  // Never write through a link left at the backup path.
+  fs.rmSync(bakPath, { force: true });
+  fs.writeFileSync(bakPath, content, { encoding: 'utf8', mode, flag: 'wx' });
   fs.chmodSync(bakPath, mode);
   return bakPath;
 }
@@ -69,4 +83,33 @@ export function withoutHook(groups: unknown[], mark: string): unknown[] {
     if (kept.length === g.hooks.length) return [g];
     return kept.length > 0 ? [{ ...g, hooks: kept }] : [];
   });
+}
+
+/** Sets one event's list inside a named hook (Antigravity's hooks.json), dropping what is left empty. */
+export function setNamedHookEvent(obj: Record<string, unknown>, key: string, event: string, list: unknown[]): void {
+  const named = obj[key];
+  const entry = isObject(named) ? named : {};
+  if (list.length) entry[event] = list;
+  else delete entry[event];
+  if (Object.keys(entry).length) obj[key] = entry;
+  else delete obj[key];
+}
+
+/** The list one event of a named hook holds now. */
+export function namedHookEvent(obj: Record<string, unknown>, key: string, event: string): unknown[] {
+  const named = obj[key];
+  const list = isObject(named) ? named[event] : undefined;
+  return Array.isArray(list) ? list : [];
+}
+
+/** Takes a managed block out of a Markdown file, leaving every other line as the user wrote it. */
+export function removeBlock(existing: string, start: string, end: string): string {
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`\\n*${escape(start)}[\\s\\S]*?${escape(end)}\\n*`, 'g');
+  if (!regex.test(existing)) return existing;
+  const next = existing.replace(regex, (match: string, offset: number) =>
+    offset === 0 || offset + match.length === existing.length ? '' : '\n\n',
+  );
+  if (!next.trim()) return '';
+  return next.endsWith('\n') ? next : `${next}\n`;
 }

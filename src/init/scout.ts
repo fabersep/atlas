@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
-import { isManagedFile, MANAGED_MARKER, writeBackup } from './ownership.js';
+import { isManagedFile, MANAGED_MARKER, removeBlock, writeBackup } from './ownership.js';
 
 export const SCOUT_BLOCK_START = '<!-- faber-atlas-scout:start -->';
 export const SCOUT_BLOCK_END = '<!-- faber-atlas-scout:end -->';
@@ -130,9 +130,7 @@ export function upsertScoutBlock(existing: string, block: string): string {
 }
 
 export function removeScoutBlock(existing: string): string {
-  const regex = new RegExp(`\\n?${escapeRegex(SCOUT_BLOCK_START)}[\\s\\S]*?${escapeRegex(SCOUT_BLOCK_END)}\\n?`, 'g');
-  const next = existing.replace(regex, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  return next ? `${next}\n` : '';
+  return removeBlock(existing, SCOUT_BLOCK_START, SCOUT_BLOCK_END);
 }
 
 export function readCurrentScoutConfigs(userHome: string = defaultUserHome()): ScoutConfig[] {

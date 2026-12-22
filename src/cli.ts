@@ -150,7 +150,7 @@ function optionProblem(args: Args, allowed: Set<string>): string | undefined {
   const short = args.positional.find((arg) => arg.startsWith('-'));
   if (short) return `unknown option ${short}.`;
   for (const [name, given] of args.values) {
-    if (given.some((v) => v === undefined || v.startsWith('--'))) return `--${name} needs a value.`;
+    if (given.some((v) => !v || v.startsWith('-'))) return `--${name} needs a value.`;
   }
   const engine = args.values.get('engine')?.find((e) => !ALL_ENGINES.includes(e as EngineName));
   return engine ? `unknown engine "${engine}" (choose from ${ALL_ENGINES.join(', ')}).` : undefined;

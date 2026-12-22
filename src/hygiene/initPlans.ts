@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { antigravityHooksPath, parseConfig, removeBlock, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
-import { hasHook, managedFileEdit, withoutHook } from '../init/ownership.js';
+import { antigravityHooksPath, parseConfig, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
+import { hasHook, managedFileEdit, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook } from '../init/ownership.js';
 import { defaultScoutEffort, defaultScoutModel } from '../init/scout.js';
 import {
   HYGIENE_BLOCK_END,
@@ -83,21 +83,14 @@ function claudePlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]
 
 /** The opt-in Antigravity `PreToolUse` hook for `run_command` in `~/.gemini/config/hooks.json`. */
 export function editAntigravityOutputHook(before: string | null, obj: Json, undo: boolean): string {
-  if (undo) {
-    if (!(ANTIGRAVITY_HYGIENE_HOOK_KEY in obj) || before === null) return before ?? '';
-    delete obj[ANTIGRAVITY_HYGIENE_HOOK_KEY];
-    return `${JSON.stringify(obj, null, 2)}\n`;
-  }
-  const want = {
-    PreToolUse: [
-      {
-        matcher: 'run_command',
-        hooks: [{ type: 'command', command: HYGIENE_HOOK_COMMAND, timeout: 10 }],
-      },
-    ],
-  };
-  if (before !== null && JSON.stringify(obj[ANTIGRAVITY_HYGIENE_HOOK_KEY]) === JSON.stringify(want)) return before;
-  obj[ANTIGRAVITY_HYGIENE_HOOK_KEY] = want;
+  const groups = namedHookEvent(obj, ANTIGRAVITY_HYGIENE_HOOK_KEY, 'PreToolUse');
+  // Undo removes the command wherever it is; setup counts it only under the matcher that runs it.
+  const present = undo ? groups : groups.filter((g) => isObject(g) && g.matcher === 'run_command');
+  const has = hasHook(present, HYGIENE_HOOK_MARK);
+  if (undo ? !has || before === null : has) return before ?? '';
+  const want = { matcher: 'run_command', hooks: [{ type: 'command', command: HYGIENE_HOOK_COMMAND, timeout: 10 }] };
+  const next = undo ? withoutHook(groups, HYGIENE_HOOK_MARK) : [...groups, want];
+  setNamedHookEvent(obj, ANTIGRAVITY_HYGIENE_HOOK_KEY, 'PreToolUse', next);
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 

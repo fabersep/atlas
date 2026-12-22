@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url';
 import { BACKUP_SUFFIX, BLOCK_END, BLOCK_START, CLAUDE_ALLOW_RULE, entryRoot, getEngineSpecs, planOrApplyInit, RULES_BLOCK_START } from '../src/init/init.js';
 import { formatInitPlan, initReport } from '../src/init/report.js';
 import { pressKey, renderPicker, startPicker, type PickerState } from '../src/init/select.js';
-import { claudeScoutFilePath, readCurrentScoutConfigs, SCOUT_BLOCK_START, setScoutConfig } from '../src/init/scout.js';
+import { claudeScoutFilePath, readCurrentScoutConfigs, renderClaudeScoutAgent, SCOUT_BLOCK_START, setScoutConfig } from '../src/init/scout.js';
+import { MANAGED_MARKER } from '../src/init/ownership.js';
 import { MCP_TOOLS, McpHandler, projectRootFrom, serveMcp } from '../src/mcp/server.js';
 import { runDoctor } from '../src/metrics/doctor.js';
 import { appendMetric, metricsPath, readMetrics } from '../src/metrics/log.js';
@@ -541,10 +542,77 @@ test('02/AC-27: undo brings back the user\'s own Scout file and keeps later user
   }
 });
 
+/** What releases before the marker wrote: today's template without it. A template change needs the old text here. */
+const releasedScout = (model = 'haiku') => renderClaudeScoutAgent(model, 'low').replace(`\n${MANAGED_MARKER}\n`, '');
+
+test('02/AC-27: an edited copy of an older Scout is the user\'s: backed up, and brought back by undo', () => {
+  const home = tempDir();
+  const scoutFile = claudeScoutFilePath(home);
+  const edited = `${releasedScout()}\n## My own rules\n`;
+  writeFiles(home, { '.claude/agents/atlas-scout.md': edited });
+  planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  assert.equal(fs.readFileSync(`${scoutFile}${BACKUP_SUFFIX}`, 'utf8'), edited);
+  planOrApplyInit({ userHome: home, engines: ['claude-code'], undo: true });
+  assert.equal(fs.readFileSync(scoutFile, 'utf8'), edited);
+});
+
+test('02/AC-27: undo leaves rules files without an Atlas block byte for byte, and keeps the lines around a block', () => {
+  const home = tempDir();
+  const project = tempDir();
+  const mine = '    indented code\n\n\n\nlast line';
+  const files = { '.gemini/GEMINI.md': mine, '.claude/CLAUDE.md': mine };
+  writeFiles(home, files);
+  writeFiles(project, { 'AGENTS.md': mine });
+  const options = { userHome: home, root: project, engines: ['claude-code' as const, 'antigravity' as const], agentsMd: true };
+  planOrApplyInit({ ...options, undo: true });
+  for (const file of Object.keys(files)) assert.equal(fs.readFileSync(path.join(home, file), 'utf8'), mine, file);
+  assert.equal(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8'), mine);
+  planOrApplyInit(options);
+  planOrApplyInit({ ...options, undo: true });
+  for (const file of Object.keys(files)) assert.equal(fs.readFileSync(path.join(home, file), 'utf8'), `${mine}\n`, file);
+});
+
+test('02/AC-27: user commands in Antigravity\'s Atlas hooks survive a second setup and undo', () => {
+  const home = tempDir();
+  const file = path.join(home, '.gemini', 'config', 'hooks.json');
+  const options = { userHome: home, engines: ['antigravity' as const], outputHook: true };
+  planOrApplyInit(options);
+  type Hooks = Record<string, Record<string, unknown[]>>;
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8')) as Hooks;
+  const mine = { type: 'command', command: 'my-own-check' };
+  const cfg = read();
+  cfg['faber-atlas'].PreInvocation.push(mine);
+  (cfg['faber-atlas-hygiene'].PreToolUse[0] as { hooks: unknown[] }).hooks.push(mine);
+  writeFiles(home, { '.gemini/config/hooks.json': JSON.stringify(cfg) });
+  planOrApplyInit(options);
+  assert.deepEqual(read(), cfg, 'a second setup changes nothing');
+  planOrApplyInit({ ...options, undo: true });
+  assert.deepEqual(read(), { 'faber-atlas': { PreInvocation: [mine] }, 'faber-atlas-hygiene': { PreToolUse: [{ matcher: 'run_command', hooks: [mine] }] } });
+});
+
+test('02/AC-27: a link at the backup path is replaced, never written through', { skip: process.platform === 'win32' }, () => {
+  const home = tempDir();
+  const other = path.join(tempDir(), 'other.txt');
+  fs.writeFileSync(other, 'keep me');
+  writeFiles(home, { '.claude/agents/atlas-scout.md': 'My own explorer.\n' });
+  fs.symlinkSync(other, `${claudeScoutFilePath(home)}${BACKUP_SUFFIX}`);
+  planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  assert.equal(fs.readFileSync(other, 'utf8'), 'keep me');
+  assert.equal(fs.readFileSync(`${claudeScoutFilePath(home)}${BACKUP_SUFFIX}`, 'utf8'), 'My own explorer.\n');
+});
+
+test('02/AC-14: a shared file that mentions the Atlas marker is still backed up', () => {
+  const home = tempDir();
+  const mine = `# Mine\n\nAtlas marks its files with ${MANAGED_MARKER}.\n`;
+  writeFiles(home, { '.claude/CLAUDE.md': mine });
+  planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  assert.equal(fs.readFileSync(path.join(home, '.claude', `CLAUDE.md${BACKUP_SUFFIX}`), 'utf8'), mine);
+});
+
 test('02/AC-27: an older Atlas Scout in the backup is not mistaken for the user\'s file', () => {
   const home = tempDir();
   const scoutFile = claudeScoutFilePath(home);
-  const older = '---\nname: atlas-scout\nmodel: haiku\n---\n\nYou are **Atlas Scout**, a read-only explorer.\n';
+  const older = releasedScout();
   writeFiles(home, { '.claude/agents/atlas-scout.md': older, [`.claude/agents/atlas-scout.md${BACKUP_SUFFIX}`]: older });
   planOrApplyInit({ userHome: home, engines: ['claude-code'] });
   planOrApplyInit({ userHome: home, engines: ['claude-code'], undo: true });
@@ -583,24 +651,28 @@ test('02/AC-28: setup and undo pick the same tools, also when only Claude Deskto
 
 test('02/AC-29: no output of init shows values from the user\'s config files', () => {
   const marker = 'synthetic-marker-value';
-  const home = tempDir();
-  writeFiles(home, {
-    '.claude.json': JSON.stringify({ mcpServers: { other: { env: { TOKEN: marker } }, 'faber-atlas': { command: 'x', env: { TOKEN: marker } } } }),
-    '.claude/settings.json': JSON.stringify({ env: { API_KEY: marker }, hooks: { PreToolUse: [{ matcher: 'Grep', hooks: [{ type: 'command', command: `check ${marker}` }] }] } }),
-    '.claude/CLAUDE.md': `# Mine\n\nkey ${marker}   `,
-    '.claude/agents/atlas-scout.md': `mine ${marker}\n`,
-    '.gemini/GEMINI.md': `key ${marker}\n`,
-  });
   const engines = ['--engine', 'claude-code', '--engine', 'antigravity', '--output-hook'];
   for (const mode of [['--preview'], [], ['--undo', '--preview'], ['--undo']]) {
     for (const format of [[], ['--details'], ['--json']]) {
+      const home = tempDir();
+      writeFiles(home, {
+        '.claude.json': JSON.stringify({ mcpServers: { other: { env: { TOKEN: marker } }, 'faber-atlas': { command: 'x', env: { TOKEN: marker } } } }),
+        '.claude/settings.json': JSON.stringify({ env: { API_KEY: marker }, hooks: { PreToolUse: [{ matcher: 'Grep', hooks: [{ type: 'command', command: `check ${marker}` }] }] } }),
+        '.claude/CLAUDE.md': `    key ${marker}\n\n# Mine   `,
+        '.claude/agents/atlas-scout.md': `mine ${marker}\n`,
+        '.gemini/GEMINI.md': `    key ${marker}\n`,
+      });
+      if (mode.includes('--undo')) assert.equal(runCli(home, ['init', ...engines]).status, 0);
+      const before = snapshot(home);
       const res = runCli(home, ['init', ...engines, ...mode, ...format]);
+      const run = [...mode, ...format].join(' ');
       assert.equal(res.status, 0, res.stderr);
-      assert.ok(!`${res.stdout}${res.stderr}`.includes(marker), `${[...mode, ...format].join(' ')}\n${res.stdout}`);
+      assert.ok(!`${res.stdout}${res.stderr}`.includes(marker), `${run}\n${res.stdout}`);
+      if (!mode.includes('--preview')) assert.notDeepEqual(snapshot(home), before, `${run} changes files`);
+      const kept = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')) as { mcpServers: Record<string, unknown> };
+      assert.deepEqual(kept.mcpServers.other, { env: { TOKEN: marker } }, 'the value itself stays in the file');
     }
   }
-  const kept = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')) as { mcpServers: Record<string, unknown> };
-  assert.deepEqual(kept.mcpServers.other, { env: { TOKEN: marker } }, 'the value itself stays in the file');
 });
 
 test('02/AC-29: init output is short by default and lists every Atlas change with --details', () => {
@@ -616,6 +688,27 @@ test('02/AC-29: init output is short by default and lists every Atlas change wit
   assert.deepEqual(report.plans[0].changes, ['+ mcpServers.faber-atlas']);
 });
 
+test('02/AC-29: --details never prints a line the user added inside an Atlas block', () => {
+  const home = tempDir();
+  const file = path.join(home, '.claude', 'CLAUDE.md');
+  planOrApplyInit({ userHome: home, engines: ['claude-code'] });
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(RULES_BLOCK_START, `${RULES_BLOCK_START}\nsynthetic-marker-value`));
+  for (const undo of [false, true]) {
+    const res = planOrApplyInit({ userHome: home, engines: ['claude-code'], undo, preview: true });
+    const out = `${formatInitPlan(res, { details: true })}${JSON.stringify(initReport(res))}`;
+    assert.ok(!out.includes('synthetic-marker-value') && out.includes('of the Atlas block'), out);
+  }
+});
+
+test('02/AC-27: the Antigravity output hook is added when its command only sits under another matcher', () => {
+  const home = tempDir();
+  const group = (matcher: string) => ({ matcher, hooks: [{ type: 'command', command: 'npx -y @fabersep/atlas hygiene hook', timeout: 10 }] });
+  writeFiles(home, { '.gemini/config/hooks.json': JSON.stringify({ 'faber-atlas-hygiene': { PreToolUse: [group('other_tool')] } }) });
+  planOrApplyInit({ userHome: home, engines: ['antigravity'], outputHook: true });
+  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.gemini', 'config', 'hooks.json'), 'utf8')) as Record<string, { PreToolUse: unknown[] }>;
+  assert.deepEqual(cfg['faber-atlas-hygiene'].PreToolUse, [group('other_tool'), group('run_command')]);
+});
+
 test('02/AC-30: --help and options Atlas does not know write nothing', () => {
   const home = tempDir();
   writeFiles(home, { '.claude/settings.json': '{}', '.claude.json': '{}' });
@@ -627,7 +720,7 @@ test('02/AC-30: --help and options Atlas does not know write nothing', () => {
       assert.match(res.stdout, /^Usage: faber-atlas/);
     }
   }
-  const bad = [['init', '--udno'], ['init', '-x'], ['init', '--engine', 'clade'], ['init', '--root', '--undo'], ['init', '--engine'], ['scout', '--modle', 'opus']];
+  const bad = [['init', '--udno'], ['init', '-x'], ['init', '--engine', 'clade'], ['init', '--root', '--undo'], ['init', '--root', '-x'], ['init', '--root', ''], ['scout', '--model', '-x'], ['init', '--engine'], ['scout', '--modle', 'opus']];
   for (const args of bad) {
     const res = runCli(home, args);
     assert.equal(res.status, 2, args.join(' '));

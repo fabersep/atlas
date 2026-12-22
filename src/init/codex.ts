@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { removeBlock, upsertBlock, type FilePlan } from './init.js';
+import { upsertBlock, type FilePlan } from './init.js';
+import { removeBlock } from './ownership.js';
 
 /**
  * Codex setup (02/AC-34): the `faber-atlas` MCP server as a managed block at the end of `~/.codex/config.toml`.
