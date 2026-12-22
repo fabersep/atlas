@@ -31,6 +31,14 @@
             "properties": { "path": { "type": "string" }, "error": { "type": "string" } }
           }
         },
+        "partial": {
+          "type": "array",
+          "description": "Files with a syntax error that keep the declarations outside the broken part.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["path", "error"],
+            "properties": { "path": { "type": "string" }, "error": { "type": "string" } }
+          }
+        },
         "unsupported": { "type": "object", "additionalProperties": { "$ref": "#/$defs/count" } },
         "languages": { "type": "object", "additionalProperties": { "$ref": "#/$defs/count" } },
         "symbols": { "$ref": "#/$defs/count" },
@@ -53,7 +61,8 @@
         "skeleton": { "type": "string" },
         "rawTokens": { "$ref": "#/$defs/count" },
         "skeletonTokens": { "$ref": "#/$defs/count" },
-        "error": { "type": "string", "description": "The parse error; the file then has no declarations." },
+        "error": { "type": "string", "description": "The parse error. Without partial the file has no declarations; with it, only those outside the broken part." },
+        "partial": { "type": "boolean", "description": "The file has a syntax error but keeps the declarations Tree-sitter recovered outside the broken part." },
         "skipped": { "type": "string", "description": "Why the file was not parsed." },
         "declares": { "type": "array", "items": { "$ref": "#/$defs/declared" } },
         "roles": {

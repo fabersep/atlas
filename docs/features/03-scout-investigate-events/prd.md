@@ -18,6 +18,7 @@ The 2026-11-28 Claude Code Scout benchmark (48 runs across Outline and a private
   - Claude Code `init` defaults keep `pre-grep` and main-model Atlas rules intact.
 - **FR-02 — One-call context pack (`investigate`):**
   - New deterministic MCP tool `investigate` (marked `anthropic/alwaysLoad: true`) and CLI command `faber-atlas investigate <query> [--budget <tokens>] [--folder <dir>] [--limit <n>] [--depth <n>] [--include-tests] [--out <dir>] [--root <folder>] [--fresh] [--json]`.
+  - The whole rendered response stays within the token budget (clamped 400..16000, default 3000) for the CLI and MCP, also when a file has one very long line (long lines are cut); when something is left out to fit, the response says so.
   - Returns in one call: (1) top structural `search` hits, (2) non-trivial `flow` and `impact` trees for top callable hits, (3) line-numbered source excerpts within the token budget (default 3000 tokens), and (4) related test file paths.
   - Zero network, zero telemetry, zero LLM calls; metrics log only tool name, duration, token count, and ok flag.
 - **FR-03 — TypeScript event-listener indexing (pack-isolated):**
@@ -29,3 +30,4 @@ The 2026-11-28 Claude Code Scout benchmark (48 runs across Outline and a private
 - **FR-04 — Claude Code `UserPromptSubmit` enrich hook (`pre-prompt`):**
   - New CLI command `faber-atlas pre-prompt` reads Claude Code `UserPromptSubmit` hook JSON on stdin, extracts keywords, queries the local Atlas index, and returns `{ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } }` (or `{}` on miss / outside project / error). Never throws or blocks.
   - `faber-atlas init` for `claude-code` installs `UserPromptSubmit` alongside `PreToolUse` (`pre-grep`) in `~/.claude/settings.json` idempotently, respects `--no-hooks`, and `init --undo` removes only Atlas's hooks while preserving user hooks.
+- **FR-06 — Trustworthy answers (partial files, coverage line):** A file with a syntax error is kept as `partial` (its recovered declarations outside the broken part stay in the map). When a `search`, `flow`, `impact` or `investigate` answer finds nothing or may be incomplete because files are not parsed (parse failure or too large) or partial, the answer adds one line naming a few of them with the count (`Coverage is partial: ...`).

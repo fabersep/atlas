@@ -94,8 +94,10 @@ export interface FileRecord {
   skeleton: string;
   rawTokens: number;
   skeletonTokens: number;
-  /** The parse error; the file then has no symbols. */
+  /** The parse error. Without `partial` the file has no symbols; with it, only the symbols outside the broken part. */
   error?: string;
+  /** The file has a syntax error but the symbols Tree-sitter recovered outside the broken part are kept. */
+  partial?: boolean;
   /** Why the file was not parsed (too large). */
   skipped?: string;
   /** Dependencies a manifest file declares. */
@@ -118,7 +120,10 @@ export interface ScanSummary {
   files: number;
   parsed: number;
   reused: number;
+  /** Files whose parse failed, without symbols. */
   failed: Array<{ path: string; error: string }>;
+  /** Files with a syntax error that still have the symbols outside the broken part. */
+  partial?: Array<{ path: string; error: string }>;
   /** Files no pack claims, by extension (or file name when it has none). */
   unsupported: Record<string, number>;
   languages: Record<string, number>;

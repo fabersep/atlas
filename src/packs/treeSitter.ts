@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Language, Parser, Query, type Node } from 'web-tree-sitter';
-import { ParseError } from './pack.js';
+import { ParseError, type ParsedFile } from './pack.js';
 
 /** Tree-sitter through WebAssembly (decision Q51): one grammar file serves every machine. */
 
@@ -78,30 +78,42 @@ const GRAMMAR_GAPS: Record<string, (error: Node) => boolean> = {
   tsx: (error) => isTypedTagGap(error) || isBareAmpersandGap(error),
 };
 
-/** The first syntax error of a tree, as a message with its line, or undefined. */
-function firstError(node: Node, isGap?: (error: Node) => boolean): string | undefined {
-  if (node.isMissing) return isGap?.(node) ? undefined : `Syntax error at line ${node.startPosition.row + 1}: missing ${node.type}`;
-  if (node.type === 'ERROR') return isGap?.(node) ? undefined : `Syntax error at line ${node.startPosition.row + 1}`;
-  if (!node.hasError) return undefined;
-  for (const child of node.children) {
-    const found = child && firstError(child, isGap);
-    if (found) return found;
+/** The syntax errors of a tree: the first one as a message with its line, and every broken part as a line range. */
+interface TreeErrors {
+  first?: string;
+  lines: Array<[number, number]>;
+}
+
+function collectErrors(node: Node, found: TreeErrors, isGap?: (error: Node) => boolean): void {
+  const isBroken = node.isMissing || node.type === 'ERROR';
+  if (isBroken && !isGap?.(node)) {
+    found.first ??= `Syntax error at line ${node.startPosition.row + 1}${node.isMissing ? `: missing ${node.type}` : ''}`;
+    found.lines.push([node.startPosition.row + 1, node.endPosition.row + 1]);
+    return;
   }
-  return undefined;
+  if (!node.hasError) return;
+  for (const child of node.children) if (child) collectErrors(child, found, isGap);
 }
 
 /**
  * Parses `content` with a grammar and hands the tree to `use`; the tree's WebAssembly memory is freed afterwards.
- * A syntax error anywhere is a ParseError (the file then has no symbols, CIN-04).
+ * A syntax error does not drop the file: what Tree-sitter recovered is still read, and the result carries `partial`
+ * (the first error and the broken line ranges) so the scan keeps only declarations outside the broken part (CIN-04).
+ * If reading the damaged tree fails, the error is a ParseError and the file has no symbols.
  */
-export async function withTree<T>(grammar: string, content: string, use: (root: Node, language: Language) => T): Promise<T> {
+export async function withTree<T extends ParsedFile>(grammar: string, content: string, use: (root: Node, language: Language) => T): Promise<T> {
   const { parser, language } = await parserFor(grammar);
   const tree = parser.parse(content);
   if (!tree) throw new ParseError('The parser returned no tree');
   try {
-    const error = firstError(tree.rootNode, GRAMMAR_GAPS[grammar]);
-    if (error) throw new ParseError(error);
-    return use(tree.rootNode, language);
+    const errors: TreeErrors = { lines: [] };
+    collectErrors(tree.rootNode, errors, GRAMMAR_GAPS[grammar]);
+    if (!errors.first) return use(tree.rootNode, language);
+    try {
+      return { ...use(tree.rootNode, language), partial: { error: errors.first, errorLines: errors.lines } };
+    } catch {
+      throw new ParseError(errors.first);
+    }
   } finally {
     tree.delete();
   }

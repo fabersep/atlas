@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FileRecord } from '../model.js';
+import type { FileRecord, SymbolNode } from '../model.js';
 import { ParseError, type LanguagePack } from '../packs/pack.js';
 import { skeletonOf } from '../text/declarations.js';
 import { estimateTokens } from '../tokens.js';
@@ -25,7 +25,18 @@ export function unsupportedRecord(file: WalkedFile): FileRecord {
   return base(file, 'other');
 }
 
-/** Parses one file with its pack. A ParseError is recorded on the file (CIN-04); any other error is a bug and propagates. */
+const touches = (ranges: Array<[number, number]>, symbol: { lineStart: number; lineEnd: number }) =>
+  ranges.some(([start, end]) => symbol.lineStart <= end && symbol.lineEnd >= start);
+
+/** Symbols outside the broken lines; a container that holds members keeps the members that are intact. */
+function intactSymbols(symbols: SymbolNode[], broken: Array<[number, number]>): SymbolNode[] {
+  return symbols.flatMap((s): SymbolNode[] => {
+    if (!touches(broken, s)) return [s];
+    return s.members?.length ? [{ ...s, members: intactSymbols(s.members, broken) }] : [];
+  });
+}
+
+/** Parses one file with its pack. A ParseError is recorded on the file; a partial parse keeps the symbols outside the broken part (CIN-04); any other error is a bug and propagates. */
 export async function parsedRecord(root: string, file: WalkedFile, pack: LanguagePack, maxBytes: number): Promise<FileRecord> {
   const record = base(file, pack.id);
   if (file.sizeBytes > maxBytes) return { ...record, skipped: `larger than ${Math.round(maxBytes / 1000)} KB` };
@@ -33,10 +44,14 @@ export async function parsedRecord(root: string, file: WalkedFile, pack: Languag
   record.rawTokens = estimateTokens(content);
   try {
     const parsed = await pack.parse({ path: file.path, content });
-    const skeleton = parsed.skeleton ?? skeletonOf(parsed.symbols, content);
+    const broken = parsed.partial?.errorLines;
+    const symbols = broken ? intactSymbols(parsed.symbols, broken) : parsed.symbols;
+    const imports = broken ? parsed.imports.filter((i) => !touches(broken, { lineStart: i.line, lineEnd: i.line })) : parsed.imports;
+    const skeleton = broken || !parsed.skeleton ? skeletonOf(symbols, content) : parsed.skeleton;
     return {
-      ...record, symbols: parsed.symbols, skeleton, skeletonTokens: estimateTokens(skeleton),
-      imports: parsed.imports.map((i) => ({ ...i, kind: 'unresolved' as const })),
+      ...record, symbols, skeleton, skeletonTokens: estimateTokens(skeleton),
+      imports: imports.map((i) => ({ ...i, kind: 'unresolved' as const })),
+      ...(parsed.partial ? { error: parsed.partial.error, partial: true } : {}),
       ...(parsed.declares ? { declares: parsed.declares } : {}),
       ...(parsed.roles?.length ? { roles: parsed.roles } : {}),
     };

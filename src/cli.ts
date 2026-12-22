@@ -153,6 +153,7 @@ async function loadIndex(args: Args) {
 function printSummary(s: ScanSummary): void {
   console.log(`Scanned ${s.files} files (${s.parsed} parsed, ${s.reused} unchanged) in ${s.durationMs} ms; ${s.symbols} declarations.`);
   for (const f of s.failed) console.log(`  failed  ${f.path}: ${f.error}`);
+  for (const f of s.partial ?? []) console.log(`  partial  ${f.path}: ${f.error} (declarations outside the broken part are kept)`);
   const unsupported = Object.entries(s.unsupported).map(([ext, n]) => `${ext} (${n})`);
   if (unsupported.length) console.log(`  unsupported (listed without declarations): ${unsupported.join(', ')}`);
 }
