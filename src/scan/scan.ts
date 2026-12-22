@@ -75,11 +75,13 @@ function extensionOf(file: string): string {
 function summarize(records: FileRecord[], parsed: number, durationMs: number): ScanSummary {
   const count = (key: (r: FileRecord) => string, list: FileRecord[]) => list.reduce<Record<string, number>>((acc, r) => ({ ...acc, [key(r)]: (acc[key(r)] ?? 0) + 1 }), {});
   const countSymbols = (list: FileRecord[]): number => list.reduce((sum, r) => sum + r.symbols.length + r.symbols.reduce((m, s) => m + (s.members?.length ?? 0), 0), 0);
+  const partial = records.filter((r) => r.partial).map((r) => ({ path: r.path, error: r.error! }));
   return {
     files: records.length, parsed, reused: records.length - parsed,
-    failed: records.filter((r) => r.error).map((r) => ({ path: r.path, error: r.error! })),
+    failed: records.filter((r) => r.error && !r.partial).map((r) => ({ path: r.path, error: r.error! })),
     unsupported: count((r) => extensionOf(r.path), records.filter((r) => r.language === 'other')),
     languages: count((r) => r.language, records),
+    ...(partial.length ? { partial } : {}),
     symbols: countSymbols(records),
     rawTokens: records.reduce((s, r) => s + r.rawTokens, 0),
     skeletonTokens: records.reduce((s, r) => s + r.skeletonTokens, 0),

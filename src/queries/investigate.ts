@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CodeMap } from '../model.js';
 import { estimateTokens } from '../tokens.js';
-import { flow, impact, renderFlow, type FlowResult } from './flow.js';
+import { flow, impact, renderFlowTree, type FlowResult } from './flow.js';
 import { isTestFile } from './map.js';
-import { renderSearch, search, type SearchHit, type SearchResult } from './search.js';
+import { renderSearch, search, shownQuery, type SearchHit, type SearchResult } from './search.js';
 
 /**
  * One-call deterministic context pack (`investigate`, Feature 03 FR-02).
@@ -48,10 +48,17 @@ export interface InvestigateResult {
   chains: InvestigateChain[];
   excerpts: InvestigateExcerpt[];
   relatedTests: string[];
+  /** Set when parts of the pack were left out to stay within the budget: what was left out. */
+  cut?: string;
 }
 
 const CALLABLE_KINDS = new Set(['function', 'method', 'constructor', 'getter', 'setter']);
 const MAX_EXCERPT_LINES = 60;
+/** A longer source line (minified code, a data blob) is cut, so one line cannot fill the budget. */
+const MAX_LINE_CHARS = 200;
+/** Room kept for the closing footer line when the whole text is cut to the budget. */
+const FOOTER_CHARS = 70;
+const CHARS_PER_TOKEN = 3.8;
 
 function hasEdges(res: FlowResult): boolean {
   return res.roots.some((r) => r.children.length > 0);
@@ -118,8 +125,11 @@ function readExcerpt(
   const truncated = end < rawEnd;
 
   const formatted: string[] = [];
+  let hasLongLine = false;
   for (let ln = start; ln <= end; ln++) {
-    formatted.push(`${ln}: ${lines[ln - 1] ?? ''}`);
+    const text = lines[ln - 1] ?? '';
+    hasLongLine ||= text.length > MAX_LINE_CHARS;
+    formatted.push(`${ln}: ${text.length > MAX_LINE_CHARS ? `${text.slice(0, MAX_LINE_CHARS)}... (+${text.length - MAX_LINE_CHARS} chars)` : text}`);
   }
   if (truncated) {
     formatted.push(`... (${rawEnd - end} more lines)`);
@@ -129,7 +139,7 @@ function readExcerpt(
     label: hit.label,
     lineStart: start,
     lineEnd: end,
-    truncated,
+    truncated: truncated || hasLongLine,
     code: formatted.join('\n'),
   };
 }
@@ -160,11 +170,15 @@ export function investigate(
     return empty;
   }
 
-  let usedTokens = estimateTokens(renderSearch(searchResult)) + 40;
+  // 40 tokens for headings and the footer, 20 for the line that says what was cut.
+  let usedTokens = estimateTokens(renderSearch(searchResult)) + 60;
   const relatedTests = findRelatedTests(map, searchResult.hits);
   if (relatedTests.length) {
     usedTokens += estimateTokens(relatedTests.join('\n')) + 20;
   }
+
+  /** What the budget kept out while the pack is built. */
+  const skipped = { chains: 0, excerpts: 0 };
 
   // 1. Flow / impact chains for up to top 3 distinct callable symbols (within ~35% of budget)
   const chains: InvestigateChain[] = [];
@@ -173,7 +187,7 @@ export function investigate(
   const seenChainKeys = new Set<string>();
 
   for (const hit of searchResult.hits) {
-    if (chains.length >= 3 || chainTokens >= chainBudget) break;
+    if (chains.length + skipped.chains >= 3) break;
     const symQuery = chainQueryForHit(hit);
     if (!symQuery || seenChainKeys.has(symQuery)) continue;
     seenChainKeys.add(symQuery);
@@ -182,21 +196,24 @@ export function investigate(
     let impactText: string | undefined;
     try {
       const f = flow(map, symQuery, { depth, includeTests });
-      if (hasEdges(f)) flowText = renderFlow(f);
+      if (hasEdges(f)) flowText = renderFlowTree(f);
     } catch {
       // Not in flow graph
     }
     try {
       const imp = impact(map, symQuery, { depth, includeTests });
-      if (hasEdges(imp)) impactText = renderFlow(imp);
+      if (hasEdges(imp)) impactText = renderFlowTree(imp);
     } catch {
       // Not in flow graph
     }
     if (!flowText && !impactText) continue;
 
     const cost = estimateTokens((flowText ?? '') + (impactText ?? '')) + 24;
-    if (chainTokens + cost > chainBudget && chains.length > 0) break;
-    if (usedTokens + cost > budget) break;
+    // After the first chain that does not fit, the rest are only counted.
+    if (skipped.chains > 0 || (chainTokens + cost > chainBudget && chains.length > 0) || usedTokens + cost > budget) {
+      skipped.chains++;
+      continue;
+    }
 
     chains.push({ symbol: hit.label, ...(flowText ? { flowText } : {}), ...(impactText ? { impactText } : {}) });
     chainTokens += cost;
@@ -210,18 +227,29 @@ export function investigate(
 
   for (const hit of searchResult.hits) {
     const remaining = budget - usedTokens;
-    if (remaining < 80) break;
-
     const ranges = covered.get(hit.file) ?? [];
     const hitEnd = hit.kind === 'file' ? hit.lineStart + 24 : Math.max(hit.lineStart, hit.lineEnd);
     if (overlaps(ranges, hit.lineStart, hitEnd)) continue;
+    // Too little is left for any excerpt: count it without reading the file.
+    if (remaining < 80) {
+      skipped.excerpts++;
+      continue;
+    }
 
-    const maxLines = Math.min(MAX_EXCERPT_LINES, Math.max(8, Math.floor(remaining / 12)));
-    const excerpt = readExcerpt(root, hit, maxLines, fileCache);
+    let maxLines = Math.min(MAX_EXCERPT_LINES, Math.max(8, Math.floor(remaining / 12)));
+    let excerpt = readExcerpt(root, hit, maxLines, fileCache);
+    // Shorten the excerpt until it fits what is left of the budget.
+    while (excerpt && estimateTokens(excerpt.code) + 20 > remaining && maxLines > 2) {
+      maxLines = Math.max(2, Math.floor(maxLines / 2));
+      excerpt = readExcerpt(root, hit, maxLines, fileCache);
+    }
     if (!excerpt) continue;
 
     const cost = estimateTokens(excerpt.code) + 20;
-    if (usedTokens + cost > budget && excerpts.length > 0) continue;
+    if (cost > remaining) {
+      skipped.excerpts++;
+      continue;
+    }
 
     excerpts.push(excerpt);
     ranges.push([excerpt.lineStart, excerpt.lineEnd]);
@@ -238,13 +266,33 @@ export function investigate(
     excerpts,
     relatedTests,
   };
+  return fitToBudget(result, skipped);
+}
+
+/**
+ * Drops the last excerpts, chains, related tests and hits, in that order, until the rendered pack fits its budget.
+ * `cut` names them together with what was already `skipped` while the pack was built.
+ */
+function fitToBudget(result: InvestigateResult, skipped: { chains: number; excerpts: number }): InvestigateResult {
+  const dropped = { excerpts: skipped.excerpts, chains: skipped.chains, tests: 0, hits: 0 };
+  const describe = () => Object.entries(dropped).filter(([, n]) => n > 0).map(([what, n]) => `${n} ${what}`).join(', ');
+  if (skipped.excerpts || skipped.chains) result.cut = describe();
+  while (estimateTokens(renderUnclamped(result)) > result.budget) {
+    if (result.excerpts.length) { result.excerpts.pop(); dropped.excerpts++; }
+    else if (result.chains.length) { result.chains.pop(); dropped.chains++; }
+    else if (result.relatedTests.length) { dropped.tests += result.relatedTests.length; result.relatedTests = []; }
+    else if (result.search.hits.length > 1) { result.search = { ...result.search, hits: result.search.hits.slice(0, -1) }; dropped.hits++; }
+    else break;
+    result.cut = describe();
+  }
   result.estimatedTokens = estimateTokens(renderInvestigate(result));
   return result;
 }
 
-export function renderInvestigate(result: InvestigateResult): string {
+function renderUnclamped(result: InvestigateResult): string {
   if (result.search.hits.length === 0) {
-    return `No structural matches for "${result.query}". Try broader keywords, map(zoom=0), or Grep/Read for literal text.`;
+    const note = result.search.coverage ? `\n${result.search.coverage}` : '';
+    return `No structural matches for "${shownQuery(result.query)}". Try broader keywords, map(zoom=0), or Grep/Read for literal text.${note}`;
   }
 
   const sections: string[] = [
@@ -272,6 +320,17 @@ export function renderInvestigate(result: InvestigateResult): string {
     sections.push(`## Related Tests\n${result.relatedTests.map((t) => `- ${t}`).join('\n')}`);
   }
 
+  if (result.cut) sections.push(`(cut to fit the ${result.budget}-token budget: left out ${result.cut})`);
+
   const body = sections.join('\n\n');
   return `${body}\n\n(investigate pack: ~${estimateTokens(body)}/${result.budget} tokens)`;
+}
+
+/** The rendered pack for the CLI and MCP; never over the budget: text still too long is cut, and the cut is said. */
+export function renderInvestigate(result: InvestigateResult): string {
+  const text = renderUnclamped(result);
+  const limit = Math.floor(result.budget * CHARS_PER_TOKEN);
+  if (text.length <= limit) return text;
+  const marker = `\n... (cut to fit the ${result.budget}-token budget)`;
+  return `${text.slice(0, limit - FOOTER_CHARS - marker.length)}${marker}`;
 }

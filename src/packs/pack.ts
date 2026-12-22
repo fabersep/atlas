@@ -36,6 +36,8 @@ export interface ParsedFile {
   declares?: DeclaredDependency[];
   /** AST-derived role hints from the pack; merged with import/symbol roles after import resolution. */
   roles?: RoleTag[];
+  /** Set when the file has a syntax error but was still read: the first error and the broken line ranges (1-based, inclusive). */
+  partial?: { error: string; errorLines: Array<[number, number]> };
 }
 
 /** What a resolver can see of the project: its scanned files, and their text on demand. */

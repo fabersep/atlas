@@ -120,10 +120,11 @@ export function runDoctor(rootInput: string, outInput?: string, userHome = proce
 
     // 4. Parse health
     const failed = map.summary.failed.length;
+    const partial = map.summary.partial?.length ?? 0;
     checks.push(
-      failed === 0
+      failed + partial === 0
         ? { id: 'parse-health', status: 'PASS', message: 'Zero parse errors.' }
-        : { id: 'parse-health', status: 'WARN', message: `${failed} file(s) had parse errors.` },
+        : { id: 'parse-health', status: 'WARN', message: `${failed + partial} file(s) had parse errors (${failed} without declarations, ${partial} partial).` },
     );
   }
 

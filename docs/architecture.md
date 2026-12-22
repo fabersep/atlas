@@ -176,7 +176,7 @@ sequenceDiagram
 
 | Concern | Status | Implementation / Approach | Location |
 | :--- | :--- | :--- | :--- |
-| **Error Handling** | Implemented | Typed errors (`OutputMissingError`, `OutputVersionError`, `UnknownSymbolError`, `HealthLimitsError`, `ParseError`); broken source files recorded without aborting scan | `src/outputs.ts`, `src/queries/flow.ts`, `src/health/types.ts` |
+| **Error Handling** | Implemented | Typed errors (`OutputMissingError`, `OutputVersionError`, `UnknownSymbolError`, `HealthLimitsError`, `ParseError`); broken source files recorded without aborting scan (a syntax error leaves the file `partial` with its recovered declarations); a damaged stored index is rebuilt by the next scan; outputs are written atomically | `src/outputs.ts`, `src/queries/flow.ts`, `src/health/types.ts` |
 | **Configuration & Defaults** | Implemented | Zero-config defaults (`.faber-atlas`, `zoom=1` in MCP, `--fresh` on in MCP); explicit flags override | `src/cli.ts`, `src/mcp/server.ts` |
 | **Caching & Incrementality** | Implemented | Reuse parsed `FileRecord` when `sizeBytes`, `mtimeMs`, `schemaVersion`, and `generatorVersion` match | `src/scan/scan.ts`, `src/outputs.ts` |
 | **Security & Privacy** | Implemented | Zero network, zero telemetry, secret files excluded by default, `metrics.jsonl` and `--share` strip all paths/names/code | `src/walk/`, `src/metrics/` |
