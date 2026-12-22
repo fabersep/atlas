@@ -2,7 +2,7 @@
 id: atlas.architecture
 type: architecture
 status: verified
-last_updated: 2026-12-15
+last_updated: 2026-12-22
 ---
 
 # FaberSEP Atlas — Architecture Guide
@@ -160,7 +160,7 @@ sequenceDiagram
   - `hubs` (`--top`, `--fresh`, `--root`, `--out`, `--json`)
   - `health <folder>` (explicit limit flags required, `--out`, `--json`) & `health-compare <before> <after>` (`--json`)
   - `mcp` (`--root`, `--out`, `--no-fresh`)
-  - `init` (`--apply`, `--undo`, `--engine`, `--root`, `--agents-md`, `--json`)
+  - `init` (applies directly; `--preview`, `--undo`, `--details`, `--yes`, `--engine`, `--root`, `--agents-md`, `--no-scout`, `--no-rules`, `--no-allow`, `--no-hooks`, `--output-hook`, `--json`)
   - `stats` (`--root`, `--out`, `--days`, `--share`, `--json`)
   - `doctor` (`--root`, `--out`, `--json`)
   - `hygiene run` (`--mode auto|check|general`, `--no-redact`, `--max-lines`, `--max-bytes`, `--preview-head`, `--preview-tail`, `--preview-line-chars`, `--max-logs`, `--max-total-mb`, `--max-capture-mb`, then `-- <command>`) and `hygiene hook` (opt-in Claude Code Bash `PreToolUse` hook); `hygiene run` exits with the command's code (`128 + signal` when killed), `2` on a usage or config error, `127` when the command is not found
@@ -197,7 +197,7 @@ sequenceDiagram
 ### Prohibited Practices
 - ❌ **Leaking project identifiers into metrics/share:** Never write repo names, file paths, symbol names, or source snippets into `metrics.jsonl` or `stats --share`.
 - ❌ **Silently guessing unsupported languages or health limits:** Unsupported files must be listed as `other` with no symbols; `health` must reject missing limit flags.
-- ❌ **Destructive config edits in `init`:** Never overwrite user MCP configs or `AGENTS.md` without dry-run default, managed blocks, and `.bak` backup.
+- ❌ **Destructive config edits in `init`:** Never overwrite user MCP configs or `AGENTS.md` without managed blocks or markers and a `.bak` backup, never remove what Atlas did not write, and never print their other contents.
 
 ---
 

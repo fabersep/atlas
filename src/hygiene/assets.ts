@@ -1,8 +1,9 @@
 /** Text that `init` installs for Output Hygiene (05/FR-05..FR-07): rules, the log-scout agent, the quiet-tests skill. */
 
+import { MANAGED_MARKER } from '../init/ownership.js';
+
 export const HYGIENE_BLOCK_START = '<!-- faber-atlas-hygiene:start -->';
 export const HYGIENE_BLOCK_END = '<!-- faber-atlas-hygiene:end -->';
-export const HYGIENE_MANAGED_MARKER = '<!-- faber-atlas-managed -->';
 export const HYGIENE_HOOK_REMINDER =
   'For tests, builds, linters, type checks, or other verbose commands, wrap single commands with `faber-atlas hygiene run -- <cmd>`.';
 
@@ -48,7 +49,7 @@ export function renderLogScoutAgent(model = 'haiku', effort = 'low'): string {
     '## Protocol',
     ...LOG_SCOUT_PROTOCOL,
     '',
-    HYGIENE_MANAGED_MARKER,
+    MANAGED_MARKER,
     '',
   ].join('\n');
 }
@@ -96,7 +97,7 @@ export function renderQuietTestsSkill(): string {
     '3. **Ask first.** Show the exact changes and wait for the user\'s yes before editing any config or script. Make no silent edits.',
     '4. **Apply and record.** After a yes, apply only the agreed changes and tell the user which commands to use in agent runs (run them through `faber-atlas hygiene run --`).',
     '',
-    HYGIENE_MANAGED_MARKER,
+    MANAGED_MARKER,
     '',
   ].join('\n');
 }

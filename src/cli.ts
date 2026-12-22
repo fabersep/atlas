@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import { PACKS } from '../packs/index.js';
 import { rankHubs } from './graph/topology.js';
 import { compareHealth } from './health/compare.js';
 import { checkLimits, health } from './health/health.js';
 import { HealthLimitsError, type HealthReport } from './health/types.js';
 import { hygieneCli } from './hygiene/cli.js';
-import { ALL_ENGINES, detectInstalledEngines, formatInitPlan, parseEngineSelection, planOrApplyInit, type EngineName } from './init/init.js';
+import { ALL_ENGINES, detectInstalledEngines, planOrApplyInit, type EngineName } from './init/init.js';
+import { formatInitPlan, initReport } from './init/report.js';
+import { pickEngines } from './init/select.js';
 import {
   defaultUserHome,
   discoverLiveAgyModels,
@@ -36,7 +37,7 @@ import { briefsText, neighborhoodList, neighborhoodText } from './text/briefs.js
 import type { ScanSummary } from './model.js';
 import { GENERATOR_VERSION } from './version.js';
 
-const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version prints the version)
+const USAGE = `Usage: faber-atlas <command> [options]   (--version prints the version, --help this text)
 
   scan <folder> [--out <dir>] [--exclude <path>]... [--full] [--json]
         Scan a folder and write ast_code_map.json, topology.json, TopologyFULL.txt and
@@ -81,11 +82,12 @@ const USAGE = `Usage: faber-atlas <command> [options]   (faber-atlas --version p
         Without --root it maps the project the AI tool has open (its workspace root, else the git
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
-  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--output-hook] [--agents-md] [--root <folder>] [--preview | --undo] [--json]
-        One-time setup for every project: the MCP server and a read-only Scout for Claude Code,
-        Antigravity and Cursor (Claude Desktop with --engine claude-desktop, mapping --root).
-        Applies directly (with .faber-atlas.bak backups); --preview shows the changes without writing,
-        --undo removes them. --agents-md also adds a navigation block to this project's AGENTS.md.
+  init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--output-hook] [--agents-md] [--root <folder>] [--preview | --undo] [--details] [--yes] [--json]
+        One-time setup for every project: the MCP server and a read-only Scout for the AI tools found on
+        this machine (or each --engine). Claude Desktop maps one project folder: --root, else the current one.
+        In a terminal you pick the tools first (--yes skips that). Applies directly (with .faber-atlas.bak
+        backups); --preview writes nothing, --undo removes what Atlas added, --details lists every change.
+        --agents-md also adds a navigation block to this project's AGENTS.md.
         For Claude Code it also adds a short Atlas block to ~/.claude/CLAUDE.md (--no-rules skips it),
         allows Atlas's read-only tools (--no-allow skips it), and installs a PreToolUse Grep enrich hook
         in ~/.claude/settings.json (--no-hooks skips it). Output Hygiene rules, the log-scout agent and the
@@ -131,6 +133,27 @@ function parseArgs(argv: string[]): Args {
     else args.flags.add(name);
   }
   return args;
+}
+
+/** The options of the commands that edit the user's own config files. */
+const INIT_OPTIONS = new Set([
+  'engine', 'scout-model', 'scout-effort', 'root', 'no-scout', 'no-rules', 'no-allow', 'no-hooks', 'output-hook',
+  'agents-md', 'preview', 'dry-run', 'apply', 'undo', 'details', 'yes', 'json',
+]);
+/** `scout --root` has no effect since the Scout moved to the user's folders; it is still accepted. */
+const SCOUT_OPTIONS = new Set(['engine', 'model', 'effort', 'discover', 'status', 'json', 'root']);
+
+/** Why the options cannot be used, checked before anything is written; undefined when they are fine. */
+function optionProblem(args: Args, allowed: Set<string>): string | undefined {
+  const unknown = [...args.flags, ...args.values.keys()].find((name) => !allowed.has(name));
+  if (unknown) return `unknown option --${unknown}.`;
+  const short = args.positional.find((arg) => arg.startsWith('-'));
+  if (short) return `unknown option ${short}.`;
+  for (const [name, given] of args.values) {
+    if (given.some((v) => v === undefined || v.startsWith('--'))) return `--${name} needs a value.`;
+  }
+  const engine = args.values.get('engine')?.find((e) => !ALL_ENGINES.includes(e as EngineName));
+  return engine ? `unknown engine "${engine}" (choose from ${ALL_ENGINES.join(', ')}).` : undefined;
 }
 
 const value = (args: Args, name: string) => args.values.get(name)?.[0];
@@ -238,6 +261,10 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (argv[0] === 'hygiene') return hygieneCli(argv.slice(1));
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(USAGE);
+    return 0;
+  }
   const args = parseArgs(argv);
   switch (args.positional[0]) {
     case 'scan': return runScan(args);
@@ -342,36 +369,29 @@ async function main(argv: string[]): Promise<number> {
       });
       return 0;
     case 'init': {
+      const problem = optionProblem(args, INIT_OPTIONS);
+      if (problem) { console.error(`init: ${problem} No files were modified.`); return 2; }
       let engines = args.values.get('engine') as EngineName[] | undefined;
       const preview = args.flags.has('preview') || args.flags.has('dry-run');
       const undo = args.flags.has('undo');
-      const skipPrompt = args.flags.has('yes') || args.flags.has('y') || args.flags.has('json');
+      const skipPrompt = args.flags.has('yes') || args.flags.has('json');
       const scoutEffort = value(args, 'scout-effort') as EffortLevel | undefined;
       if (scoutEffort && scoutEffort !== 'low' && scoutEffort !== 'medium' && scoutEffort !== 'high') {
         console.error('init --scout-effort must be low, medium, or high.');
         return 2;
       }
       if (!engines?.length && !preview && !undo && !skipPrompt && process.stdin.isTTY && process.stdout.isTTY) {
-        const userHome = defaultUserHome();
-        const detected = detectInstalledEngines(userHome);
-        console.log('FaberSEP Atlas init — tools on this machine:');
-        ALL_ENGINES.forEach((eng, idx) => {
-          const mark = detected.includes(eng) ? ' (detected)' : '';
-          console.log(`  ${idx + 1}. ${eng}${mark}`);
-        });
-        console.log('');
-        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-        try {
-          const answer = await rl.question("Select tools (e.g. 1,2), press Enter to apply to all detected, or 'q' to cancel: ");
-          const chosen = parseEngineSelection(answer, detected);
-          if (!chosen) {
-            console.log('Cancelled; no files were modified.');
-            return 0;
-          }
-          engines = chosen;
-        } finally {
-          rl.close();
+        const detected = detectInstalledEngines(defaultUserHome());
+        if (!detected.length) {
+          console.log(`No supported AI tool found on this machine; no files were modified. Choose one with --engine (${ALL_ENGINES.join(', ')}).`);
+          return 0;
         }
+        const chosen = await pickEngines(detected);
+        if (!chosen) {
+          console.log('Cancelled; no files were modified.');
+          return 0;
+        }
+        engines = chosen;
       }
       const result = planOrApplyInit({
         root: value(args, 'root') ?? args.positional[1],
@@ -387,11 +407,13 @@ async function main(argv: string[]): Promise<number> {
         preview,
         undo,
       });
-      if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
-      else console.log(formatInitPlan(result));
+      if (args.flags.has('json')) console.log(JSON.stringify(initReport(result), null, 2));
+      else console.log(formatInitPlan(result, { details: args.flags.has('details') }));
       return 0;
     }
     case 'scout': {
+      const problem = optionProblem(args, SCOUT_OPTIONS);
+      if (problem) { console.error(`scout: ${problem} No files were modified.`); return 2; }
       const userHome = defaultUserHome();
       const engine = value(args, 'engine') as ScoutEngine | undefined;
       if (engine && engine !== 'claude-code' && engine !== 'antigravity') {

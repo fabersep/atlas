@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
+import { isManagedFile, MANAGED_MARKER, writeBackup } from './ownership.js';
 
 export const SCOUT_BLOCK_START = '<!-- faber-atlas-scout:start -->';
 export const SCOUT_BLOCK_END = '<!-- faber-atlas-scout:end -->';
@@ -85,6 +86,8 @@ export function renderClaudeScoutAgent(model = 'haiku', effort: EffortLevel = 'l
     '- Target at most 4 tool-calling turns (hard stop at 5). Never spiral into single-file sequential reads.',
     '- Use `Grep`/`Glob` as a fallback for literal strings, config keys, or dynamic event/registry wiring that Atlas does not index.',
     '- Keep the final report <= 400 words: verified `file:line` pointers, call/event chains, affected tests, and a 1-line **Coverage** note listing what you searched and any dynamic links you could not statically verify.',
+    '',
+    MANAGED_MARKER,
     '',
   ].join('\n');
 }
@@ -172,6 +175,8 @@ export function setScoutConfig(options: {
     const filePath = claudeScoutFilePath(userHome);
     const effort = options.effort ?? 'low';
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const own = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
+    if (own !== null && !isManagedFile(own)) writeBackup(filePath, own, true);
     fs.writeFileSync(filePath, renderClaudeScoutAgent(options.model, effort), 'utf8');
     return { engine: 'claude-code', model: options.model, effort, filePath, installed: true };
   }

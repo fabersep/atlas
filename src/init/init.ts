@@ -13,6 +13,11 @@ import {
   type EffortLevel,
 } from './scout.js';
 import { hygienePlans } from '../hygiene/initPlans.js';
+import { isHomeOrFsRoot } from '../projectRoot.js';
+import { hasHook, isManagedFile, managedFileEdit, withoutHook, writeBackup } from './ownership.js';
+import { WHOLE_FILE_KINDS } from './report.js';
+
+export { BACKUP_SUFFIX } from './ownership.js';
 
 export const BLOCK_START = '<!-- faber-atlas:start -->';
 export const BLOCK_END = '<!-- faber-atlas:end -->';
@@ -50,7 +55,7 @@ export interface FilePlan {
 }
 
 export interface InitOptions {
-  /** Only for Claude Desktop (which has no project folder) and `--agents-md`; default: the current folder. */
+  /** Only for Claude Desktop (which has no project folder) and `--agents-md`; default: the project Desktop already maps, else the current folder. */
   root?: string;
   /** Preview changes without writing files (default: false — init applies directly). */
   preview?: boolean;
@@ -133,33 +138,10 @@ export function detectInstalledEngines(userHome: string): EngineName[] {
   return detected;
 }
 
-/** Parses interactive tool selection input: empty (Enter) selects all detected, numbers pick from list, `q`/`n` cancels. */
-export function parseEngineSelection(input: string, detected: EngineName[], all: EngineName[] = ALL_ENGINES): EngineName[] | null {
-  const trimmed = input.trim().toLowerCase();
-  if (trimmed === 'q' || trimmed === 'quit' || trimmed === 'n' || trimmed === 'no') return null;
-  if (!trimmed || trimmed === 'all' || trimmed === 'a') return detected.length > 0 ? detected : ['claude-code'];
-  const picked: EngineName[] = [];
-  for (const part of trimmed.split(/[\s,]+/)) {
-    if (!part) continue;
-    const idx = Number(part);
-    if (Number.isInteger(idx) && idx >= 1 && idx <= all.length) {
-      const eng = all[idx - 1];
-      if (!picked.includes(eng)) picked.push(eng);
-    } else if (all.includes(part as EngineName) && !picked.includes(part as EngineName)) {
-      picked.push(part as EngineName);
-    }
-  }
-  return picked.length > 0 ? picked : null;
-}
-
 export function detectTargetEngines(userHome: string, requested?: EngineName[]): EngineName[] {
   if (requested && requested.length > 0) return requested;
-  const detected: EngineName[] = [];
-  if (fs.existsSync(path.join(userHome, '.claude'))) detected.push('claude-code');
-  if (fs.existsSync(path.join(userHome, '.gemini'))) detected.push('antigravity');
-  if (fs.existsSync(path.join(userHome, '.cursor'))) detected.push('cursor');
-  if (detected.length === 0) detected.push('claude-code');
-  return detected;
+  const detected = detectInstalledEngines(userHome);
+  return detected.length > 0 ? detected : ['claude-code'];
 }
 
 /**
@@ -235,14 +217,6 @@ function editAntigravityHooks(before: string | null, obj: JsonObject, undo: bool
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
-const isAtlasHookGroup = (g: unknown, mark: string): boolean =>
-  isObject(g) &&
-  Array.isArray(g.hooks) &&
-  g.hooks.some((h) => isObject(h) && typeof h.command === 'string' && h.command.includes(mark));
-
-const isAtlasPreGrepGroup = (g: unknown): boolean => isAtlasHookGroup(g, PRE_GREP_HOOK_MARK);
-const isAtlasPrePromptGroup = (g: unknown): boolean => isAtlasHookGroup(g, PRE_PROMPT_HOOK_MARK);
-
 /**
  * Claude Code's settings: Atlas's allow rule (02/AC-22), its PreToolUse Grep enrich hook (02/AC-24),
  * and its UserPromptSubmit enrich hook (03/AC-09), added or removed together in one edit of the file;
@@ -271,9 +245,9 @@ function editClaudeSettings(
   if (opts.hook) {
     const hooks = isObject(obj.hooks) ? obj.hooks : undefined;
     const preToolGroups = hooks && Array.isArray(hooks.PreToolUse) ? (hooks.PreToolUse as unknown[]) : undefined;
-    const hasPreGrep = !!preToolGroups?.some(isAtlasPreGrepGroup);
+    const hasPreGrep = hasHook(preToolGroups ?? [], PRE_GREP_HOOK_MARK);
     if (opts.undo && hasPreGrep) {
-      const rest = preToolGroups!.filter((g) => !isAtlasPreGrepGroup(g));
+      const rest = withoutHook(preToolGroups!, PRE_GREP_HOOK_MARK);
       if (rest.length) hooks!.PreToolUse = rest;
       else delete hooks!.PreToolUse;
       changed = true;
@@ -290,9 +264,9 @@ function editClaudeSettings(
     const curHooks = isObject(obj.hooks) ? obj.hooks : undefined;
     const promptGroups =
       curHooks && Array.isArray(curHooks.UserPromptSubmit) ? (curHooks.UserPromptSubmit as unknown[]) : undefined;
-    const hasPrePrompt = !!promptGroups?.some(isAtlasPrePromptGroup);
+    const hasPrePrompt = hasHook(promptGroups ?? [], PRE_PROMPT_HOOK_MARK);
     if (opts.undo && hasPrePrompt) {
-      const rest = promptGroups!.filter((g) => !isAtlasPrePromptGroup(g));
+      const rest = withoutHook(promptGroups!, PRE_PROMPT_HOOK_MARK);
       if (rest.length) curHooks!.UserPromptSubmit = rest;
       else delete curHooks!.UserPromptSubmit;
       changed = true;
@@ -422,18 +396,6 @@ function removeMcpJson(before: string, obj: JsonObject): string {
   return top || projects ? `${JSON.stringify(obj, null, 2)}\n` : before;
 }
 
-/** Backups get Atlas's own suffix, so they never collide with another tool's `.bak`, and keep the original's permissions. */
-export const BACKUP_SUFFIX = '.faber-atlas.bak';
-
-function writeBackup(filePath: string, content: string): string | undefined {
-  const bakPath = `${filePath}${BACKUP_SUFFIX}`;
-  if (fs.existsSync(bakPath)) return undefined;
-  const mode = fs.statSync(filePath).mode & 0o777;
-  fs.writeFileSync(bakPath, content, { encoding: 'utf8', mode });
-  fs.chmodSync(bakPath, mode);
-  return bakPath;
-}
-
 function readOrNull(file: string): string | null {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
 }
@@ -489,14 +451,29 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       continue;
     }
     if (spec.gap || !spec.mcpConfigFile) {
-      notes.push(`Engine "${engineName}" requires manual MCP wiring (GAP-02). Run: npx -y @fabersep/atlas mcp`);
+      notes.push(
+        undo
+          ? `${engineName} is set up by hand: remove its "faber-atlas" server and rules yourself if you added them.`
+          : `Engine "${engineName}" requires manual MCP wiring (GAP-02). Run: npx -y @fabersep/atlas mcp`,
+      );
       addHygiene(engineName);
       continue;
     }
     const filePath = spec.mcpConfigFile(userHome);
-    const entry = atlasEntry(spec, root);
     const before = readOrNull(filePath);
     const parsed = parseConfig(before);
+    const previous = spec.needsRoot && parsed ? entryRoot(serverTable(parsed, false)?.['faber-atlas']) : undefined;
+    // Running init again in another folder keeps the project a pinned entry maps; only --root changes it.
+    const keepsPrevious = options.root === undefined && previous !== undefined && !isHomeOrFsRoot(previous, userHome);
+    const entryFolder = keepsPrevious ? previous : root;
+    const entry = atlasEntry(spec, entryFolder);
+    if (spec.needsRoot && !undo && isHomeOrFsRoot(entryFolder, userHome)) {
+      notes.push(
+        `${engineName} was not set up: it needs one project folder, and ${entryFolder} is your home folder or the file system root. ` +
+          `Run "faber-atlas init --engine ${engineName} --root <project folder>".`,
+      );
+      continue;
+    }
     if (parsed === null) {
       notes.push(
         `${filePath} is not plain JSON (comments or a half-written file?), so it was left unchanged. ` +
@@ -504,11 +481,10 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       );
     } else {
       if (spec.needsRoot && !undo) {
-        const previous = entryRoot(serverTable(parsed, false)?.['faber-atlas']);
         notes.push(
-          previous && previous !== root
-            ? `${engineName} has no project folder: Atlas now maps ${root} (it mapped ${previous}).`
-            : `${engineName} has no project folder: Atlas maps ${root}. Run "init --engine ${engineName} --root <folder>" to change it.`,
+          previous && previous !== entryFolder
+            ? `${engineName} has no project folder: Atlas now maps ${entryFolder} (it mapped ${previous}).`
+            : `${engineName} has no project folder: Atlas maps ${entryFolder}. Run "init --engine ${engineName} --root <folder>" to change it.`,
         );
       }
       const after = undo ? (before !== null ? removeMcpJson(before, parsed) : '') : upsertMcpJson(parsed, entry);
@@ -518,21 +494,15 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
 
     if (includeScout && engineName === 'claude-code') {
       const scoutFile = claudeScoutFilePath(userHome);
-      const sBefore = readOrNull(scoutFile);
-      const sAfter = undo
-        ? ''
-        : renderClaudeScoutAgent(
-            options.scoutModel ?? defaultScoutModel('claude-code'),
-            options.scoutEffort ?? defaultScoutEffort('claude-code') ?? 'low',
-          );
+      const content = renderClaudeScoutAgent(
+        options.scoutModel ?? defaultScoutModel('claude-code'),
+        options.scoutEffort ?? defaultScoutEffort('claude-code') ?? 'low',
+      );
       plans.push({
         filePath: scoutFile,
         kind: 'scout-agent',
         engine: 'claude-code',
-        before: sBefore,
-        after: sAfter,
-        changed: undo ? sBefore !== null : (sBefore ?? '') !== sAfter,
-        ...(undo && sBefore !== null ? { deleted: true } : {}),
+        ...managedFileEdit(scoutFile, readOrNull(scoutFile), content, undo, notes),
       });
     }
 
@@ -620,59 +590,23 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       if (!p.changed) continue;
       if (undo && p.before === null) continue;
       if (undo && p.deleted) {
-        if (fs.existsSync(p.filePath)) fs.unlinkSync(p.filePath);
+        fs.rmSync(p.filePath, { force: true });
+        if (p.restoreBackupPath) fs.rmSync(p.restoreBackupPath, { force: true });
         continue;
       }
       fs.mkdirSync(path.dirname(p.filePath), { recursive: true });
-      if (!undo && p.before !== null && !written.has(p.filePath)) {
-        const bakPath = writeBackup(p.filePath, p.before);
+      if (!undo && p.before !== null && !written.has(p.filePath) && !isManagedFile(p.before)) {
+        const bakPath = writeBackup(p.filePath, p.before, WHOLE_FILE_KINDS.has(p.kind));
         if (bakPath) {
           p.backupPath = bakPath;
           backups.push(bakPath);
         }
       }
       fs.writeFileSync(p.filePath, p.after, 'utf8');
-      if (undo && p.restoreBackupPath && fs.existsSync(p.restoreBackupPath)) {
-        fs.unlinkSync(p.restoreBackupPath);
-      }
+      if (undo && p.restoreBackupPath) fs.rmSync(p.restoreBackupPath, { force: true });
       written.add(p.filePath);
     }
   }
 
   return { root, applied: shouldWrite && !undo, preview, undo, plans, backups, notes };
-}
-
-export function formatInitPlan(result: InitResult): string {
-  const mode = result.undo
-    ? 'UNDO COMPLETE'
-    : result.preview
-      ? 'PREVIEW (no files modified)'
-      : 'READY (applied)';
-  const lines: string[] = [`FaberSEP Atlas init — ${mode}`, `Project root: ${result.root}`, ''];
-
-  for (const plan of result.plans) {
-    lines.push(`[${plan.engine}] ${plan.kind} — ${plan.filePath}`);
-    if (!plan.changed) {
-      lines.push('  (already up to date)');
-    } else if (plan.deleted) {
-      lines.push('  - (removed file)');
-    } else {
-      const beforeLines = (plan.before ?? '').split('\n');
-      const afterLines = plan.after.split('\n');
-      const removed = beforeLines.filter((l) => l && !afterLines.includes(l));
-      const added = afterLines.filter((l) => l && !beforeLines.includes(l));
-      for (const l of removed) lines.push(`  - ${l}`);
-      for (const l of added) lines.push(`  + ${l}`);
-      if (plan.backupPath) lines.push(`  backup: ${plan.backupPath}`);
-    }
-    lines.push('');
-  }
-
-  for (const note of result.notes) lines.push(`Note: ${note}`);
-  if (result.preview) {
-    lines.push('Run "faber-atlas init" (without --preview) to apply these changes.');
-  } else if (!result.undo) {
-    lines.push('Next: change Scout model/effort anytime with "faber-atlas scout", or revert with "faber-atlas init --undo".');
-  }
-  return lines.join('\n').trimEnd();
 }
