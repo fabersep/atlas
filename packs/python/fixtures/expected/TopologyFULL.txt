@@ -1,0 +1,55 @@
+project/
+  src/
+    shop/
+      api/
+        __init__.py
+        admin.py
+          def reports();
+          def health();
+        routes.py
+          async def place_order(order_id: str) -> float;
+          async def live(socket: WebSocket) -> None;
+      integrations/
+        __init__.py
+        stripe.py
+          def charge(amount: float);
+      services/
+        __init__.py
+        orders.py
+          class OrderService { repository: OrderRepository; async def place(self, order_id: str) -> float; }
+        pricing.py
+          def order_total(lines: list[float], currency: str = "EUR") -> float;
+        repository.py
+          class OrderRepository { connection; def find(self, order_id: str) -> Optional[Order]; def get(self, order_id: str) -> Order; }
+      __init__.py
+      broken.py
+        def before() -> int;
+        def after() -> int;
+      errors.py
+        class ShopError(Exception) {}
+        class OrderNotFound(ShopError) { order_id: str; }
+      legacy.pyi
+        Payload: TypeAlias = dict[str, str];
+        def load(path: str) -> Payload;
+      models.py
+        T;
+        MAX_LINES;
+        DEFAULT_CURRENCY: str;
+        type Prices = dict[str, float];
+        class OrderStatus(enum.StrEnum) { DRAFT, PLACED; def is_open(self) -> bool; }
+        class Entity { id: str; }
+        class Order(Entity) { id: str; status: OrderStatus; lines: list[float]; table: ClassVar[str]; def total(self) -> float; def new_id() -> str; def draft(cls, order_id: str) -> Order; }
+        class Page(Generic[T]) { class Meta; items: list[T]; def cursor(self) -> int; def cursor(self, value: int) -> None; }
+      tasks.py
+        def send_receipt(self, order_id: str) -> None;
+        def purge_drafts() -> None;
+  tests/
+    conftest.py
+      def order_id() -> str;
+    test_pricing.py
+      def test_order_total();
+  tools/
+    helpers.py
+      def banner(text: str) -> str;
+    report.py
+      def main() -> None;

@@ -80,7 +80,7 @@ flowchart LR
 | **Core Scanner, Layered Map, Flow/Impact, Health & MCP** | Implemented | `docs/features/01-core-atlas/prd.md` | Incremental Tree-sitter scan (6 packs), `--zoom 0|1|2`, AST signals, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`, `health-compare`, stdio MCP |
 | **Multi-Agent Init, Doctor & Privacy-First Stats/Share** | In Progress | `docs/features/02-init-stats-and-doctor/prd.md` | Preview/apply/undo `init`, read-only `doctor`, local `metrics.jsonl`, `stats`, and anonymized `stats --share` card |
 | **Output Hygiene (Wrapper, Log Scout, Quiet Tests)** | Implemented (spec in review) | `docs/features/05-output-hygiene/prd.md` | CLI-only `hygiene run` wrapper with lossless redacted logs, content-aware Preview Cards, `atlas-log-scout`, `atlas-quiet-tests`, opt-in Claude Code hook, `stats` savings and `doctor` checks |
-| **Python Language Pack** | Planned | Tracked separately (Board #397) | Tree-sitter Python grammar, module resolution, AST signals, flow/impact |
+| **Python Language Pack** | Implemented (spec in review) | `docs/features/07-python-pack/prd.md` | Python declarations, package and relative import resolution, FastAPI/Flask routes, Celery tasks, raised exceptions, flow/impact |
 
 ---
 
@@ -113,5 +113,5 @@ flowchart LR
 
 ## 9. Context Gaps, Assumptions & Open Questions
 
-- **GAP-01:** Python, Go, and Rust language packs are deferred post-v0.1 so v0.1 ships cleanly with the 6 verified packs (`typescript`, `dart`, `csharp`, `msbuild`, `json`, `yaml`).
+- **GAP-01:** Go and Rust language packs are deferred. Seven packs exist: `typescript`, `dart`, `csharp`, `python`, `msbuild`, `json`, `yaml`.
 - **GAP-02:** Codex keeps its MCP servers in TOML, which `init` cannot edit safely without a parser; it prints the exact `codex mcp add` command and TOML entry instead (`02/AC-34`).
