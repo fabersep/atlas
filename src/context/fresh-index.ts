@@ -8,7 +8,7 @@ import { walk } from '../walk/walk.js';
 /**
  * The index a PreToolUse hook answers from (02/AC-33). A stale index is refreshed first when that is quick; when
  * many files changed, or the refresh runs out of its time budget, the stored index answers and `stale` says so.
- * The budget stays well inside the hook's 15 s timeout.
+ * A missing index is not built here: a first scan can outlast the hook's 15 s timeout, which discards its answer.
  */
 
 export interface HookIndex {
@@ -40,31 +40,19 @@ function changedFiles(root: string, stored: CodeMap): number {
   return changed + stored.files.filter((f) => !livePaths.has(f.path)).length;
 }
 
-/** The scan result, or `undefined` when it did not finish within the budget (it is left to end on its own). */
-async function rescanWithin(root: string, out: string, budgetMs: number): Promise<CodeMap | undefined> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), budgetMs);
-  });
-  try {
-    const scanned = scan({ root, out, packs: PACKS }).then((r) => r.map);
-    scanned.catch(() => undefined);
-    return await Promise.race([scanned, timeout]);
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function hookIndex(root: string, budgetMs = RESCAN_BUDGET_MS): Promise<HookIndex | undefined> {
+  const deadline = Date.now() + budgetMs;
   const out = path.join(root, '.faber-atlas');
   const stored = readStored(out);
-  const drift = stored ? changedFiles(root, stored) : Number.POSITIVE_INFINITY;
-  if (stored && drift === 0) return { map: stored, stale: 0 };
-  if (drift <= QUICK_RESCAN_FILES || !stored) {
-    const fresh = await rescanWithin(root, out, budgetMs);
-    if (fresh) return { map: fresh, stale: 0 };
+  if (!stored) return undefined;
+  const stale = changedFiles(root, stored);
+  if (stale === 0) return { map: stored, stale };
+  if (stale <= QUICK_RESCAN_FILES) {
+    try {
+      return { map: (await scan({ root, out, packs: PACKS, deadline })).map, stale: 0 };
+    } catch {
+      // Out of time, or a file vanished meanwhile: nothing was written, so the stored index still answers.
+    }
   }
-  return stored ? { map: stored, stale: drift } : undefined;
+  return { map: stored, stale };
 }

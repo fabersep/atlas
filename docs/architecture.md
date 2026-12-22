@@ -204,5 +204,5 @@ sequenceDiagram
 ## 7. Technical Debt & Open Architectural Questions
 
 - **GAP-01 (Language coverage):** Python, Go, and Rust packs are not yet included in v0.1 (Python tracked separately).
-- **GAP-02 (Codex auto-wiring):** `faber-atlas init` auto-wires Claude Code, Claude Desktop, Antigravity, and Cursor MCP configs; Codex gets a marked `[mcp_servers.faber-atlas]` block in `~/.codex/config.toml` (appended, never parsed; `02/AC-34`). Closed.
+- **GAP-02 (Codex auto-wiring):** `faber-atlas init` auto-wires Claude Code, Claude Desktop, Antigravity, and Cursor MCP configs; Codex CLI MCP config remains manual (init prints the exact `codex mcp add` command and TOML entry, `02/AC-34`).
 - **GAP-03 (Dynamic dispatch / deep generics):** Tree-sitter static call resolution handles typed fields/constructors, `implements`, and common event/job/MediatR bridges, but does not replace a full compiler semantic layer (deferred to Phase 4 in `ROADMAP.md`).

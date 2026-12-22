@@ -114,4 +114,4 @@ flowchart LR
 ## 9. Context Gaps, Assumptions & Open Questions
 
 - **GAP-01:** Python, Go, and Rust language packs are deferred post-v0.1 so v0.1 ships cleanly with the 6 verified packs (`typescript`, `dart`, `csharp`, `msbuild`, `json`, `yaml`).
-- **GAP-02 (closed):** `init` now wires Codex through a marked block in `~/.codex/config.toml` (`02/AC-34`); Codex rules and hooks stay manual.
+- **GAP-02:** Codex keeps its MCP servers in TOML, which `init` cannot edit safely without a parser; it prints the exact `codex mcp add` command and TOML entry instead (`02/AC-34`).

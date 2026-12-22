@@ -275,7 +275,7 @@ test('03/AC-08 & 03/AC-09: pre-prompt hook enriches Claude Code prompts and init
       UserPromptSubmit: Array<{ hooks: Array<{ command: string }> }>;
     };
   };
-  assert.equal(afterInit.hooks.PreToolUse.length, 2);
+  assert.equal(afterInit.hooks.PreToolUse.length, 3);
   assert.equal(afterInit.hooks.PreToolUse[1].hooks[0].command, PRE_GREP_HOOK_COMMAND);
   assert.equal(afterInit.hooks.UserPromptSubmit.length, 2);
   assert.equal(afterInit.hooks.UserPromptSubmit[1].hooks[0].command, PRE_PROMPT_HOOK_COMMAND);

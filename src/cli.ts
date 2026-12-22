@@ -89,7 +89,7 @@ const USAGE = `Usage: faber-atlas <command> [options]   (--version prints the ve
         backups); --preview writes nothing, --undo removes what Atlas added, --details lists every change.
         --agents-md also adds a navigation block to this project's AGENTS.md.
         For Claude Code it also adds a short Atlas block to ~/.claude/CLAUDE.md (--no-rules skips it),
-        allows Atlas's read-only tools (--no-allow skips it), and installs a PreToolUse Grep|Bash enrich hook
+        allows Atlas's read-only tools (--no-allow skips it), and installs a PreToolUse enrich hook for Grep and grep/rg shell commands
         in ~/.claude/settings.json (--no-hooks skips it). Output Hygiene rules, the log-scout agent and the
         atlas-quiet-tests skill are added too; --output-hook also wraps plain shell commands in "hygiene run" (Claude Code & Antigravity).
   scout [--engine <claude-code|antigravity>] [--model <name>] [--effort <low|medium|high>] [--discover] [--json]

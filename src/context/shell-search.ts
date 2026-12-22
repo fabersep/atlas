@@ -16,8 +16,16 @@ const GREP_SHORT_WITH_VALUE = new Set(['A', 'B', 'C', 'm', 'd', 'D', 'e']);
 const RG_SHORT_WITH_VALUE = new Set(['A', 'B', 'C', 'm', 'd', 'g', 't', 'T', 'j', 'M', 'E', 'r', 'e']);
 const LONG_WITH_VALUE = new Set([
   'include', 'exclude', 'exclude-dir', 'max-count', 'context', 'after-context', 'before-context', 'glob', 'iglob',
-  'type', 'type-not', 'type-add', 'max-depth', 'threads', 'max-columns', 'devices', 'directories', 'color', 'colour',
-  'label', 'engine', 'sort', 'sortr', 'replace', 'path-separator', 'encoding',
+  'type', 'type-not', 'type-add', 'max-depth', 'threads', 'max-columns', 'devices', 'directories',
+  'label', 'engine', 'sort', 'sortr', 'replace', 'path-separator', 'encoding', 'regexp',
+]);
+/** Long options without a value. Any other long option (`--files`, `--ignore-file`) makes the command not understood. */
+const LONG_FLAGS = new Set([
+  'recursive', 'dereference-recursive', 'line-number', 'no-line-number', 'ignore-case', 'no-ignore-case', 'smart-case', 'case-sensitive',
+  'word-regexp', 'line-regexp', 'extended-regexp', 'fixed-strings', 'basic-regexp', 'perl-regexp', 'pcre2', 'only-matching',
+  'files-with-matches', 'files-without-match', 'count', 'count-matches', 'with-filename', 'no-filename', 'heading', 'no-heading',
+  'column', 'no-messages', 'quiet', 'silent', 'text', 'hidden', 'no-ignore', 'no-ignore-vcs', 'follow', 'multiline',
+  'multiline-dotall', 'trim', 'vimgrep', 'json', 'stats', 'pretty', 'null', 'invert-match', 'line-buffered', 'unrestricted',
 ]);
 const GLOB_OPTIONS = new Set(['include', 'glob', 'iglob']);
 
@@ -93,11 +101,14 @@ export function parseShellSearch(command: string): ShellSearch | null {
     if (w.startsWith('--')) {
       const eq = w.indexOf('=');
       const name = eq > 0 ? w.slice(2, eq) : w.slice(2);
-      if (name === 'file') return null;
-      const value = eq > 0 ? w.slice(eq + 1) : LONG_WITH_VALUE.has(name) || name === 'regexp' ? words[++i] : undefined;
+      // `--color` takes the next word in rg, but in grep only a value after `=`.
+      const color = name === 'color' || name === 'colour';
+      const takesValue = LONG_WITH_VALUE.has(name) || (color && isRg);
+      if (!takesValue && !color && !LONG_FLAGS.has(name)) return null;
+      const value = eq > 0 ? w.slice(eq + 1) : takesValue ? words[++i] : undefined;
       if (name === 'regexp') pattern = value;
       else if (GLOB_OPTIONS.has(name) && value) targets.push(value);
-      if ((name === 'regexp' || LONG_WITH_VALUE.has(name)) && value === undefined) return null;
+      if (takesValue && value === undefined) return null;
     } else if (w.startsWith('-') && w.length > 1) {
       // A cluster such as `-rn` or `-A3`: the first value-taking letter takes the rest of the word, or the next word.
       const letters = w.slice(1);

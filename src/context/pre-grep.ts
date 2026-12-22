@@ -54,7 +54,7 @@ function searchOf(input: PreToolUseInput): { pattern: string; nonCode: boolean }
   }
   if (input.tool_name === 'Bash' && typeof toolInput.command === 'string') {
     const parsed = parseShellSearch(toolInput.command);
-    return parsed ? { pattern: parsed.pattern, nonCode: parsed.targets.some((t) => NON_CODE_EXTS.test(t)) } : null;
+    return parsed ? { pattern: parsed.pattern, nonCode: parsed.targets.some((t) => !t.startsWith('!') && NON_CODE_EXTS.test(t)) } : null;
   }
   return null;
 }

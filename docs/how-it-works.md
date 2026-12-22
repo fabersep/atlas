@@ -44,7 +44,7 @@ Instead of running 10 greps and reading 5 full files, the assistant queries the 
 
 `faber-atlas init` wires lightweight, non-blocking hooks so Atlas helps even when you do not ask for it explicitly:
 
-- **Claude Code (`PreToolUse` on `Grep` and `Bash`):** when the assistant runs `Grep` on code, or a plain `grep` / `rg` command in the shell, `faber-atlas pre-grep` attaches matching structural symbols and call/event/job links alongside the result. It refreshes a stale index first when that is quick, otherwise it says the index may be old; it never allows, changes or blocks the command.
+- **Claude Code (`PreToolUse` on `Grep` and on `grep`/`rg` in `Bash`):** when the assistant runs `Grep` on code, or a plain `grep` / `rg` command in the shell, `faber-atlas pre-grep` attaches matching structural symbols and call/event/job links alongside the result. It refreshes a stale index first when that is quick, otherwise it says the index may be old; it never allows, changes or blocks the command.
 - **Antigravity (`PreInvocation`):** `faber-atlas pre-invoke` injects a compact Scout routing reminder (or structural Atlas matches when Scout is disabled; Claude Code's prompt hook no longer sends a Scout reminder) before the first tool call.
 
 Nothing is blocked; if Atlas has no match or the index is not built yet, the assistant proceeds normally.

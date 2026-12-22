@@ -7,10 +7,10 @@ import { hookIndex } from '../src/context/fresh-index.js';
 import { preGrepEnrich } from '../src/context/pre-grep.js';
 import { parseShellSearch } from '../src/context/shell-search.js';
 import { hygieneHookOutput } from '../src/hygiene/hook.js';
-import { codexConfigPath, CODEX_BLOCK_START } from '../src/init/codex.js';
-import { claudeSettingsPath, PRE_GREP_HOOK_COMMAND, planOrApplyInit } from '../src/init/init.js';
+import { claudeSettingsPath, PRE_GREP_HOOK_COMMAND, PRE_GREP_HOOK_GROUPS, planOrApplyInit } from '../src/init/init.js';
 import { formatInitPlan, initReport } from '../src/init/report.js';
 import { runDoctor } from '../src/metrics/doctor.js';
+import { OUTPUT_FILES } from '../src/version.js';
 import { scan } from '../src/scan/scan.js';
 import { tempDir, writeFiles } from './helpers.js';
 
@@ -35,14 +35,17 @@ test('02/AC-32: the shell parser reads plain grep and rg commands and nothing el
   assert.equal(pattern('grep -rn -e getUploadFolder -e other src'), 'other');
   assert.equal(pattern("/usr/bin/grep --include='*.ts' -r 'getUploadFolder' . 2>/dev/null | head -5"), 'getUploadFolder');
   assert.deepEqual(parseShellSearch('rg foo --glob "*.md" docs')?.targets, ['*.md', 'docs']);
-  for (const c of ['ls -la', 'git grep foo', 'cd src && grep foo', 'grep', 'grep -f patterns.txt src', 'grep "$(cat x)" src', 'rg `echo a`', 'grep "unterminated', 'npm test', '']) {
+  assert.equal(pattern('grep --color getUploadFolder src'), 'getUploadFolder');
+  assert.equal(pattern('rg --color never getUploadFolder src'), 'getUploadFolder');
+  assert.equal(pattern('grep --recursive --regexp=getUploadFolder src'), 'getUploadFolder');
+  for (const c of ['rg --files src', 'rg --type-list', 'rg --ignore-file rules getUploadFolder', 'grep --file=patterns.txt src', 'rg foo --glob', 'ls -la', 'git grep foo', 'cd src && grep foo', 'grep', 'grep -f patterns.txt src', 'grep "$(cat x)" src', 'rg `echo a`', 'grep "unterminated', 'npm test', '']) {
     assert.equal(parseShellSearch(c), null, c);
   }
 });
 
 test('02/AC-32: Bash grep and rg commands are enriched without allowing or changing them; unknown commands are left alone', async () => {
   const { home, root } = await project();
-  for (const command of ['grep -rn getUploadFolder src', 'rg getUploadFolder src', 'grep -rn getUploadFolder . | head -20']) {
+  for (const command of ['grep -rn getUploadFolder src', 'rg getUploadFolder src', 'grep -rn getUploadFolder . | head -20', 'rg getUploadFolder -g "!*.md"']) {
     const out = JSON.parse(await preGrepEnrich(bash(root, command), home)) as Out;
     assert.ok(out.hookSpecificOutput?.additionalContext?.includes('UploadService.getUploadFolder'), command);
     assert.equal(out.hookSpecificOutput?.permissionDecision, undefined, 'a shell command is never allowed by this hook');
@@ -66,7 +69,7 @@ test('02/AC-32: the search hook and the output hook both act on one Bash command
 
   planOrApplyInit({ userHome: home, engines: ['claude-code'], outputHook: true, scout: false });
   const groups = (JSON.parse(fs.readFileSync(claudeSettingsPath(home), 'utf8')) as { hooks: { PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }> } }).hooks.PreToolUse;
-  assert.deepEqual(groups.map((g) => g.matcher).sort(), ['Bash', 'Grep|Bash']);
+  assert.deepEqual(groups.map((g) => g.matcher), ['Grep', 'Bash', 'Bash']);
 });
 
 test('02/AC-33: a changed file is refreshed before answering; many changes answer from the stored index and say so', async () => {
@@ -81,7 +84,25 @@ test('02/AC-33: a changed file is refreshed before answering; many changes answe
   assert.equal(stale?.stale, 45);
   const out = JSON.parse(await preGrepEnrich(bash(root, 'grep -rn getUploadFolder src'), home)) as Out;
   assert.match(out.hookSpecificOutput?.additionalContext ?? '', /may be old \(45 files changed/);
-  assert.ok(!(await hookIndex(root, 0))?.map.files.some((f) => f.path === 'src/bulk0.ts'));
+});
+
+test('02/AC-33: a refresh that runs out of time leaves the stored index as it was and answers from it', async () => {
+  const { root } = await project();
+  const file = path.join(root, '.faber-atlas', OUTPUT_FILES.codeMap);
+  const before = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(path.join(root, 'src', 'later.ts'), 'export function addedAfterScan(): number { return 1; }\n');
+  const late = await hookIndex(root, 0);
+  assert.equal(late?.stale, 1);
+  assert.ok(!late?.map.files.some((f) => f.path === 'src/later.ts'));
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.equal((await hookIndex(root))?.stale, 0);
+});
+
+test('02/AC-33: a missing index is not built by the hook', async () => {
+  const { home, root } = await project();
+  fs.rmSync(path.join(root, '.faber-atlas'), { recursive: true });
+  assert.equal(await preGrepEnrich(bash(root, 'grep -rn getUploadFolder src'), home), '{}');
+  assert.ok(!fs.existsSync(path.join(root, '.faber-atlas')));
 });
 
 test('02/AC-32 & 02/AC-27: setup upgrades an older Grep-only hook once, undo keeps the user\'s own hooks, and doctor reports the state', async () => {
@@ -102,10 +123,17 @@ test('02/AC-32 & 02/AC-27: setup upgrades an older Grep-only hook once, undo kee
 
     for (let i = 0; i < 2; i++) planOrApplyInit({ userHome: home, engines: ['claude-code'], scout: false });
     const groups = (JSON.parse(fs.readFileSync(settings, 'utf8')) as { hooks: { PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }> } }).hooks.PreToolUse;
-    assert.equal(groups.filter((g) => g.hooks.some((h) => h.command === PRE_GREP_HOOK_COMMAND)).length, 1);
-    assert.deepEqual(groups.find((g) => g.matcher === 'Grep'), { matcher: 'Grep', hooks: [{ type: 'command', command: 'my-grep-check' }] });
-    assert.ok(groups.some((g) => g.matcher === 'Grep|Bash'));
+    const mineOnly = [{ matcher: 'Grep', hooks: [{ type: 'command', command: 'my-grep-check' }] }, mine];
+    assert.deepEqual(groups, [...mineOnly, ...PRE_GREP_HOOK_GROUPS]);
+    const bashHooks = PRE_GREP_HOOK_GROUPS.find((g) => g.matcher === 'Bash')?.hooks as Array<{ if?: string }>;
+    assert.deepEqual(bashHooks.map((h) => h.if), ['Bash(grep *)', 'Bash(rg *)', 'Bash(egrep *)', 'Bash(fgrep *)'], 'other shell commands start no hook');
     assert.equal(runDoctor(tempDir()).checks.find((c) => c.id === 'search-hook')?.status, 'PASS');
+
+    // An old entry next to the current ones: doctor asks for init, and init repairs it.
+    fs.writeFileSync(settings, JSON.stringify({ hooks: { PreToolUse: [oldAtlas, mine, ...PRE_GREP_HOOK_GROUPS] } }));
+    assert.equal(runDoctor(tempDir()).checks.find((c) => c.id === 'search-hook')?.status, 'WARN');
+    planOrApplyInit({ userHome: home, engines: ['claude-code'], scout: false });
+    assert.deepEqual((JSON.parse(fs.readFileSync(settings, 'utf8')) as { hooks: { PreToolUse: unknown[] } }).hooks.PreToolUse, [...mineOnly, ...PRE_GREP_HOOK_GROUPS]);
 
     planOrApplyInit({ userHome: home, engines: ['claude-code'], undo: true });
     const after = (JSON.parse(fs.readFileSync(settings, 'utf8')) as { hooks: { PreToolUse: unknown[] } }).hooks.PreToolUse;
@@ -116,33 +144,17 @@ test('02/AC-32 & 02/AC-27: setup upgrades an older Grep-only hook once, undo kee
   }
 });
 
-test('02/AC-34: Codex gets its MCP server in config.toml with preview, backup and an undo that removes only Atlas\'s block', () => {
+test('02/AC-34: Codex config is never touched; setup and undo print the exact commands', () => {
   const home = tempDir();
-  const secret = 'synthetic-token-value';
-  const original = `model = "x"\n# note\n[mcp_servers.other]\ncommand = "other"\nenv = { TOKEN = "${secret}" }\n`;
+  const original = '[mcp_servers]\nfaber-atlas = { command = "mine", env = { TOKEN = "synthetic-token-value" } }';
   writeFiles(home, { '.codex/config.toml': original });
-  const file = codexConfigPath(home);
-
-  const preview = planOrApplyInit({ userHome: home, engines: ['codex'], preview: true });
-  assert.equal(fs.readFileSync(file, 'utf8'), original);
-  const shown = [formatInitPlan(preview, { details: true }), JSON.stringify(initReport(preview))].join('\n');
-  assert.ok(!shown.includes(secret) && shown.includes('mcp_servers.faber-atlas'), shown);
-
-  planOrApplyInit({ userHome: home, engines: ['codex'] });
-  planOrApplyInit({ userHome: home, engines: ['codex'] });
-  const text = fs.readFileSync(file, 'utf8');
-  assert.ok(text.startsWith(original) && text.split(CODEX_BLOCK_START).length === 2, text);
-  assert.equal(fs.readFileSync(`${file}.faber-atlas.bak`, 'utf8'), original);
-
-  planOrApplyInit({ userHome: home, engines: ['codex'], undo: true });
-  assert.equal(fs.readFileSync(file, 'utf8'), original);
-
-  // A server of that name the user wrote is never duplicated or removed.
-  const own = '[mcp_servers.faber-atlas]\ncommand = "mine"\n';
-  fs.writeFileSync(file, own);
-  const res = planOrApplyInit({ userHome: home, engines: ['codex'] });
-  assert.equal(fs.readFileSync(file, 'utf8'), own);
-  assert.ok(res.notes.some((n) => n.includes('left unchanged')));
-  planOrApplyInit({ userHome: home, engines: ['codex'], undo: true });
-  assert.equal(fs.readFileSync(file, 'utf8'), own);
+  for (const undo of [false, true]) {
+    const res = planOrApplyInit({ userHome: home, engines: ['codex'], undo });
+    const shown = `${formatInitPlan(res, { details: true })}${JSON.stringify(initReport(res))}`;
+    assert.ok(shown.includes(undo ? 'codex mcp remove faber-atlas' : 'codex mcp add faber-atlas -- npx -y @fabersep/atlas mcp'), shown);
+    assert.ok(undo || shown.includes('[mcp_servers.faber-atlas]'), shown);
+    assert.ok(!shown.includes('synthetic-token-value'));
+  }
+  assert.equal(fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8'), original);
+  assert.deepEqual(fs.readdirSync(path.join(home, '.codex')), ['config.toml']);
 });
