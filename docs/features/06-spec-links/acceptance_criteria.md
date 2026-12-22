@@ -2,7 +2,7 @@
 id: feature.spec_links.acceptance_criteria
 type: acceptance_criteria
 feature: spec_links
-status: in_review
+status: verified
 last_updated: 2026-12-22
 ---
 

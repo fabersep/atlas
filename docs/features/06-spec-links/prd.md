@@ -2,7 +2,7 @@
 id: feature.spec_links.prd
 type: prd
 feature: spec_links
-status: in_review
+status: verified
 last_updated: 2026-12-22
 ---
 
@@ -136,14 +136,14 @@ flowchart TD
 
 ## 8. Open Questions & Dependencies
 
-Assumptions for the owner to confirm at the pull request:
+Assumptions the owner confirmed at the pull request:
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **OQ-01** | A bold ID that opens a list item is a declaration, next to headings and tables. Features 01 to 03 are written this way. | Scope | `Open (assumed yes)` |
-| **OQ-02** | A table row or list item without an ID is not a spec line, even when it names a path. | Scope | `Open (assumed yes)` |
-| **OQ-04** | `package.json` and `src/queries` link while they exist but are not shown as missing once the file, or the whole first folder, is gone. The guarantee holds for `./package.json` and `src/queries/`. | Scope | `Open (assumed yes)` |
-| **OQ-03** | ID ranges (`AC-01..AC-05`) are not expanded; only written IDs count. | Scope | `Open (assumed yes)` |
+| **OQ-01** | A bold ID that opens a list item is a declaration, next to headings and tables. Features 01 to 03 are written this way. | Scope | `Resolved (owner, 2026-12-22): yes` |
+| **OQ-02** | A table row or list item without an ID is not a spec line, even when it names a path. | Scope | `Resolved (owner, 2026-12-22): yes` |
+| **OQ-04** | `package.json` and `src/queries` link while they exist but are not shown as missing once the file, or the whole first folder, is gone. The guarantee holds for `./package.json` and `src/queries/`. | Scope | `Resolved (owner, 2026-12-22): yes` |
+| **OQ-03** | ID ranges (`AC-01..AC-05`) are not expanded; only written IDs count. | Scope | `Resolved (owner, 2026-12-22): yes` |
 
 ---
 
@@ -154,3 +154,5 @@ Assumptions for the owner to confirm at the pull request:
 | Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-22 | discussion | whole spec | claude-opus-5-6 | gpt-6.2-sol | done | private |
+| 2026-12-22 | waiver | FR-03 "What counts as a path", closing position and `#heading` | claude-opus-5-6 | — | owner accepted the sentence changed after the discussion | private |
+| 2026-12-22 | approval | whole spec | claude-opus-5-6 | — | owner | private |
