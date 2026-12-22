@@ -68,7 +68,44 @@
         "roles": {
           "type": "array",
           "items": { "enum": ["http", "event", "job", "db", "auth", "ui", "io"] }
+        },
+        "specs": { "type": "array", "description": "Rule and scenario IDs a document declares.", "items": { "$ref": "#/$defs/specEntry" } },
+        "tests": { "type": "array", "description": "Tests whose name holds a rule or scenario ID.", "items": { "$ref": "#/$defs/testName" } }
+      }
+    },
+    "specEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "text", "lineStart", "lineEnd", "paths"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["heading", "row", "item"] },
+        "text": { "type": "string", "description": "The declaring line, cut when it is very long." },
+        "lineStart": { "type": "integer", "minimum": 1 },
+        "lineEnd": { "type": "integer", "minimum": 1 },
+        "paths": {
+          "type": "array",
+          "description": "Repository paths written in backticks in the declaration.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["path", "line"],
+            "properties": {
+              "path": { "type": "string" },
+              "line": { "type": "integer", "minimum": 1 },
+              "state": { "enum": ["file", "folder", "unscanned", "missing"], "description": "Absent when the text is not a repository path." }
+            }
+          }
         }
+      }
+    },
+    "testName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "lineStart", "lineEnd"],
+      "properties": {
+        "name": { "type": "string" },
+        "lineStart": { "type": "integer", "minimum": 1 },
+        "lineEnd": { "type": "integer", "minimum": 1 },
+        "group": { "type": "boolean", "description": "The name belongs to a group of tests." }
       }
     },
     "symbol": {

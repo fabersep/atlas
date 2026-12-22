@@ -2,11 +2,13 @@ import type { Language, Node } from 'web-tree-sitter';
 import type { LanguagePack, ParsedFile, RawImport } from '../../src/packs/pack.js';
 import { nest, withNesting, type Declared } from '../../src/packs/symbols.js';
 import { query, withTree } from '../../src/packs/treeSitter.js';
+import { mayNameSpecs } from '../../src/packs/specIds.js';
 import { readPackFile } from '../../src/packs/packFiles.js';
 import { withDartCalls } from './calls.js';
 import { describeTopLevel } from './declarations.js';
 import { describeMember } from './members.js';
 import { resolveDart } from './resolve.js';
+import { dartTests, TEST_CALLS } from './tests.js';
 
 /** Dart and Flutter (Tree-sitter grammar `dart`). */
 
@@ -39,6 +41,9 @@ export const dartPack: LanguagePack = {
   id: 'dart',
   claims: (file) => file.endsWith('.dart'),
   parse: ({ content }) =>
-    withTree('dart', content, (root, language): ParsedFile => ({ symbols: symbols(language, root, content), imports: imports(language, root) })),
+    withTree('dart', content, (root, language): ParsedFile => {
+      const tests = mayNameSpecs(content) ? dartTests(root, query(language, 'dart-tests', TEST_CALLS)) : [];
+      return { symbols: symbols(language, root, content), imports: imports(language, root), ...(tests.length ? { tests } : {}) };
+    }),
   resolve: resolveDart,
 };

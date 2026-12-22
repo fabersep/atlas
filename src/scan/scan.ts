@@ -10,6 +10,7 @@ import { dependencyAudit } from './audit.js';
 import { DEFAULT_MAX_DATA_FILE_BYTES, DEFAULT_MAX_FILE_BYTES, packFor, parsedRecord, unsupportedRecord } from './records.js';
 import { resolveImports } from './resolveImports.js';
 import { inferFileRoles } from './roles.js';
+import { resolveSpecPaths } from './specPaths.js';
 
 /** A scan (FR-01): walk the folder, parse what changed, resolve imports, build the graph, write the four outputs. */
 
@@ -56,7 +57,8 @@ async function recordsOf(options: ScanOptions, files: WalkedFile[], previous: Ma
   for (const file of files) {
     const old = previous.get(file.path);
     const pack = packFor(file.path, options.packs);
-    if (old && old.sizeBytes === file.sizeBytes && old.mtimeMs === file.mtimeMs) records.push(old);
+    // Another pack (or none) read the file before: its record says nothing about what this pack finds.
+    if (old && old.language === (pack?.id ?? 'other') && old.sizeBytes === file.sizeBytes && old.mtimeMs === file.mtimeMs) records.push(old);
     else if (!pack) records.push(unsupportedRecord(file));
     else {
       checkDeadline(options);
@@ -97,7 +99,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   const previous = options.full ? new Map() : reusable(previousCodeMap(out, GENERATOR_VERSION));
   const { records: raw, parsed } = await recordsOf({ ...options, root }, files, previous);
   checkDeadline(options);
-  const resolved = resolveImports(root, raw, options.packs);
+  const resolved = resolveSpecPaths(root, out, resolveImports(root, raw, options.packs), options.exclude);
   const records = resolved.map((r) => {
     const roles = inferFileRoles(r, r.roles);
     return roles.length ? { ...r, roles } : r;

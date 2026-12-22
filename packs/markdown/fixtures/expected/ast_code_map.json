@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 1,
+  "generatorVersion": "",
+  "generatedAt": "",
+  "rootName": "project",
+  "summary": {
+    "files": 6,
+    "parsed": 0,
+    "reused": 0,
+    "failed": [],
+    "unsupported": {},
+    "languages": {
+      "markdown": 4,
+      "typescript": 2
+    },
+    "symbols": 1,
+    "rawTokens": 379,
+    "skeletonTokens": 127,
+    "durationMs": 0
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "language": "markdown",
+      "sizeBytes": 7,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [],
+      "skeleton": "# Shop (1-1)",
+      "rawTokens": 2,
+      "skeletonTokens": 4
+    },
+    {
+      "path": "docs/architecture.md",
+      "language": "markdown",
+      "sizeBytes": 558,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [],
+      "skeleton": "# Shop architecture (6-23)\n## Rules (8-17)\n## UTF-8 everywhere (18-23)",
+      "rawTokens": 147,
+      "skeletonTokens": 19,
+      "specs": [
+        {
+          "id": "ARC-01",
+          "kind": "row",
+          "text": "| `ARC-01` | Totals are computed in one place | `shop/cart.ts:3`, `shop/` |",
+          "lineStart": 12,
+          "lineEnd": 12,
+          "paths": [
+            {
+              "path": "shop/cart.ts",
+              "line": 12,
+              "state": "file"
+            },
+            {
+              "path": "shop/",
+              "line": 12,
+              "state": "folder"
+            }
+          ]
+        },
+        {
+          "id": "ARC-02",
+          "kind": "row",
+          "text": "| ARC-02 | Reports are generated, never edited | `build/report.html`, `docs/<name>.md`, `https://example.com/a.html` |",
+          "lineStart": 13,
+          "lineEnd": 13,
+          "paths": [
+            {
+              "path": "build/report.html",
+              "line": 13,
+              "state": "unscanned"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "docs/features/71-cart/acceptance_criteria.md",
+      "language": "markdown",
+      "sizeBytes": 207,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [],
+      "skeleton": "# Cart scenarios (1-9)\n#### Scenario AC-01: Empty cart (7-9)",
+      "rawTokens": 55,
+      "skeletonTokens": 16,
+      "specs": [
+        {
+          "id": "AC-01",
+          "kind": "row",
+          "text": "| `AC-01` | An empty cart costs nothing |",
+          "lineStart": 5,
+          "lineEnd": 5,
+          "paths": []
+        },
+        {
+          "id": "AC-01",
+          "kind": "heading",
+          "text": "#### Scenario AC-01: Empty cart",
+          "lineStart": 7,
+          "lineEnd": 9,
+          "paths": [
+            {
+              "path": "shop/cart.ts",
+              "line": 9,
+              "state": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "docs/features/71-cart/prd.md",
+      "language": "markdown",
+      "sizeBytes": 322,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [],
+      "skeleton": "# Cart (1-16)\n## Requirements (3-16)\n### FR-04: Discounts (10-16)\n#### Notes (14-16)",
+      "rawTokens": 85,
+      "skeletonTokens": 23,
+      "specs": [
+        {
+          "id": "FR-01",
+          "kind": "item",
+          "text": "- **FR-01 (Total):** The total is the sum of all lines.",
+          "lineStart": 5,
+          "lineEnd": 6,
+          "paths": [
+            {
+              "path": "shop/cart.ts",
+              "line": 6,
+              "state": "file"
+            }
+          ]
+        },
+        {
+          "id": "FR-04",
+          "kind": "heading",
+          "text": "### FR-04: Discounts ###",
+          "lineStart": 10,
+          "lineEnd": 16,
+          "paths": [
+            {
+              "path": "shop/discounts.ts",
+              "line": 12,
+              "state": "missing"
+            },
+            {
+              "path": "config/",
+              "line": 12,
+              "state": "missing"
+            },
+            {
+              "path": "./tools/import",
+              "line": 16,
+              "state": "missing"
+            },
+            {
+              "path": "and/or",
+              "line": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "shop/cart.ts",
+      "language": "typescript",
+      "sizeBytes": 137,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "cartTotal",
+          "signature": "function cartTotal(lines: number[]): number",
+          "exported": true,
+          "visibility": "public",
+          "type": "number",
+          "lineStart": 2,
+          "lineEnd": 4,
+          "nesting": 0
+        }
+      ],
+      "imports": [],
+      "skeleton": "function cartTotal(lines: number[]): number;",
+      "rawTokens": 37,
+      "skeletonTokens": 12
+    },
+    {
+      "path": "test/cart.test.ts",
+      "language": "typescript",
+      "sizeBytes": 198,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [
+        {
+          "specifier": "../shop/cart",
+          "line": 1,
+          "kind": "file",
+          "target": "shop/cart.ts"
+        }
+      ],
+      "skeleton": "import { cartTotal } from '../shop/cart';\n\ndescribe('71 AC-01: empty cart', () => {\n  it.each([[]])('AC-01, FR-01: costs nothing', () => cartTotal([]));\n  it('has no ID', () => cartTotal([1]));\n});\n",
+      "rawTokens": 53,
+      "skeletonTokens": 53,
+      "tests": [
+        {
+          "name": "71 AC-01: empty cart",
+          "lineStart": 3,
+          "lineEnd": 6,
+          "group": true
+        },
+        {
+          "name": "AC-01, FR-01: costs nothing",
+          "lineStart": 4,
+          "lineEnd": 4
+        }
+      ]
+    }
+  ],
+  "audit": []
+}

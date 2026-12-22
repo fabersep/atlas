@@ -84,6 +84,37 @@ export interface DeclaredDependency {
   sdk?: boolean;
 }
 
+/** What a path named in a document points at: a scanned file or folder, something the scan leaves out, or nothing. */
+export type SpecPathState = 'file' | 'folder' | 'unscanned' | 'missing';
+
+/** A repository path a document writes in backticks. */
+export interface SpecPath {
+  /** As written, without a line position. */
+  path: string;
+  line: number;
+  /** Set by every scan; absent when the text turned out not to be a repository path. */
+  state?: SpecPathState;
+}
+
+/** A rule or scenario ID a document declares, with the paths its text names (Feature 06). */
+export interface SpecEntry {
+  id: string;
+  kind: 'heading' | 'row' | 'item';
+  /** The declaring line, cut when it is very long. */
+  text: string;
+  lineStart: number;
+  lineEnd: number;
+  paths: SpecPath[];
+}
+
+/** A test, or a group of tests, whose name holds a rule or scenario ID. */
+export interface TestName {
+  name: string;
+  lineStart: number;
+  lineEnd: number;
+  group?: boolean;
+}
+
 export interface FileRecord {
   path: string;
   language: string;
@@ -104,6 +135,10 @@ export interface FileRecord {
   declares?: DeclaredDependency[];
   /** Closed-vocabulary structural roles inferred for this file. */
   roles?: RoleTag[];
+  /** Rule and scenario IDs this document declares. */
+  specs?: SpecEntry[];
+  /** Tests of this file whose name holds a rule or scenario ID. */
+  tests?: TestName[];
 }
 
 export interface AuditEntry {

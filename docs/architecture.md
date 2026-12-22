@@ -15,7 +15,7 @@ last_updated: 2026-12-22
 
 FaberSEP Atlas (`@fabersep/atlas`) is a single-process **TypeScript / Node.js (`>=20`, ESM)** CLI tool, programmatic library, and zero-dependency **stdio MCP server** (`faber-atlas mcp`). It runs 100% locally with no daemon, no external database, and no network access.
 
-Parsing is powered by `web-tree-sitter` WASM grammars shipped per language pack (`typescript`, `dart`, `csharp`, `msbuild`, `json`, `yaml`). Scan results are persisted as four deterministic files inside `<root>/.faber-atlas/` (configurable via `--out`), enabling millisecond-level incremental rescans and instant read-only queries.
+Parsing is powered by `web-tree-sitter` WASM grammars shipped per language pack (`typescript`, `dart`, `csharp`, `msbuild`, `json`, `yaml`); the `markdown` pack reads documents line by line without a grammar. Scan results are persisted as four deterministic files inside `<root>/.faber-atlas/` (configurable via `--out`), enabling millisecond-level incremental rescans and instant read-only queries.
 
 ```mermaid
 flowchart TD
@@ -46,9 +46,9 @@ flowchart TD
 | `src/cli.ts` | Argument parsing, command dispatch, exit codes, human/JSON formatting | `src/*`, `packs/index.ts` | Full CLI |
 | `src/hygiene/` | Output Hygiene: config resolution and validation, token-based check-command matching, spawn without shell, streaming ANSI strip and secret redaction, small-output pass-through, `.part` log lifecycle and retention, content-kind detection, PASS line and Preview Card, opt-in Bash hook, `init` plans, `doctor` checks | `src/projectRoot.ts`, `src/version.ts`, `src/metrics/log.ts`, `src/init/` (plans), Node `child_process`/`fs` | CLI only (`hygiene run`, `hygiene hook`); never imported by `src/mcp/` |
 | `src/mcp/` | Zero-dependency JSON-RPC 2.0 stdio MCP server and auto-freshness wrapper | `src/scan/`, `src/queries/`, `src/graph/`, `src/health/`, `src/metrics/`, `packs/index.ts` | Exposes 7 read-only tools over stdio |
-| `src/scan/` | File walking coordination, incremental reuse (mtime + size), import resolution, AST role inference, dependency audit | `src/walk/`, `src/packs/`, `src/graph/`, `src/outputs.ts`, `src/tokens.ts` | Never parses unchanged files unless `--full` |
+| `src/scan/` | File walking coordination, incremental reuse (mtime + size), import resolution, state of the paths documents name (`specPaths.ts`), AST role inference, dependency audit | `src/walk/`, `src/packs/`, `src/graph/`, `src/outputs.ts`, `src/tokens.ts` | Never parses unchanged files unless `--full` |
 | `src/walk/` | Directory traversal honoring `.gitignore`, `.contextignore`, defaults, and `--exclude` | `ignore`, Node `fs`/`path` | Dot folders (including `.faber-atlas/`) are skipped |
-| `src/queries/` | Read-only structural queries: layered `map` (`--zoom 0|1|2`), `neighborhood`, `flow`, `impact` | `src/model.ts`, `src/text/`, `src/tokens.ts` | Pure functions over `CodeMap` + `Topology` |
+| `src/queries/` | Read-only structural queries: layered `map` (`--zoom 0|1|2`), `search`, `investigate`, `neighborhood`, `flow`, `impact`, and spec links (`specs.ts`) | `src/model.ts`, `src/text/`, `src/tokens.ts` | Pure functions over `CodeMap` + `Topology` |
 | `src/graph/` | Dependency graph construction, centrality score, PageRank, cluster grouping, import cycle detection | `src/model.ts` | Deterministic node/edge ordering |
 | `src/health/` | File/function line limits, nesting depth, duplicate block detection, report diffing (`health-compare`) | `src/model.ts`, `src/packs/` | Requires explicit limits; never assumes defaults |
 | `src/text/` | Compact text renderers (briefs, skeletons, JSON/YAML shape folding, `project_structure.md`) | `src/model.ts`, `src/packs/symbols.ts` | Keeps large enums/constants/data files bounded |
@@ -84,7 +84,7 @@ sequenceDiagram
             Pack-->>Scan: symbols, imports, calls, signals, skeleton
         end
     end
-    Scan->>Scan: resolveImports() + inferFileRoles() + dependencyAudit()
+    Scan->>Scan: resolveImports() + resolveSpecPaths() + inferFileRoles() + dependencyAudit()
     Scan->>Graph: buildTopology(records)
     Scan->>Out: writeOutputs(ast_code_map.json, topology.json, TopologyFULL.txt, project_structure.md)
     Scan-->>Caller: { map, topology, out }
@@ -108,6 +108,13 @@ sequenceDiagram
     MCP->>Log: Append anonymized timing & token counters
     MCP-->>Agent: JSON-RPC tool result
 ```
+
+### Spec Links (documents, code and tests)
+
+- **Extraction:** the `markdown` pack stores the IDs a document declares with the backticked paths next to them (`specs` on the file record); the code packs store the test names that hold an ID (`tests`). Both fields are optional and left out when empty. The ID grammar is shared in `src/packs/specIds.ts`.
+- **Resolution on every scan:** each path becomes `file`, `folder`, `unscanned` or `missing`, also for documents that were not read again. Ignored paths are answered from the ignore rules without looking at the disk, and symbolic links are never followed.
+- **Identity at query time:** `src/queries/specs.ts` groups declarations by feature folder (or document) and links tests by feature number and ID. A name that fits several features is listed with its candidates, never linked.
+- **Boundaries:** documents have no symbols, so code search, the map, the import graph and code health do not see their content. Hooks call `search` without the spec lookup. An excerpt is read only when the file is still the scanned file and not a link.
 
 ### Flow 3: Output Hygiene (`faber-atlas hygiene run -- <command>`)
 

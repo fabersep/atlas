@@ -2,6 +2,7 @@ import type { CodeMap, FileRecord, SymbolNode } from '../model.js';
 import { coverageNote } from './coverage.js';
 import { folderFilter } from './folder.js';
 import { isTestFile } from './map.js';
+import { lookupSpecs, renderSpecs, type SpecLookup } from './specs.js';
 
 /**
  * Fast structural search across symbols, files, entrypoints, and call/event/job references.
@@ -15,6 +16,8 @@ export interface SearchOptions {
   includeTests?: boolean;
   /** Restrict search to files under this folder prefix. */
   folder?: string;
+  /** Look up rule and scenario IDs in the query (default: true). */
+  specs?: boolean;
 }
 
 export interface SearchHit {
@@ -39,6 +42,8 @@ export interface SearchResult {
   hits: SearchHit[];
   /** One line naming unparsed or partial files when the answer may be incomplete because of them. */
   coverage?: string;
+  /** Set when the query holds an ID a document declares; a query that is only an ID has no other hits. */
+  specs?: SpecLookup;
 }
 
 /** Splits camelCase, PascalCase, snake_case, kebab-case, and regex/punctuation into lowercase terms. */
@@ -199,7 +204,8 @@ function scoreEntry(
 }
 
 export function search(map: CodeMap, query: string, options: SearchOptions = {}): SearchResult {
-  const result = findHits(map, query, options);
+  const found = options.specs === false ? undefined : lookupSpecs(map, query);
+  const result: SearchResult = found ? { ...findHits(map, found.rest, options), query, specs: found.specs } : findHits(map, query, options);
   const coverage = coverageNote(map, options.folder);
   return coverage ? { ...result, coverage } : result;
 }
@@ -313,10 +319,13 @@ export function shownQuery(query: string): string {
 
 export function renderSearch(result: SearchResult): string {
   const note = result.coverage ? `\n${result.coverage}` : '';
+  const specs = result.specs ? renderSpecs(result.specs) : '';
+  if (specs && result.hits.length === 0) return specs + note;
   if (result.hits.length === 0) {
     return `No structural matches for "${shownQuery(result.query)}". Try broader keywords, map(zoom=0), or Read/Grep for literal text.${note}`;
   }
   const lines: string[] = [
+    ...(specs ? [specs, ''] : []),
     `Atlas search "${shownQuery(result.query)}" (${result.hits.length} of ${result.totalMatches} matches):`,
   ];
   for (const h of result.hits) {

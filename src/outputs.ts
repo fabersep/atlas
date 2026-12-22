@@ -64,10 +64,20 @@ function readJson<T extends { schemaVersion?: unknown }>(out: string, name: stri
 export const readCodeMap = (out: string): CodeMap => readJson<CodeMap>(out, OUTPUT_FILES.codeMap);
 export const readTopology = (out: string): Topology => readJson<Topology>(out, OUTPUT_FILES.topology);
 
+const isList = (value: unknown, isEntry: (entry: any) => boolean): boolean => value === undefined || (Array.isArray(value) && value.every((e) => e && isEntry(e)));
+const hasRange = (entry: any): boolean => Number.isInteger(entry.lineStart) && Number.isInteger(entry.lineEnd);
+
+/** Whether the spec declarations and test names of a stored entry, when present, can be read by the queries. */
+function hasSpecParts(record: Partial<FileRecord>): boolean {
+  const isPath = (p: any) => typeof p.path === 'string' && Number.isInteger(p.line);
+  const isSpec = (s: any) => typeof s.id === 'string' && typeof s.text === 'string' && hasRange(s) && Array.isArray(s.paths) && isList(s.paths, isPath);
+  return isList(record.specs, isSpec) && isList(record.tests, (t) => typeof t.name === 'string' && hasRange(t));
+}
+
 /** Whether a stored file entry has the parts a rescan reads; a damaged index can be valid JSON. */
 function isFileRecord(entry: unknown): boolean {
   const record = entry as Partial<FileRecord> | null;
-  return typeof record?.path === 'string' && Array.isArray(record.symbols) && Array.isArray(record.imports);
+  return typeof record?.path === 'string' && Array.isArray(record.symbols) && Array.isArray(record.imports) && hasSpecParts(record);
 }
 
 /** The previous code map for an incremental scan; none when there is no file or it was made by another version. */

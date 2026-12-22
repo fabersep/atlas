@@ -32,13 +32,13 @@ const BEFORE = {
   'src/big.ts': classFile('Big', 280),
   'src/a.ts': [...COPIED, ''].join('\n'),
   'src/b.ts': 'export const other = 1;\n',
-  'README.md': '# fixture\n',
+  'notes.txt': '# fixture\n',
 };
 const AFTER = {
   ...BEFORE,
   'src/big.ts': classFile('Big', 320, longMethod(45)),
   'src/b.ts': ['export const other = 1;', ...COPIED, ''].join('\n'),
-  'README.md': '# fixture\n\nchanged\n',
+  'notes.txt': '# fixture\n\nchanged\n',
 };
 
 async function reportOf(files: Record<string, string>, limits = LIMITS) {
@@ -58,7 +58,7 @@ test('CIN-18 the comparison lists the crossed file limit, the long method and th
   assert.equal(result.totals.before.filesOverLimit, 0);
   assert.equal(result.totals.after.filesOverLimit, 1);
   assert.equal(result.totals.after.functionsOverHard, 1);
-  assert.deepEqual(result.notMeasured.map((f) => [f.path, f.reason]), [['README.md', 'no language pack']]);
+  assert.deepEqual(result.notMeasured.map((f) => [f.path, f.reason]), [['notes.txt', 'no language pack']]);
 });
 
 test('CIN-18 other limits give a result for those limits', async () => {

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "generatorVersion": "",
+  "generatedAt": "",
+  "summary": {
+    "totalFiles": 2,
+    "totalSymbols": 1,
+    "totalNodes": 3,
+    "totalEdges": 2,
+    "density": 0.33333,
+    "circularDependencies": [],
+    "clusters": [
+      {
+        "name": "shop",
+        "nodeCount": 2
+      },
+      {
+        "name": "test",
+        "nodeCount": 1
+      }
+    ],
+    "topHubs": [
+      {
+        "id": "file:shop/cart.ts",
+        "path": "shop/cart.ts",
+        "inDegree": 1,
+        "outDegree": 0,
+        "centralityScore": 2,
+        "pageRank": 0.649123
+      },
+      {
+        "id": "file:test/cart.test.ts",
+        "path": "test/cart.test.ts",
+        "inDegree": 0,
+        "outDegree": 1,
+        "centralityScore": 1,
+        "pageRank": 0.350877
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "id": "file:shop/cart.ts",
+      "label": "cart.ts",
+      "path": "shop/cart.ts",
+      "type": "file",
+      "language": "typescript",
+      "tokenEstimate": 37,
+      "inDegree": 1,
+      "outDegree": 0,
+      "centralityScore": 2,
+      "pageRank": 0.649123,
+      "cluster": "shop"
+    },
+    {
+      "id": "symbol:shop/cart.ts#cartTotal",
+      "label": "cartTotal",
+      "path": "shop/cart.ts",
+      "type": "function",
+      "line": 2,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "shop"
+    },
+    {
+      "id": "file:test/cart.test.ts",
+      "label": "cart.test.ts",
+      "path": "test/cart.test.ts",
+      "type": "file",
+      "language": "typescript",
+      "tokenEstimate": 53,
+      "inDegree": 0,
+      "outDegree": 1,
+      "centralityScore": 1,
+      "pageRank": 0.350877,
+      "cluster": "test"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:shop/cart.ts",
+      "target": "symbol:shop/cart.ts#cartTotal",
+      "type": "defines"
+    },
+    {
+      "source": "file:test/cart.test.ts",
+      "target": "file:shop/cart.ts",
+      "type": "imports"
+    }
+  ]
+}

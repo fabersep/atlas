@@ -1,4 +1,4 @@
-import type { DeclaredDependency, ImportRef, RoleTag, SymbolNode } from '../model.js';
+import type { DeclaredDependency, ImportRef, RoleTag, SpecEntry, SymbolNode, TestName } from '../model.js';
 
 /**
  * The language pack contract (feature 20 FR-04). A pack claims files and turns one file's text into declarations,
@@ -10,7 +10,7 @@ export interface LanguagePack {
   id: string;
   /** Whether the pack reads this file (a path relative to the scan root). */
   claims(path: string): boolean;
-  /** A data format (JSON, YAML) rather than code: code health leaves its files out. */
+  /** A data format or document (JSON, YAML, Markdown) rather than code: code health leaves its files out. */
   data?: boolean;
   parse(input: ParseInput): Promise<ParsedFile>;
   /** Where an import points; packs without imports leave it out. A C# `using` can point at several files (one namespace, many files). */
@@ -36,6 +36,10 @@ export interface ParsedFile {
   declares?: DeclaredDependency[];
   /** AST-derived role hints from the pack; merged with import/symbol roles after import resolution. */
   roles?: RoleTag[];
+  /** Rule and scenario IDs a document declares; the scan sets the state of their paths. */
+  specs?: SpecEntry[];
+  /** Tests whose name holds a rule or scenario ID. */
+  tests?: TestName[];
   /** Set when the file has a syntax error but was still read: the first error and the broken line ranges (1-based, inclusive). */
   partial?: { error: string; errorLines: Array<[number, number]> };
 }
