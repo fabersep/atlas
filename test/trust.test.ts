@@ -52,6 +52,9 @@ test('03/AC-12: a pack cut to fit the budget says what was left out', async () =
   const text = renderInvestigate(result);
   assert.ok(estimateTokens(text) <= 400, `${estimateTokens(text)} tokens`);
   assert.match(text, /cut to fit the 400-token budget/);
+  fs.rmSync(path.join(root, 'src'), { recursive: true });
+  const unread = investigate(map, root, 'handleOrder', { budget: 400, limit: 20 });
+  assert.match(unread.cut ?? '', /^20 excerpts/, 'excerpts that cannot fit are counted without reading their files');
 });
 
 test('03/AC-12: excerpts and chains the budget kept out from the start are named too', async () => {

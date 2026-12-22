@@ -230,6 +230,11 @@ export function investigate(
     const ranges = covered.get(hit.file) ?? [];
     const hitEnd = hit.kind === 'file' ? hit.lineStart + 24 : Math.max(hit.lineStart, hit.lineEnd);
     if (overlaps(ranges, hit.lineStart, hitEnd)) continue;
+    // Too little is left for any excerpt: count it without reading the file.
+    if (remaining < 80) {
+      skipped.excerpts++;
+      continue;
+    }
 
     let maxLines = Math.min(MAX_EXCERPT_LINES, Math.max(8, Math.floor(remaining / 12)));
     let excerpt = readExcerpt(root, hit, maxLines, fileCache);
@@ -241,7 +246,7 @@ export function investigate(
     if (!excerpt) continue;
 
     const cost = estimateTokens(excerpt.code) + 20;
-    if (remaining < 80 || cost > remaining) {
+    if (cost > remaining) {
       skipped.excerpts++;
       continue;
     }
