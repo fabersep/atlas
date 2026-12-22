@@ -127,6 +127,7 @@ test('CIN-04: a syntax error keeps the symbols outside the broken part and marks
   writeFiles(root, {
     'lib/good.dart': 'class Good {}\n',
     'lib/broken.dart': 'class Before {}\n\nclass Broken {\n  void m( {\n}\n\nclass After {}\n',
+    'src/body.ts': 'export function first(): number { return 1; }\n\nexport function typing(): void {\n  const x = foo.\n}\n\nexport function last(): number { return 2; }\n',
     'src/broken.ts': 'export function intact(): number { return 1; }\n\nexport function broken( { return ; \n\nexport const after = 2;\n',
   });
   const out = path.join(tempDir(), 'out');
@@ -140,9 +141,10 @@ test('CIN-04: a syntax error keeps the symbols outside the broken part and marks
   assert.equal(ts.partial, true);
   assert.ok(names(ts.symbols).includes('intact'), `kept: ${names(ts.symbols)}`);
   assert.ok(!names(ts.symbols).includes('broken'));
+  assert.deepEqual(names(map.files.find((f) => f.path === 'src/body.ts')!.symbols), ['first', 'last'], 'declarations before and after the error are kept');
   assert.deepEqual(names(map.files.find((f) => f.path === 'lib/good.dart')!.symbols), ['Good']);
   assert.deepEqual(map.summary.failed, []);
-  assert.deepEqual(map.summary.partial?.map((f) => f.path).sort(), ['lib/broken.dart', 'src/broken.ts']);
+  assert.deepEqual(map.summary.partial?.map((f) => f.path).sort(), ['lib/broken.dart', 'src/body.ts', 'src/broken.ts']);
   const printed = execFileSync('node', [CLI, 'scan', root, '--out', out, '--full'], { encoding: 'utf8' });
   assert.match(printed, /partial {2}lib\/broken\.dart: Syntax error/);
 });

@@ -4,7 +4,7 @@ import type { CodeMap } from '../model.js';
 import { estimateTokens } from '../tokens.js';
 import { flow, impact, renderFlowTree, type FlowResult } from './flow.js';
 import { isTestFile } from './map.js';
-import { renderSearch, search, type SearchHit, type SearchResult } from './search.js';
+import { renderSearch, search, shownQuery, type SearchHit, type SearchResult } from './search.js';
 
 /**
  * One-call deterministic context pack (`investigate`, Feature 03 FR-02).
@@ -170,11 +170,15 @@ export function investigate(
     return empty;
   }
 
-  let usedTokens = estimateTokens(renderSearch(searchResult)) + 40;
+  // 40 tokens for headings and the footer, 20 for the line that says what was cut.
+  let usedTokens = estimateTokens(renderSearch(searchResult)) + 60;
   const relatedTests = findRelatedTests(map, searchResult.hits);
   if (relatedTests.length) {
     usedTokens += estimateTokens(relatedTests.join('\n')) + 20;
   }
+
+  /** What the budget kept out while the pack is built. */
+  const skipped = { chains: 0, excerpts: 0 };
 
   // 1. Flow / impact chains for up to top 3 distinct callable symbols (within ~35% of budget)
   const chains: InvestigateChain[] = [];
@@ -183,7 +187,7 @@ export function investigate(
   const seenChainKeys = new Set<string>();
 
   for (const hit of searchResult.hits) {
-    if (chains.length >= 3 || chainTokens >= chainBudget) break;
+    if (chains.length + skipped.chains >= 3) break;
     const symQuery = chainQueryForHit(hit);
     if (!symQuery || seenChainKeys.has(symQuery)) continue;
     seenChainKeys.add(symQuery);
@@ -205,8 +209,11 @@ export function investigate(
     if (!flowText && !impactText) continue;
 
     const cost = estimateTokens((flowText ?? '') + (impactText ?? '')) + 24;
-    if (chainTokens + cost > chainBudget && chains.length > 0) break;
-    if (usedTokens + cost > budget) break;
+    // After the first chain that does not fit, the rest are only counted.
+    if (skipped.chains > 0 || (chainTokens + cost > chainBudget && chains.length > 0) || usedTokens + cost > budget) {
+      skipped.chains++;
+      continue;
+    }
 
     chains.push({ symbol: hit.label, ...(flowText ? { flowText } : {}), ...(impactText ? { impactText } : {}) });
     chainTokens += cost;
@@ -220,8 +227,6 @@ export function investigate(
 
   for (const hit of searchResult.hits) {
     const remaining = budget - usedTokens;
-    if (remaining < 80) break;
-
     const ranges = covered.get(hit.file) ?? [];
     const hitEnd = hit.kind === 'file' ? hit.lineStart + 24 : Math.max(hit.lineStart, hit.lineEnd);
     if (overlaps(ranges, hit.lineStart, hitEnd)) continue;
@@ -236,7 +241,10 @@ export function investigate(
     if (!excerpt) continue;
 
     const cost = estimateTokens(excerpt.code) + 20;
-    if (cost > remaining) continue;
+    if (remaining < 80 || cost > remaining) {
+      skipped.excerpts++;
+      continue;
+    }
 
     excerpts.push(excerpt);
     ranges.push([excerpt.lineStart, excerpt.lineEnd]);
@@ -253,13 +261,17 @@ export function investigate(
     excerpts,
     relatedTests,
   };
-  return fitToBudget(result);
+  return fitToBudget(result, skipped);
 }
 
-/** Drops the last excerpts, chains, related tests and hits, in that order, until the rendered pack fits its budget. */
-function fitToBudget(result: InvestigateResult): InvestigateResult {
-  const dropped = { excerpts: 0, chains: 0, tests: 0, hits: 0 };
+/**
+ * Drops the last excerpts, chains, related tests and hits, in that order, until the rendered pack fits its budget.
+ * `cut` names them together with what was already `skipped` while the pack was built.
+ */
+function fitToBudget(result: InvestigateResult, skipped: { chains: number; excerpts: number }): InvestigateResult {
+  const dropped = { excerpts: skipped.excerpts, chains: skipped.chains, tests: 0, hits: 0 };
   const describe = () => Object.entries(dropped).filter(([, n]) => n > 0).map(([what, n]) => `${n} ${what}`).join(', ');
+  if (skipped.excerpts || skipped.chains) result.cut = describe();
   while (estimateTokens(renderUnclamped(result)) > result.budget) {
     if (result.excerpts.length) { result.excerpts.pop(); dropped.excerpts++; }
     else if (result.chains.length) { result.chains.pop(); dropped.chains++; }
@@ -275,7 +287,7 @@ function fitToBudget(result: InvestigateResult): InvestigateResult {
 function renderUnclamped(result: InvestigateResult): string {
   if (result.search.hits.length === 0) {
     const note = result.search.coverage ? `\n${result.search.coverage}` : '';
-    return `No structural matches for "${result.query}". Try broader keywords, map(zoom=0), or Grep/Read for literal text.${note}`;
+    return `No structural matches for "${shownQuery(result.query)}". Try broader keywords, map(zoom=0), or Grep/Read for literal text.${note}`;
   }
 
   const sections: string[] = [

@@ -1,5 +1,6 @@
 import type { CodeMap, FileRecord, SymbolNode } from '../model.js';
 import { coverageNote } from './coverage.js';
+import { folderFilter } from './folder.js';
 import { isTestFile } from './map.js';
 
 /**
@@ -213,7 +214,7 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
     return { query, totalMatches: 0, hits: [] };
   }
 
-  const folderPrefix = options.folder ? options.folder.replace(/^\/+|\/+$/g, '') : undefined;
+  const inFolder = folderFilter(options.folder);
   const includeTests = options.includeTests === true || /\b(test|spec)\b/i.test(query);
 
   const hits: SearchHit[] = [];
@@ -221,7 +222,7 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
   for (const record of map.files) {
     const testFile = isTestFile(record.path);
     if (testFile && !includeTests) continue;
-    if (folderPrefix && record.path !== folderPrefix && !record.path.startsWith(`${folderPrefix}/`)) continue;
+    if (!inFolder(record.path)) continue;
 
     let fileBest = 0;
     const visit = (sym: SymbolNode, owner?: string) => {
@@ -303,13 +304,20 @@ function formatEntrypoints(entrypoints: string[] | undefined, query: string, max
   return ` [${shown.join(', ')}, +${rest} more]`;
 }
 
+const MAX_SHOWN_QUERY = 200;
+
+/** The query as an answer repeats it: a very long one is cut, so it cannot push out the rest of the answer. */
+export function shownQuery(query: string): string {
+  return query.length > MAX_SHOWN_QUERY ? `${query.slice(0, MAX_SHOWN_QUERY)}...` : query;
+}
+
 export function renderSearch(result: SearchResult): string {
   const note = result.coverage ? `\n${result.coverage}` : '';
   if (result.hits.length === 0) {
-    return `No structural matches for "${result.query}". Try broader keywords, map(zoom=0), or Read/Grep for literal text.${note}`;
+    return `No structural matches for "${shownQuery(result.query)}". Try broader keywords, map(zoom=0), or Read/Grep for literal text.${note}`;
   }
   const lines: string[] = [
-    `Atlas search "${result.query}" (${result.hits.length} of ${result.totalMatches} matches):`,
+    `Atlas search "${shownQuery(result.query)}" (${result.hits.length} of ${result.totalMatches} matches):`,
   ];
   for (const h of result.hits) {
     const loc = h.kind === 'file' ? h.file : `${h.file}:${h.lineStart}-${h.lineEnd}`;

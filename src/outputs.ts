@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CodeMap, Topology } from './model.js';
+import type { CodeMap, FileRecord, Topology } from './model.js';
 import { renderMap } from './queries/map.js';
 import { renderStructure } from './text/structure.js';
 import { OUTPUT_FILES, SCHEMA_VERSION, SELF_IGNORE } from './version.js';
@@ -22,11 +23,19 @@ export class OutputMissingError extends Error {
 
 export { SELF_IGNORE };
 
-/** Writes through a temporary file in the same folder, then renames it, so a reader never sees half a file. */
+/**
+ * Writes through a temporary file in the same folder, then renames it, so a reader never sees half a file.
+ * The random name and the exclusive open keep a link prepared in the folder from redirecting the write.
+ */
 function writeAtomic(file: string, content: string): void {
-  const temp = `${file}.${process.pid}.tmp`;
+  const temp = `${file}.${randomUUID()}.tmp`;
+  const fd = fs.openSync(temp, 'wx');
   try {
-    fs.writeFileSync(temp, content);
+    try {
+      fs.writeFileSync(fd, content);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(temp, file);
   } catch (err) {
     fs.rmSync(temp, { force: true });
@@ -55,6 +64,12 @@ function readJson<T extends { schemaVersion?: unknown }>(out: string, name: stri
 export const readCodeMap = (out: string): CodeMap => readJson<CodeMap>(out, OUTPUT_FILES.codeMap);
 export const readTopology = (out: string): Topology => readJson<Topology>(out, OUTPUT_FILES.topology);
 
+/** Whether a stored file entry has the parts a rescan reads; a damaged index can be valid JSON. */
+function isFileRecord(entry: unknown): boolean {
+  const record = entry as Partial<FileRecord> | null;
+  return typeof record?.path === 'string' && Array.isArray(record.symbols) && Array.isArray(record.imports);
+}
+
 /** The previous code map for an incremental scan; none when there is no file or it was made by another version. */
 export function previousCodeMap(out: string, generatorVersion: string): CodeMap | undefined {
   const file = path.join(out, OUTPUT_FILES.codeMap);
@@ -65,5 +80,6 @@ export function previousCodeMap(out: string, generatorVersion: string): CodeMap 
   } catch {
     return undefined; // Truncated or invalid: the scan rebuilds it.
   }
-  return doc?.schemaVersion === SCHEMA_VERSION && doc.generatorVersion === generatorVersion && Array.isArray(doc.files) ? doc : undefined;
+  if (doc?.schemaVersion !== SCHEMA_VERSION || doc.generatorVersion !== generatorVersion) return undefined;
+  return Array.isArray(doc.files) && doc.files.every(isFileRecord) ? doc : undefined;
 }

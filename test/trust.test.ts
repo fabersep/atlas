@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { PACKS } from '../packs/index.js';
+import { runDoctor } from '../src/metrics/doctor.js';
 import { McpHandler } from '../src/mcp/server.js';
-import { impact, renderFlow } from '../src/queries/flow.js';
+import { flow, impact, renderFlow, UnknownSymbolError } from '../src/queries/flow.js';
 import { investigate, renderInvestigate } from '../src/queries/investigate.js';
 import { renderSearch, search } from '../src/queries/search.js';
 import { scan } from '../src/scan/scan.js';
@@ -53,6 +54,42 @@ test('03/AC-12: a pack cut to fit the budget says what was left out', async () =
   assert.match(text, /cut to fit the 400-token budget/);
 });
 
+test('03/AC-12: excerpts and chains the budget kept out from the start are named too', async () => {
+  const root = fs.realpathSync(tempDir());
+  const body = Array.from({ length: 30 }, (_, i) => `  total += order.length * ${i};`).join('\n');
+  const files: Record<string, string> = { '.git/HEAD': 'ref: refs/heads/main\n' };
+  for (let i = 0; i < 6; i++) {
+    files[`src/ship${i}.ts`] = `export function shipOrder${i}(order: string): number {\n  let total = 0;\n${body}\n  return total;\n}\n`
+      + Array.from({ length: 12 }, (_, n) => `export function useShip${i}Number${n}(): number { return shipOrder${i}('a'); }\n`).join('');
+  }
+  writeFiles(root, files);
+  const { map } = await scan({ root, out: path.join(root, '.faber-atlas'), packs: PACKS });
+  const result = investigate(map, root, 'shipOrder', { budget: 1000, limit: 6 });
+  const text = renderInvestigate(result);
+  assert.ok(estimateTokens(text) <= 1000, `${estimateTokens(text)} tokens`);
+  assert.equal(result.search.hits.length, 6);
+  const [, excerpts, chains] = /left out (\d+) excerpts, (\d+) chains\)/.exec(text) ?? [];
+  assert.equal(Number(excerpts) + result.excerpts.length, 6, text);
+  assert.equal(Number(chains) + result.chains.length, 3, text);
+  const whole = investigate(map, root, 'shipOrder0', { budget: 16000, limit: 1 });
+  assert.equal(whole.cut, undefined, 'nothing is announced when everything fits');
+});
+
+test('03/AC-14: a prepared link in the output folder is not followed, and doctor counts partial files', async () => {
+  const root = tempDir();
+  writeFiles(root, { 'src/half.ts': 'export function intact(): number { return 1; }\n\nexport function broken( { return ;\n' });
+  const out = path.join(root, '.faber-atlas');
+  const outside = path.join(tempDir(), 'outside.txt');
+  fs.writeFileSync(outside, 'untouched');
+  fs.mkdirSync(out);
+  for (const name of ['ast_code_map.json', `ast_code_map.json.${process.pid}.tmp`]) fs.symlinkSync(outside, path.join(out, name));
+  await scan({ root, out, packs: PACKS });
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'untouched');
+  const health = runDoctor(root, out).checks.find((c) => c.id === 'parse-health')!;
+  assert.equal(health.status, 'WARN');
+  assert.match(health.message, /1 file\(s\) had parse errors \(0 without declarations, 1 partial\)/);
+});
+
 test('03/AC-14: a truncated or invalid ast_code_map.json is rebuilt by the next scan, and no temporary file is left', async () => {
   const root = tempDir();
   writeFiles(root, { 'src/a.ts': 'export const a = 1;\n' });
@@ -60,7 +97,8 @@ test('03/AC-14: a truncated or invalid ast_code_map.json is rebuilt by the next 
   await scan({ root, out, packs: PACKS });
   const file = path.join(out, 'ast_code_map.json');
   const whole = fs.readFileSync(file, 'utf8');
-  for (const damaged of [whole.slice(0, whole.length / 2), '', 'null', '{"schemaVersion": 1}']) {
+  const brokenEntry = (entry: unknown) => JSON.stringify({ ...JSON.parse(whole), files: [entry] });
+  for (const damaged of [whole.slice(0, whole.length / 2), '', 'null', '{"schemaVersion": 1}', brokenEntry({}), brokenEntry(null)]) {
     fs.writeFileSync(file, damaged);
     const again = await scan({ root, out, packs: PACKS });
     assert.equal(again.map.files.length, 1);
@@ -83,7 +121,14 @@ test('03/AC-13: search, impact and investigate name partial and unparsed files',
   assert.equal(half.partial, true);
 
   const note = /Coverage is partial: 1 not parsed \(src\/huge\.ts\); 1 partial, with a syntax error \(src\/half\.ts\)\./;
-  assert.match(renderFlow(impact(map, 'target')), note);
+  const impactText = renderFlow(impact(map, 'target'));
+  assert.match(impactText, note);
+  assert.match(impactText, /halfCaller \(src\/half\.ts:1\)/, 'the caller kept in the partial file is found');
+  for (const query of [impact, flow]) {
+    assert.throws(() => query(map, 'broken'), (err: Error) => err instanceof UnknownSymbolError && note.test(err.message));
+  }
+  for (const folder of ['src', '/src/']) assert.match(renderSearch(search(map, 'target', { folder })), note, folder);
+  assert.match(renderInvestigate(investigate(map, root, 'nothingmatchesthis'.repeat(200), { budget: 400 })), note, 'a long query does not push the line out');
   assert.match(renderSearch(search(map, 'nothingmatchesthis')), note);
   assert.match(renderInvestigate(investigate(map, root, 'target')), note);
   assert.match(renderInvestigate(investigate(map, root, 'nothingmatchesthis')), note);

@@ -1,4 +1,5 @@
 import type { CodeMap } from '../model.js';
+import { folderFilter } from './folder.js';
 
 /**
  * Coverage of an answer: files a query could not read in full. A file that failed to parse has no symbols, a partial
@@ -15,8 +16,8 @@ function listed(paths: string[]): string {
 
 /** One line about unparsed and partial files (under `folder` when given), or undefined when every file was read in full. */
 export function coverageNote(map: CodeMap, folder?: string): string | undefined {
-  const prefix = folder ? `${folder.replace(/\/+$/, '')}/` : '';
-  const inScope = map.files.filter((f) => !prefix || f.path.startsWith(prefix));
+  const inFolder = folderFilter(folder);
+  const inScope = map.files.filter((f) => inFolder(f.path));
   const unparsed = inScope.filter((f) => (f.error && !f.partial) || f.skipped).map((f) => f.path);
   const partial = inScope.filter((f) => f.partial).map((f) => f.path);
   const parts: string[] = [];

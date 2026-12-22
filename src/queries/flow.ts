@@ -439,11 +439,21 @@ function withCoverage(result: FlowResult, map: CodeMap): FlowResult {
   return coverage ? { ...result, coverage } : result;
 }
 
+/** The graph nodes a query names; when there are none, the error also names the files that could hold the symbol unseen. */
+function resolveRoots(graph: FlowGraph, map: CodeMap, symbolQuery: string): string[] {
+  try {
+    return graph.resolveQuery(symbolQuery);
+  } catch (err) {
+    const coverage = err instanceof UnknownSymbolError ? coverageNote(map) : undefined;
+    throw coverage ? new UnknownSymbolError(`${(err as Error).message}\n${coverage}`) : err;
+  }
+}
+
 /** Downstream execution flow from `<symbol>` up to `depth` hops. */
 export function flow(map: CodeMap, symbolQuery: string, options: FlowOptions = {}): FlowResult {
   const depth = options.depth ?? 4;
   const graph = new FlowGraph(map, options.includeTests === true);
-  const rootIds = graph.resolveQuery(symbolQuery);
+  const rootIds = resolveRoots(graph, map, symbolQuery);
   const roots = rootIds.map((id) => graph.buildTree(id, 'downstream', depth, new Set()));
   return withCoverage({ query: symbolQuery, direction: 'downstream', depth, roots }, map);
 }
@@ -452,7 +462,7 @@ export function flow(map: CodeMap, symbolQuery: string, options: FlowOptions = {
 export function impact(map: CodeMap, symbolQuery: string, options: FlowOptions = {}): FlowResult {
   const depth = options.depth ?? 4;
   const graph = new FlowGraph(map, options.includeTests === true);
-  const rootIds = graph.resolveQuery(symbolQuery);
+  const rootIds = resolveRoots(graph, map, symbolQuery);
   const roots = rootIds.map((id) => graph.buildTree(id, 'upstream', depth, new Set()));
   return withCoverage({ query: symbolQuery, direction: 'upstream', depth, roots }, map);
 }

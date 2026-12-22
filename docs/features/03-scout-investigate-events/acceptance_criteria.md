@@ -28,6 +28,6 @@
 
 ## FR-06: Trustworthy answers
 
-- **03/AC-12:** The rendered `investigate` response (API, CLI and MCP) is at most `budget` tokens at the minimum (400) and default (3000) budgets, also when a source file has one very long line; when parts were left out to fit, the response says what was cut.
-- **03/AC-13:** `search`, `flow`, `impact` and `investigate` add one `Coverage is partial: ...` line naming up to three unparsed (parse failure or too large) and partial files with their count when such files exist, also when nothing matches; no line appears when every file was read in full.
-- **03/AC-14:** A file with a syntax error keeps the declarations outside the broken part and is marked `partial` with its first error (`failed` lists only files without declarations); a truncated or invalid `ast_code_map.json` is rebuilt by the next scan, and outputs are written through a temporary file and a rename.
+- **03/AC-12:** The rendered `investigate` response (API, CLI and MCP) is at most `budget` tokens at the minimum (400) and default (3000) budgets, also when a source file has one very long line; when parts were left out to fit, the response says what was cut, including chains and excerpts that never fit.
+- **03/AC-13:** `search`, `flow`, `impact` and `investigate` add one `Coverage is partial: ...` line naming up to three unparsed (parse failure or too large) and partial files with their count when such files exist, also when nothing matches (for `flow` and `impact`, as part of the unknown-symbol error); no line appears when every file was read in full.
+- **03/AC-14:** A file with a syntax error keeps the declarations outside the broken part and is marked `partial` with its first error (`failed` lists only files without declarations); `doctor` warns about both kinds; a truncated or invalid `ast_code_map.json` (also valid JSON with a damaged file entry) is rebuilt by the next scan, and outputs are written through a temporary file and a rename.
