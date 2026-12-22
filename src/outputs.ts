@@ -22,14 +22,26 @@ export class OutputMissingError extends Error {
 
 export { SELF_IGNORE };
 
+/** Writes through a temporary file in the same folder, then renames it, so a reader never sees half a file. */
+function writeAtomic(file: string, content: string): void {
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, content);
+    fs.renameSync(temp, file);
+  } catch (err) {
+    fs.rmSync(temp, { force: true });
+    throw err;
+  }
+}
+
 export function writeOutputs(out: string, map: CodeMap, topology: Topology): void {
   fs.mkdirSync(out, { recursive: true });
   const ignoreFile = path.join(out, '.gitignore');
-  if (!fs.existsSync(ignoreFile)) fs.writeFileSync(ignoreFile, SELF_IGNORE);
-  fs.writeFileSync(path.join(out, OUTPUT_FILES.codeMap), `${JSON.stringify(map, null, 2)}\n`);
-  fs.writeFileSync(path.join(out, OUTPUT_FILES.topology), `${JSON.stringify(topology, null, 2)}\n`);
-  fs.writeFileSync(path.join(out, OUTPUT_FILES.topologyText), `${renderMap(map, { full: true })}\n`);
-  fs.writeFileSync(path.join(out, OUTPUT_FILES.structure), renderStructure(map));
+  if (!fs.existsSync(ignoreFile)) writeAtomic(ignoreFile, SELF_IGNORE);
+  writeAtomic(path.join(out, OUTPUT_FILES.codeMap), `${JSON.stringify(map, null, 2)}\n`);
+  writeAtomic(path.join(out, OUTPUT_FILES.topology), `${JSON.stringify(topology, null, 2)}\n`);
+  writeAtomic(path.join(out, OUTPUT_FILES.topologyText), `${renderMap(map, { full: true })}\n`);
+  writeAtomic(path.join(out, OUTPUT_FILES.structure), renderStructure(map));
 }
 
 function readJson<T extends { schemaVersion?: unknown }>(out: string, name: string): T {
@@ -47,6 +59,11 @@ export const readTopology = (out: string): Topology => readJson<Topology>(out, O
 export function previousCodeMap(out: string, generatorVersion: string): CodeMap | undefined {
   const file = path.join(out, OUTPUT_FILES.codeMap);
   if (!fs.existsSync(file)) return undefined;
-  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as CodeMap;
-  return doc.schemaVersion === SCHEMA_VERSION && doc.generatorVersion === generatorVersion ? doc : undefined;
+  let doc: CodeMap;
+  try {
+    doc = JSON.parse(fs.readFileSync(file, 'utf8')) as CodeMap;
+  } catch {
+    return undefined; // Truncated or invalid: the scan rebuilds it.
+  }
+  return doc?.schemaVersion === SCHEMA_VERSION && doc.generatorVersion === generatorVersion && Array.isArray(doc.files) ? doc : undefined;
 }

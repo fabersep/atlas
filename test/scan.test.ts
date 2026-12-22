@@ -122,18 +122,29 @@ test('CIN-03: a rescan parses only what changed and equals a full scan', async (
   assert.deepEqual(stableTopology(again.topology), stableTopology(full.topology));
 });
 
-test('CIN-04: one broken file is recorded and does not stop the scan', async () => {
+test('CIN-04: a syntax error keeps the symbols outside the broken part and marks the file partial', async () => {
   const root = tempDir();
-  writeFiles(root, { 'lib/good.dart': 'class Good {}\n', 'lib/broken.dart': 'class Broken {\n  void m( {\n' });
+  writeFiles(root, {
+    'lib/good.dart': 'class Good {}\n',
+    'lib/broken.dart': 'class Before {}\n\nclass Broken {\n  void m( {\n}\n\nclass After {}\n',
+    'src/broken.ts': 'export function intact(): number { return 1; }\n\nexport function broken( { return ; \n\nexport const after = 2;\n',
+  });
   const out = path.join(tempDir(), 'out');
   const { map } = await scan({ root, out, packs: PACKS });
   const broken = map.files.find((f) => f.path === 'lib/broken.dart')!;
   assert.match(broken.error ?? '', /^Syntax error at line \d+/);
-  assert.deepEqual(broken.symbols, []);
+  assert.equal(broken.partial, true);
+  assert.ok(names(broken.symbols).includes('Before'), `kept: ${names(broken.symbols)}`);
+  assert.ok(!names(broken.symbols).includes('Broken'), 'the broken declaration is not kept');
+  const ts = map.files.find((f) => f.path === 'src/broken.ts')!;
+  assert.equal(ts.partial, true);
+  assert.ok(names(ts.symbols).includes('intact'), `kept: ${names(ts.symbols)}`);
+  assert.ok(!names(ts.symbols).includes('broken'));
   assert.deepEqual(names(map.files.find((f) => f.path === 'lib/good.dart')!.symbols), ['Good']);
-  assert.deepEqual(map.summary.failed.map((f) => f.path), ['lib/broken.dart']);
+  assert.deepEqual(map.summary.failed, []);
+  assert.deepEqual(map.summary.partial?.map((f) => f.path).sort(), ['lib/broken.dart', 'src/broken.ts']);
   const printed = execFileSync('node', [CLI, 'scan', root, '--out', out, '--full'], { encoding: 'utf8' });
-  assert.match(printed, /failed {2}lib\/broken\.dart: Syntax error/);
+  assert.match(printed, /partial {2}lib\/broken\.dart: Syntax error/);
 });
 
 test('CIN-05: unsupported languages are listed and reported, never guessed', async () => {

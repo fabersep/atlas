@@ -1,6 +1,7 @@
 import type { CallKind, CallSite, CodeMap, ExternalBoundary, FileRecord, SymbolNode } from '../model.js';
 import { cleanTypeName, fieldTypeMap } from '../packs/calls.js';
 import { CONTAINER_KINDS, FUNCTION_KINDS } from '../packs/symbols.js';
+import { coverageNote } from './coverage.js';
 import { isTestFile } from './map.js';
 
 /**
@@ -39,6 +40,8 @@ export interface FlowResult {
   direction: 'downstream' | 'upstream';
   depth: number;
   roots: FlowNode[];
+  /** One line naming unparsed or partial files when the answer may be incomplete because of them. */
+  coverage?: string;
 }
 
 export class UnknownSymbolError extends Error {}
@@ -431,13 +434,18 @@ class FlowGraph {
   }
 }
 
+function withCoverage(result: FlowResult, map: CodeMap): FlowResult {
+  const coverage = coverageNote(map);
+  return coverage ? { ...result, coverage } : result;
+}
+
 /** Downstream execution flow from `<symbol>` up to `depth` hops. */
 export function flow(map: CodeMap, symbolQuery: string, options: FlowOptions = {}): FlowResult {
   const depth = options.depth ?? 4;
   const graph = new FlowGraph(map, options.includeTests === true);
   const rootIds = graph.resolveQuery(symbolQuery);
   const roots = rootIds.map((id) => graph.buildTree(id, 'downstream', depth, new Set()));
-  return { query: symbolQuery, direction: 'downstream', depth, roots };
+  return withCoverage({ query: symbolQuery, direction: 'downstream', depth, roots }, map);
 }
 
 /** Upstream impact (callers and entrypoints reaching `<symbol>`) up to `depth` hops. */
@@ -446,7 +454,7 @@ export function impact(map: CodeMap, symbolQuery: string, options: FlowOptions =
   const graph = new FlowGraph(map, options.includeTests === true);
   const rootIds = graph.resolveQuery(symbolQuery);
   const roots = rootIds.map((id) => graph.buildTree(id, 'upstream', depth, new Set()));
-  return { query: symbolQuery, direction: 'upstream', depth, roots };
+  return withCoverage({ query: symbolQuery, direction: 'upstream', depth, roots }, map);
 }
 
 function formatNodeMeta(node: FlowNode): string {
@@ -476,11 +484,17 @@ function renderFlowNode(node: FlowNode, direction: 'downstream' | 'upstream', in
   }
 }
 
-/** Renders a `flow` or `impact` result as a compact indented tree with `file:line` addresses and edge kinds. */
-export function renderFlow(result: FlowResult): string {
+/** The indented tree of a `flow` or `impact` result with `file:line` addresses and edge kinds, without the coverage line. */
+export function renderFlowTree(result: FlowResult): string {
   const lines: string[] = [];
   for (const root of result.roots) {
     renderFlowNode(root, result.direction, '', lines);
   }
   return lines.join('\n');
+}
+
+/** Renders a `flow` or `impact` result: the tree, then one coverage line when files were unparsed or partial. */
+export function renderFlow(result: FlowResult): string {
+  const tree = renderFlowTree(result);
+  return result.coverage ? `${tree}\n${result.coverage}` : tree;
 }

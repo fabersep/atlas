@@ -1,4 +1,5 @@
 import type { CodeMap, FileRecord, SymbolNode } from '../model.js';
+import { coverageNote } from './coverage.js';
 import { isTestFile } from './map.js';
 
 /**
@@ -35,6 +36,8 @@ export interface SearchResult {
   query: string;
   totalMatches: number;
   hits: SearchHit[];
+  /** One line naming unparsed or partial files when the answer may be incomplete because of them. */
+  coverage?: string;
 }
 
 /** Splits camelCase, PascalCase, snake_case, kebab-case, and regex/punctuation into lowercase terms. */
@@ -195,6 +198,12 @@ function scoreEntry(
 }
 
 export function search(map: CodeMap, query: string, options: SearchOptions = {}): SearchResult {
+  const result = findHits(map, query, options);
+  const coverage = coverageNote(map, options.folder);
+  return coverage ? { ...result, coverage } : result;
+}
+
+function findHits(map: CodeMap, query: string, options: SearchOptions): SearchResult {
   const limit = Math.max(1, Math.min(options.limit ?? 12, 50));
   const cleaned = cleanQuery(query);
   const rawLower = cleaned.toLowerCase();
@@ -295,8 +304,9 @@ function formatEntrypoints(entrypoints: string[] | undefined, query: string, max
 }
 
 export function renderSearch(result: SearchResult): string {
+  const note = result.coverage ? `\n${result.coverage}` : '';
   if (result.hits.length === 0) {
-    return `No structural matches for "${result.query}". Try broader keywords, map(zoom=0), or Read/Grep for literal text.`;
+    return `No structural matches for "${result.query}". Try broader keywords, map(zoom=0), or Read/Grep for literal text.${note}`;
   }
   const lines: string[] = [
     `Atlas search "${result.query}" (${result.hits.length} of ${result.totalMatches} matches):`,
@@ -313,5 +323,5 @@ export function renderSearch(result: SearchResult): string {
     if (h.calls?.length) meta.push(`calls: ${h.calls.join(', ')}`);
     if (meta.length) lines.push(`    ${meta.join(' | ')}`);
   }
-  return lines.join('\n');
+  return lines.join('\n') + note;
 }
