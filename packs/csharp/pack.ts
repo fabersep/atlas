@@ -2,11 +2,13 @@ import type { Language, Node } from 'web-tree-sitter';
 import type { LanguagePack, ParsedFile, RawImport } from '../../src/packs/pack.js';
 import { nest, withNesting } from '../../src/packs/symbols.js';
 import { query, withTree } from '../../src/packs/treeSitter.js';
+import { mayNameSpecs } from '../../src/packs/specIds.js';
 import { readPackFile } from '../../src/packs/packFiles.js';
 import { withCSharpCalls } from './calls.js';
 import { describe } from './declarations.js';
 import { resolveCSharp } from './resolve.js';
 import { csharpAstRoles, withCSharpSignals } from './signals.js';
+import { csharpTests, TEST_ATTRIBUTES } from './tests.js';
 
 /** C# (Tree-sitter grammar `c_sharp`, from the pinned tree-sitter-c-sharp package). */
 
@@ -37,10 +39,12 @@ export const csharpPack: LanguagePack = {
   parse: ({ content }) =>
     withTree('c_sharp', content, (root, language): ParsedFile => {
       const roles = csharpAstRoles(root);
+      const tests = mayNameSpecs(content) ? csharpTests(root, query(language, 'csharp-tests', TEST_ATTRIBUTES)) : [];
       return {
         symbols: nest(withCSharpCalls(withCSharpSignals(withNesting(captured(language, 'symbols', root).flatMap((node) => describe(node, content)), root, BLOCKS), root), root)),
         imports: imports(language, root),
         ...(roles.length ? { roles } : {}),
+        ...(tests.length ? { tests } : {}),
       };
     }),
   resolve: resolveCSharp,

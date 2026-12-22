@@ -44,7 +44,7 @@ export async function prePromptEnrich(
     const query = extractPromptKeywords(prompt);
     // A missing index is not built here: a first scan can outlast the hook's timeout on every prompt (02/AC-33).
     const stored = query ? readStored(path.join(root, '.faber-atlas')) : undefined;
-    const result = query && stored ? search(stored, query, { limit: 6 }) : null;
+    const result = query && stored ? search(stored, query, { limit: 6, specs: false }) : null;
     if (!result || result.hits.length === 0) {
       if (!hasHygiene) return '{}';
       return JSON.stringify({

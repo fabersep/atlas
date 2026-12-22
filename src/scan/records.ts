@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileRecord, SymbolNode } from '../model.js';
+import { isTestFile } from '../queries/map.js';
 import { ParseError, type LanguagePack } from '../packs/pack.js';
 import { skeletonOf } from '../text/declarations.js';
 import { estimateTokens } from '../tokens.js';
@@ -38,7 +39,7 @@ function intactSymbols(symbols: SymbolNode[], broken: Array<[number, number]>): 
 
 /** Parses one file with its pack. A ParseError is recorded on the file; a partial parse keeps the symbols outside the broken part (CIN-04); any other error is a bug and propagates. */
 export async function parsedRecord(root: string, file: WalkedFile, pack: LanguagePack, maxBytes: number): Promise<FileRecord> {
-  const record = base(file, pack.id);
+  const record: FileRecord = { ...base(file, pack.id), ...(pack.document ? { document: true } : {}) };
   if (file.sizeBytes > maxBytes) return { ...record, skipped: `larger than ${Math.round(maxBytes / 1000)} KB` };
   const content = fs.readFileSync(path.join(root, file.path), 'utf8');
   record.rawTokens = estimateTokens(content);
@@ -48,12 +49,16 @@ export async function parsedRecord(root: string, file: WalkedFile, pack: Languag
     const symbols = broken ? intactSymbols(parsed.symbols, broken) : parsed.symbols;
     const imports = broken ? parsed.imports.filter((i) => !touches(broken, { lineStart: i.line, lineEnd: i.line })) : parsed.imports;
     const skeleton = broken || !parsed.skeleton ? skeletonOf(symbols, content) : parsed.skeleton;
+    // A test's name is on its first line, so a broken line further down does not lose the name.
+    const tests = broken ? parsed.tests?.filter((t) => !touches(broken, { lineStart: t.lineStart, lineEnd: t.lineStart })) : parsed.tests;
     return {
       ...record, symbols, skeleton, skeletonTokens: estimateTokens(skeleton),
       imports: imports.map((i) => ({ ...i, kind: 'unresolved' as const })),
       ...(parsed.partial ? { error: parsed.partial.error, partial: true } : {}),
       ...(parsed.declares ? { declares: parsed.declares } : {}),
       ...(parsed.roles?.length ? { roles: parsed.roles } : {}),
+      ...(parsed.specs?.length && !isTestFile(file.path) ? { specs: parsed.specs } : {}),
+      ...(tests?.length ? { tests } : {}),
     };
   } catch (err) {
     if (err instanceof ParseError) return { ...record, error: err.message };

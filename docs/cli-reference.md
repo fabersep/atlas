@@ -55,11 +55,13 @@ faber-atlas scan <folder> [--out <dir>] [--exclude <path>]... [--full] [--json]
 
 # Fast structural search across symbols, files, routes, events, and jobs
 faber-atlas search <query> [--folder <dir>] [--limit <12>] [--include-tests] [--fresh] [--json]
+# A rule or scenario ID gives its spec line, the files it names and the tests that name it
+faber-atlas search "05 AC-07"    # or 05/AC-07; AC-07 alone lists every feature that declares it
 
 # Layered zoom map (0: folders + roles, 1: files + top-level symbols, 2: method-level)
 faber-atlas map [<subfolder or file>] [--zoom 0|1|2] [--include-tests] [--fields] [--full] [--depth <n>] [--folders] [--fresh]
 
-# Compact declaration skeletons / folded JSON & YAML shapes
+# Compact declaration skeletons / folded JSON & YAML shapes / Markdown heading outlines
 faber-atlas brief <file>... [--fresh]
 
 # Target files + importers/imports (and second ring within --budget)
@@ -135,8 +137,8 @@ agy mcp add faber-atlas -- faber-atlas mcp
 
 | Tool | Purpose |
 | :--- | :--- |
-| `investigate` | One-call structural entry: matching symbols plus key call, event, and job links |
-| `search` | Fast structural search across symbols, files, HTTP routes, events, and jobs (with signatures & call/event/job links) |
+| `investigate` | One-call structural entry: matching symbols plus key call, event, and job links, and the spec lines that name the files found |
+| `search` | Fast structural search across symbols, files, HTTP routes, events, and jobs (with signatures & call/event/job links), or a spec ID with its spec line, files and tests |
 | `map` | Layered structural map (`zoom`: `0`, `1`, `2`; optional `folder`, `includeTests`, `fields`, `full`, `depth`) |
 | `brief` | Declaration skeletons (without bodies) and AST signals for named files |
 | `neighborhood` | Surrounding importers/imports within an optional token `budget` |

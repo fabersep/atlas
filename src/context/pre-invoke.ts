@@ -127,7 +127,7 @@ export async function preInvokeEnrich(
     }
 
     const query = extractPromptKeywords(prompt);
-    const hits = query ? search(await loadFastMap(root), query, { limit: 8 }) : null;
+    const hits = query ? search(await loadFastMap(root), query, { limit: 8, specs: false }) : null;
     if (!hits || hits.hits.length === 0) {
       if (!hasHygiene) return '{}';
       return JSON.stringify({

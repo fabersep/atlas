@@ -3,12 +3,14 @@ import type { Language, Node } from 'web-tree-sitter';
 import type { LanguagePack, ParsedFile, RawImport } from '../../src/packs/pack.js';
 import { nest, withNesting, type Declared } from '../../src/packs/symbols.js';
 import { query, withTree } from '../../src/packs/treeSitter.js';
+import { mayNameSpecs } from '../../src/packs/specIds.js';
 import { readPackFile } from '../../src/packs/packFiles.js';
 import { withTypeScriptCalls } from './calls.js';
 import { describeTopLevel, type FileContext } from './declarations.js';
 import { describeMember } from './members.js';
 import { resolveTypeScript } from './resolve.js';
 import { typeScriptAstRoles, withTypeScriptSignals } from './signals.js';
+import { TEST_CALLS, typeScriptTests } from './tests.js';
 
 /** TypeScript and JavaScript, including TSX and JSX (Tree-sitter grammars `typescript` and `tsx`). */
 
@@ -52,10 +54,12 @@ export const typescriptPack: LanguagePack = {
   parse: ({ path: file, content }) =>
     withTree(GRAMMAR[path.posix.extname(file)], content, (root, language): ParsedFile => {
       const roles = typeScriptAstRoles(root);
+      const tests = mayNameSpecs(content) ? typeScriptTests(root, query(language, 'ts-tests', TEST_CALLS)) : [];
       return {
         symbols: symbols(language, root, content),
         imports: imports(language, root),
         ...(roles.length ? { roles } : {}),
+        ...(tests.length ? { tests } : {}),
       };
     }),
   resolve: resolveTypeScript,

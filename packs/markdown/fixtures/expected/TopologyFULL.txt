@@ -1,0 +1,13 @@
+project/
+  docs/
+    features/
+      71-cart/
+        acceptance_criteria.md
+        prd.md
+    architecture.md
+  shop/
+    cart.ts
+      function cartTotal(lines: number[]): number;
+  test/
+    cart.test.ts
+  README.md

@@ -5,6 +5,7 @@ import { estimateTokens } from '../tokens.js';
 import { flow, impact, renderFlowTree, type FlowResult } from './flow.js';
 import { isTestFile } from './map.js';
 import { renderSearch, search, shownQuery, type SearchHit, type SearchResult } from './search.js';
+import { renderSpecLine, renderSpecs, SHOWN, specLinesFor, type SpecLine, type SpecLookup, type SpecMatch } from './specs.js';
 
 /**
  * One-call deterministic context pack (`investigate`, Feature 03 FR-02).
@@ -48,12 +49,17 @@ export interface InvestigateResult {
   chains: InvestigateChain[];
   excerpts: InvestigateExcerpt[];
   relatedTests: string[];
+  /** The spec lines, files and tests of the IDs in the query. */
+  specs?: SpecLookup;
+  /** Spec lines that name the files found. */
+  specLines?: SpecLine[];
   /** Set when parts of the pack were left out to stay within the budget: what was left out. */
   cut?: string;
 }
 
 const CALLABLE_KINDS = new Set(['function', 'method', 'constructor', 'getter', 'setter']);
 const MAX_EXCERPT_LINES = 60;
+const MAX_SPEC_LINES = 5;
 /** A longer source line (minified code, a data blob) is cut, so one line cannot fill the budget. */
 const MAX_LINE_CHARS = 200;
 /** Room kept for the closing footer line when the whole text is cut to the budget. */
@@ -110,7 +116,12 @@ function readExcerpt(
   if (lines === undefined) {
     const abs = path.join(root, hit.file);
     try {
-      lines = fs.readFileSync(abs, 'utf8').split(/\r?\n/);
+      // The scan follows no links, so a file that is one now (or is under one) was replaced after it: not read.
+      // A damaged index can also name a path outside the project, which is never read.
+      const realRoot = fs.realpathSync(root);
+      const real = fs.realpathSync(abs);
+      const isScannedFile = real === path.join(realRoot, hit.file) && real.startsWith(realRoot + path.sep);
+      lines = isScannedFile ? fs.readFileSync(abs, 'utf8').split(/\r?\n/) : null;
     } catch {
       lines = null;
     }
@@ -144,6 +155,14 @@ function readExcerpt(
   };
 }
 
+/** The tests and files linked to the IDs of the query, as places to read: tests first. */
+function linkedHits(specs: SpecLookup, limit: number): SearchHit[] {
+  const at = (kind: string, label: string, file: string, lineStart: number, lineEnd: number): SearchHit => ({ score: 0, kind, label, file, lineStart, lineEnd, signature: '' });
+  const tests = specs.matches.flatMap((m) => m.tests.map((t) => at('test', t.name, t.file, t.lineStart, t.lineEnd)));
+  const files = specs.matches.flatMap((m) => m.files.filter((f) => f.state === 'file').map((f) => at('file', f.path, f.path, 1, 1)));
+  return [...tests, ...files].slice(0, limit);
+}
+
 export function investigate(
   map: CodeMap,
   root: string,
@@ -155,8 +174,9 @@ export function investigate(
   const depth = Math.max(1, Math.min(options.depth ?? 2, 5));
   const includeTests = options.includeTests === true;
 
-  const searchResult = search(map, query, { folder: options.folder, limit, includeTests });
-  if (searchResult.hits.length === 0) {
+  // The spec part has its own section, so it is taken out of the search part.
+  const { specs, ...searchResult } = search(map, query, { folder: options.folder, limit, includeTests });
+  if (searchResult.hits.length === 0 && !specs) {
     const empty: InvestigateResult = {
       query,
       budget,
@@ -171,14 +191,14 @@ export function investigate(
   }
 
   // 40 tokens for headings and the footer, 20 for the line that says what was cut.
-  let usedTokens = estimateTokens(renderSearch(searchResult)) + 60;
+  let usedTokens = (searchResult.hits.length ? estimateTokens(renderSearch(searchResult)) : 0) + 60;
   const relatedTests = findRelatedTests(map, searchResult.hits);
   if (relatedTests.length) {
     usedTokens += estimateTokens(relatedTests.join('\n')) + 20;
   }
 
   /** What the budget kept out while the pack is built. */
-  const skipped = { chains: 0, excerpts: 0 };
+  const skipped = { chains: 0, excerpts: 0, specs: 0 };
 
   // 1. Flow / impact chains for up to top 3 distinct callable symbols (within ~35% of budget)
   const chains: InvestigateChain[] = [];
@@ -220,18 +240,32 @@ export function investigate(
     usedTokens += cost;
   }
 
-  // 2. Line-numbered source excerpts within remaining token budget
+  // 2. Spec lines: those of the IDs asked for, and those that name the files found
+  if (specs) usedTokens += estimateTokens(renderSpecs(specs));
+  const specLines: SpecLine[] = [];
+  for (const line of specLinesFor(map, [...new Set(searchResult.hits.map((h) => h.file))], MAX_SPEC_LINES)) {
+    if (specs?.matches.some((m) => m.id === line.id && m.feature === line.feature)) continue;
+    const cost = estimateTokens(renderSpecLine(line)) + 1;
+    if (skipped.specs > 0 || usedTokens + cost > budget) {
+      skipped.specs++;
+      continue;
+    }
+    specLines.push(line);
+    usedTokens += cost;
+  }
+
+  // 3. Line-numbered source excerpts within remaining token budget
   const excerpts: InvestigateExcerpt[] = [];
   const covered = new Map<string, Array<[number, number]>>();
   const fileCache = new Map<string, string[] | null>();
 
-  for (const hit of searchResult.hits) {
+  for (const hit of [...(specs ? linkedHits(specs, limit) : []), ...searchResult.hits]) {
     const remaining = budget - usedTokens;
     const ranges = covered.get(hit.file) ?? [];
     const hitEnd = hit.kind === 'file' ? hit.lineStart + 24 : Math.max(hit.lineStart, hit.lineEnd);
     if (overlaps(ranges, hit.lineStart, hitEnd)) continue;
-    // Too little is left for any excerpt: count it without reading the file.
-    if (remaining < 80) {
+    // Too little is left for any excerpt, or a spec line, which goes first, did not fit: count it without reading the file.
+    if (remaining < 80 || skipped.specs > 0) {
       skipped.excerpts++;
       continue;
     }
@@ -265,39 +299,84 @@ export function investigate(
     chains,
     excerpts,
     relatedTests,
+    ...(specs ? { specs } : {}),
+    ...(specLines.length ? { specLines } : {}),
   };
   return fitToBudget(result, skipped);
 }
 
 /**
- * Drops the last excerpts, chains, related tests and hits, in that order, until the rendered pack fits its budget.
+ * Drops the last excerpts, spec lines, chains, related tests and hits, in that order, until the rendered pack fits its budget.
  * `cut` names them together with what was already `skipped` while the pack was built.
  */
-function fitToBudget(result: InvestigateResult, skipped: { chains: number; excerpts: number }): InvestigateResult {
-  const dropped = { excerpts: skipped.excerpts, chains: skipped.chains, tests: 0, hits: 0 };
+function fitToBudget(result: InvestigateResult, skipped: { chains: number; excerpts: number; specs: number }): InvestigateResult {
+  const dropped = { excerpts: skipped.excerpts, 'spec entries': skipped.specs, chains: skipped.chains, tests: 0, hits: 0 };
   const describe = () => Object.entries(dropped).filter(([, n]) => n > 0).map(([what, n]) => `${n} ${what}`).join(', ');
-  if (skipped.excerpts || skipped.chains) result.cut = describe();
+  if (skipped.excerpts || skipped.specs || skipped.chains) result.cut = describe();
+  let specEntries = 0;
   while (estimateTokens(renderUnclamped(result)) > result.budget) {
     if (result.excerpts.length) { result.excerpts.pop(); dropped.excerpts++; }
+    else if ((specEntries = dropSpecPart(result))) dropped['spec entries'] += specEntries;
     else if (result.chains.length) { result.chains.pop(); dropped.chains++; }
     else if (result.relatedTests.length) { dropped.tests += result.relatedTests.length; result.relatedTests = []; }
     else if (result.search.hits.length > 1) { result.search = { ...result.search, hits: result.search.hits.slice(0, -1) }; dropped.hits++; }
-    else break;
+    else {
+      result.cut = [describe(), 'the end of the text'].filter(Boolean).join(', ');
+      break;
+    }
     result.cut = describe();
   }
   result.estimatedTokens = estimateTokens(renderInvestigate(result));
   return result;
 }
 
+/**
+ * Drops one part of the spec section, the least needed first, and returns how many entries that left out (0 when only
+ * the first spec line, or the only note, remains). A list longer than its shown part is cut below that part at once.
+ */
+function dropSpecPart(result: InvestigateResult): number {
+  if (result.specLines?.length) {
+    result.specLines = result.specLines.length > 1 ? result.specLines.slice(0, -1) : undefined;
+    return 1;
+  }
+  const { specs } = result;
+  if (!specs) return 0;
+  const shorter = <T>(list: T[], shown: number): T[] => list.slice(0, Math.min(list.length, shown) - 1);
+  const { matches, unlinked, notes } = specs;
+  if (unlinked.length) {
+    result.specs = { ...specs, unlinked: shorter(unlinked, SHOWN.links) };
+    return unlinked.length - result.specs.unlinked.length;
+  }
+  if (matches.length > 1) {
+    result.specs = { ...specs, matches: shorter(matches, SHOWN.matches) };
+    return matches.length - result.specs.matches.length;
+  }
+  if (notes.length > 1) {
+    result.specs = { ...specs, notes: notes.slice(0, -1) };
+    return 1;
+  }
+  const [match] = matches;
+  if (!match) return 0;
+  const part = match.places.length > 1 ? 'places' : match.files.length > match.tests.length ? 'files' : 'tests';
+  if (!match[part].length) return 0;
+  const left = { ...match, [part]: shorter<unknown>(match[part], part === 'places' ? SHOWN.places : SHOWN.links) } as SpecMatch;
+  result.specs = { ...specs, matches: [left] };
+  return match[part].length - left[part].length;
+}
+
 function renderUnclamped(result: InvestigateResult): string {
-  if (result.search.hits.length === 0) {
+  if (result.search.hits.length === 0 && !result.specs) {
     const note = result.search.coverage ? `\n${result.search.coverage}` : '';
     return `No structural matches for "${shownQuery(result.query)}". Try broader keywords, map(zoom=0), or Grep/Read for literal text.${note}`;
   }
 
-  const sections: string[] = [
-    `## Matches\n${renderSearch(result.search)}`,
-  ];
+  const sections: string[] = [];
+  if (result.search.hits.length > 0) sections.push(`## Matches\n${renderSearch(result.search)}`);
+  if (result.specs || result.specLines?.length) {
+    const spec = [...(result.specs ? [renderSpecs(result.specs)] : []), ...(result.specLines ?? []).map(renderSpecLine)];
+    if (result.search.hits.length === 0 && result.search.coverage) spec.push(result.search.coverage);
+    sections.push(`## Specs\n${spec.join('\n')}`);
+  }
 
   if (result.chains.length > 0) {
     const chainLines: string[] = ['## Chains'];

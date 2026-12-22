@@ -31,6 +31,7 @@ AI coding agents waste significant tokens and turns exploring medium-to-large co
 ### 2.2 Core Value Pillars
 - **Pillar 1 (Progressive Structural Zoom):** Navigate from high-level folder roles (`--zoom 0`, ~200 tokens) to files & top-level declarations (`--zoom 1`) to compact method maps (`--zoom 2`), briefs, and token-budgeted neighborhoods.
 - **Pillar 2 (Execution Flow & Impact Awareness):** Trace downstream calls, interface implementations, and async bridges (events, jobs, MediatR) with `flow`, and trace upstream callers and entrypoints with `impact`.
+  Rule and scenario IDs in the project's own specs link to code and tests, both ways, only where a document or a test name says so.
 - **Pillar 3 (Drop-In Multi-Agent MCP & Auto-Freshness):** One-command `faber-atlas init` wires the stdio MCP server across Claude Code, Antigravity, Cursor, and Claude Desktop; every MCP query incrementally rescans changed files in milliseconds.
 - **Pillar 4 (Output Hygiene):** `faber-atlas hygiene run -- <command>` passes small output through, collapses passing check commands to one line, and replaces other large output with a Preview Card while the full redacted output is saved under `.faber-atlas/logs/`; a cheap read-only `atlas-log-scout` diagnoses large failures and an `atlas-quiet-tests` skill quiets runners at the source.
 - **Pillar 5 (Privacy-First Local Measurement):** Built-in `doctor`, `stats`, and anonymized `stats --share` let users verify token reduction, scan speed, and MCP usage 100% locally with zero telemetry.
@@ -80,6 +81,7 @@ flowchart LR
 | **Core Scanner, Layered Map, Flow/Impact, Health & MCP** | Implemented | `docs/features/01-core-atlas/prd.md` | Incremental Tree-sitter scan (6 packs), `--zoom 0|1|2`, AST signals, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`, `health-compare`, stdio MCP |
 | **Multi-Agent Init, Doctor & Privacy-First Stats/Share** | In Progress | `docs/features/02-init-stats-and-doctor/prd.md` | Preview/apply/undo `init`, read-only `doctor`, local `metrics.jsonl`, `stats`, and anonymized `stats --share` card |
 | **Output Hygiene (Wrapper, Log Scout, Quiet Tests)** | Implemented (spec in review) | `docs/features/05-output-hygiene/prd.md` | CLI-only `hygiene run` wrapper with lossless redacted logs, content-aware Preview Cards, `atlas-log-scout`, `atlas-quiet-tests`, opt-in Claude Code hook, `stats` savings and `doctor` checks |
+| **Spec Links (Markdown Pack, `search` by ID, Spec Lines in `investigate`)** | Implemented | `docs/features/06-spec-links/prd.md` | IDs that documents declare, linked to the files they name and the tests that name them; only from explicit text, with ambiguous and missing links shown as such |
 | **Python Language Pack** | Implemented (spec in review) | `docs/features/07-python-pack/prd.md` | Python declarations, package and relative import resolution, FastAPI/Flask routes, Celery tasks, raised exceptions, flow/impact |
 
 ---

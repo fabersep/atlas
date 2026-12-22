@@ -74,7 +74,7 @@ export async function preGrepEnrich(input: PreToolUseInput, userHome = os.homedi
 
     const index = await hookIndex(root);
     if (!index) return '{}';
-    const result = search(index.map, found.pattern, { limit: 4 });
+    const result = search(index.map, found.pattern, { limit: 4, specs: false });
     if (result.hits.length === 0) return '{}';
     // Skip noisy low-signal keyword matches on huge repos (e.g. generic tokens matching thousands of symbols)
     if (result.totalMatches > 200 && result.hits[0].score < 150) return '{}';
