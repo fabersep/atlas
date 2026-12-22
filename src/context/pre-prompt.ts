@@ -4,7 +4,6 @@ import path from 'node:path';
 import { PACKS } from '../../packs/index.js';
 import { HYGIENE_BLOCK_START, HYGIENE_HOOK_REMINDER } from '../hygiene/assets.js';
 import { claudeRulesPath } from '../init/init.js';
-import { claudeScoutFilePath } from '../init/scout.js';
 import { readCodeMap } from '../outputs.js';
 import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
@@ -50,22 +49,8 @@ export async function prePromptEnrich(
     const root = hookProjectRoot(input.cwd, userHome);
     if (!root) return '{}';
 
-    // With the Scout installed, keep the hook to a single compact routing line (~55 tokens) without dumping raw
-    // search hits: raw file:line matches caused the main model to skip the Scout and added 1-5k wasted tokens
-    // per turn (suite 1.0, n8n, 2026-11-29).
     const rulesFile = claudeRulesPath(userHome);
     const hasHygiene = fs.existsSync(rulesFile) && fs.readFileSync(rulesFile, 'utf8').includes(HYGIENE_BLOCK_START);
-    const scout = fs.existsSync(claudeScoutFilePath(userHome));
-    if (scout) {
-      const baseRouting =
-        'FaberSEP Atlas: for multi-file trace/flow, "what happens when", vague bugs, or unknown-entry-point multi-file coding/fix discovery, delegate to the atlas-scout agent first (passing the question/task). For "what breaks if I change <symbol>", call mcp__faber-atlas__impact first (load via ToolSearch "faber-atlas" if needed). Handle named files/symbols, literals, local edits, and loaded context yourself — use Atlas before Grep/Glob, and reserve full-file Read strictly for files you are editing (use brief/neighborhood or line ranges to explore).';
-      return JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'UserPromptSubmit',
-          additionalContext: hasHygiene ? `${baseRouting} ${HYGIENE_HOOK_REMINDER}` : baseRouting,
-        },
-      });
-    }
 
     const query = extractPromptKeywords(prompt);
     const result = query ? search(await loadFastMap(root), query, { limit: 6 }) : null;

@@ -169,7 +169,7 @@ test('02/AC-24: init installs PreToolUse Grep hook once, keeps other hooks, resp
   };
   assert.equal(afterInit.theme, 'dark');
   assert.equal(afterInit.hooks?.PreToolUse?.length, 2);
-  assert.equal(afterInit.hooks?.PreToolUse?.[1].matcher, 'Grep');
+  assert.equal(afterInit.hooks?.PreToolUse?.[1].matcher, 'Grep|Bash');
   assert.equal(afterInit.hooks?.PreToolUse?.[1].hooks[0].command, PRE_GREP_HOOK_COMMAND);
 
   // Undo removes only Atlas's hook and preserves other hooks

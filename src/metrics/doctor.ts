@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { searchHookCheck } from '../context/hook-check.js';
 import { hygieneChecks } from '../hygiene/doctor.js';
 import { OutputMissingError, readCodeMap, readTopology } from '../outputs.js';
 import { walk } from '../walk/walk.js';
@@ -143,6 +145,9 @@ export function runDoctor(rootInput: string, outInput?: string): DoctorReport {
 
   // 7. Output Hygiene (config, log .gitignore, retention, opt-in hook)
   checks.push(...hygieneChecks(root, out));
+
+  // 8. Claude Code search hook (Grep and grep/rg shell commands)
+  checks.push(searchHookCheck(process.env.FABER_USER_HOME ?? os.homedir()));
 
   return {
     ok: !checks.some((c) => c.status === 'FAIL'),

@@ -570,8 +570,8 @@ test('05/AC-44: pre-invoke and pre-prompt inject a fresh hygiene reminder when h
     await prePromptEnrich({ cwd: p.root, prompt: 'push changes' }, { userHome: p.home }),
   ) as { hookSpecificOutput: { additionalContext: string } };
   const claudeMsg = claudeOut.hookSpecificOutput.additionalContext;
-  assert.ok(claudeMsg.includes('atlas-scout') && claudeMsg.includes(HYGIENE_HOOK_REMINDER));
-  assert.ok(!claudeMsg.includes('\n'), 'Claude routing + hygiene reminder stays single line');
+  assert.ok(!claudeMsg.includes('atlas-scout') && claudeMsg.includes(HYGIENE_HOOK_REMINDER), '03/AC-11: no Scout sentence, hygiene reminder stays');
+  assert.ok(!claudeMsg.includes('\n'), 'hygiene reminder stays single line');
 
   // Without Scout (only hygiene rules), even a non-matching prompt still emits the hygiene reminder
   const homeOnlyHygiene = tempDir('faber-hygiene-only-home-');

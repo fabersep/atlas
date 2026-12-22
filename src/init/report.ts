@@ -34,7 +34,8 @@ function atlasEntries(text: string | null): Map<string, string> {
       for (const hook of isObject(group) && Array.isArray(group.hooks) ? group.hooks : []) {
         const command = isObject(hook) && typeof hook.command === 'string' ? hook.command : '';
         const name = command.match(/@fabersep\/atlas (pre-grep|pre-prompt|hygiene hook)/)?.[1];
-        if (name) found.set(`hooks.${event}: ${ATLAS_COMMAND} ${name}`, '');
+        // A hook's matcher is compared, never printed, so an upgraded entry shows as updated.
+        if (name) found.set(`hooks.${event}: ${ATLAS_COMMAND} ${name}`, isObject(group) ? String(group.matcher ?? '') : '');
       }
     }
   }

@@ -537,7 +537,7 @@ test('02/AC-27: undo brings back the user\'s own Scout file and keeps later user
     planOrApplyInit({ userHome: home, engines: ['claude-code'], undo: true });
     assert.equal(fs.readFileSync(scoutFile, 'utf8'), untouched[scoutFile], `${run} undo`);
     const after = JSON.parse(fs.readFileSync(settings, 'utf8')) as typeof cfg;
-    assert.deepEqual(after.hooks, { PreToolUse: [{ matcher: 'Grep', hooks: [mine] }], UserPromptSubmit: [{ hooks: [mine] }] }, `${run} undo`);
+    assert.deepEqual(after.hooks, { PreToolUse: [{ matcher: 'Grep|Bash', hooks: [mine] }], UserPromptSubmit: [{ hooks: [mine] }] }, `${run} undo`);
   }
 });
 

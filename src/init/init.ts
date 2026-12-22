@@ -14,6 +14,7 @@ import {
 } from './scout.js';
 import { hygienePlans } from '../hygiene/initPlans.js';
 import { isHomeOrFsRoot } from '../projectRoot.js';
+import { codexPlan } from './codex.js';
 import { hasHook, isManagedFile, managedFileEdit, withoutHook, writeBackup } from './ownership.js';
 import { WHOLE_FILE_KINDS } from './report.js';
 
@@ -44,7 +45,7 @@ export interface EngineSpec {
 export interface FilePlan {
   filePath: string;
   kind: 'mcp-config' | 'agents-md' | 'scout-agent' | 'scout-rules' | 'rules' | 'permissions' | 'hooks'
-    | 'hygiene-rules' | 'log-scout-agent' | 'quiet-tests-skill' | 'output-hook';
+    | 'hygiene-rules' | 'log-scout-agent' | 'quiet-tests-skill' | 'output-hook' | 'codex-config';
   engine: EngineName | 'project';
   before: string | null;
   after: string;
@@ -120,7 +121,7 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
     },
     codex: {
       name: 'codex',
-      gap: true,
+      gap: false,
     },
   };
 }
@@ -195,6 +196,8 @@ export function removeBlock(existing: string, start: string, end: string): strin
 
 export const PRE_GREP_HOOK_MARK = '@fabersep/atlas pre-grep';
 export const PRE_GREP_HOOK_COMMAND = `npx -y ${PRE_GREP_HOOK_MARK}`;
+/** Grep calls and plain grep/rg shell commands (02/AC-32). */
+export const PRE_GREP_MATCHER = 'Grep|Bash';
 export const PRE_PROMPT_HOOK_MARK = '@fabersep/atlas pre-prompt';
 export const PRE_PROMPT_HOOK_COMMAND = `npx -y ${PRE_PROMPT_HOOK_MARK}`;
 export const PRE_INVOKE_HOOK_MARK = '@fabersep/atlas pre-invoke';
@@ -218,7 +221,7 @@ function editAntigravityHooks(before: string | null, obj: JsonObject, undo: bool
 }
 
 /**
- * Claude Code's settings: Atlas's allow rule (02/AC-22), its PreToolUse Grep enrich hook (02/AC-24),
+ * Claude Code's settings: Atlas's allow rule (02/AC-22), its PreToolUse Grep and shell-search enrich hook (02/AC-24, 02/AC-32),
  * and its UserPromptSubmit enrich hook (03/AC-09), added or removed together in one edit of the file;
  * `before` itself when nothing changes.
  */
@@ -246,16 +249,20 @@ function editClaudeSettings(
     const hooks = isObject(obj.hooks) ? obj.hooks : undefined;
     const preToolGroups = hooks && Array.isArray(hooks.PreToolUse) ? (hooks.PreToolUse as unknown[]) : undefined;
     const hasPreGrep = hasHook(preToolGroups ?? [], PRE_GREP_HOOK_MARK);
+    // An entry from an earlier build matched Grep only; it is replaced, never added to, so there is one Atlas entry.
+    const isCurrent = (preToolGroups ?? []).some(
+      (g) => isObject(g) && g.matcher === PRE_GREP_MATCHER && hasHook([g], PRE_GREP_HOOK_MARK),
+    );
     if (opts.undo && hasPreGrep) {
       const rest = withoutHook(preToolGroups!, PRE_GREP_HOOK_MARK);
       if (rest.length) hooks!.PreToolUse = rest;
       else delete hooks!.PreToolUse;
       changed = true;
-    } else if (!opts.undo && !hasPreGrep) {
+    } else if (!opts.undo && !isCurrent) {
       const nextHooks: JsonObject = (isObject(obj.hooks) ? obj.hooks : undefined) ?? {};
       nextHooks.PreToolUse = [
-        ...(preToolGroups ?? []),
-        { matcher: 'Grep', hooks: [{ type: 'command', command: PRE_GREP_HOOK_COMMAND, timeout: 15 }] },
+        ...withoutHook(preToolGroups ?? [], PRE_GREP_HOOK_MARK),
+        { matcher: PRE_GREP_MATCHER, hooks: [{ type: 'command', command: PRE_GREP_HOOK_COMMAND, timeout: 15 }] },
       ];
       obj.hooks = nextHooks;
       changed = true;
@@ -450,6 +457,11 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       notes.push(`Unknown engine "${engineName}" skipped.`);
       continue;
     }
+    if (engineName === 'codex') {
+      plans.push(codexPlan(userHome, undo, notes));
+      addHygiene(engineName);
+      continue;
+    }
     if (spec.gap || !spec.mcpConfigFile) {
       notes.push(
         undo
@@ -523,7 +535,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       if (sParsed === null) {
         notes.push(
           `${settingsFile} is not plain JSON, so it was left unchanged. To skip Atlas's permission prompts, add "${CLAUDE_ALLOW_RULE}" to permissions.allow; ` +
-            `to enrich Grep with Atlas matches, add a PreToolUse hook for "Grep" running "${PRE_GREP_HOOK_COMMAND}".`,
+            `to enrich Grep and grep/rg shell commands with Atlas matches, add a PreToolUse hook for "${PRE_GREP_MATCHER}" running "${PRE_GREP_HOOK_COMMAND}".`,
         );
       } else {
         const sAfter = editClaudeSettings(sBefore, sParsed, { undo, allow: options.allow !== false, hook: withHook });
