@@ -1,0 +1,68 @@
+import type { Node } from 'web-tree-sitter';
+import type { RawImport } from '../../src/packs/pack.js';
+import { isStdlib } from './stdlib.js';
+
+/**
+ * Import statements as raw imports, and the names they bind in the file. `from a.b import c, d` is one import with the
+ * specifier `a.b:c,d`, so the resolver can tell a submodule `c` from a name that `a/b` defines.
+ */
+
+/** What an imported name stands for: a module (`import a.b as x`), or a name of a module (`from a import b as x`). */
+export interface Binding {
+  /** The module as written, with its leading dots. */
+  module: string;
+  /** The original name, for a `from` import. */
+  name?: string;
+}
+
+const isTypeChecking = (condition: Node | null) => /^(\w+\.)?TYPE_CHECKING$/.test(condition?.text ?? '');
+
+/** Whether the statement sits in the body of `if TYPE_CHECKING:` (not in its else branch). */
+function isTypeOnly(statement: Node): boolean {
+  for (let node = statement; node.parent; node = node.parent) {
+    const parent = node.parent;
+    if (parent.type === 'if_statement' && parent.childForFieldName('consequence')?.id === node.id && isTypeChecking(parent.childForFieldName('condition'))) return true;
+  }
+  return false;
+}
+
+const compact = (node: Node | null | undefined) => (node?.text ?? '').replace(/\s+/g, '');
+
+interface ImportedName {
+  name: string;
+  alias?: string;
+}
+
+function importedNames(statement: Node): ImportedName[] {
+  return statement.childrenForFieldName('name').filter((n): n is Node => !!n).map((n) => (n.type === 'aliased_import'
+    ? { name: compact(n.childForFieldName('name')), alias: n.childForFieldName('alias')?.text }
+    : { name: compact(n) }));
+}
+
+function moduleOf(statement: Node): string {
+  return statement.type === 'future_import_statement' ? '__future__' : compact(statement.childForFieldName('module_name'));
+}
+
+/** The raw imports of one statement: one per module of `import a, b`, one for a whole `from` import. */
+export function rawImportsOf(statement: Node): RawImport[] {
+  const rest = { line: statement.startPosition.row + 1, ...(isTypeOnly(statement) ? { typeOnly: true } : {}) };
+  const names = importedNames(statement).map((n) => n.name);
+  if (statement.type === 'import_statement') return names.map((specifier) => ({ specifier, ...rest }));
+  const module = moduleOf(statement);
+  if (isStdlib(module)) return [{ specifier: module, ...rest }];
+  const isStar = statement.namedChildren.some((c) => c?.type === 'wildcard_import');
+  return [{ specifier: `${module}:${isStar ? '*' : names.join(',')}`, ...rest }];
+}
+
+/** The names the file's import statements bind; `import a.b` binds `a`. */
+export function bindingsOf(statements: Node[]): Map<string, Binding> {
+  const bindings = new Map<string, Binding>();
+  for (const statement of statements) {
+    for (const { name, alias } of importedNames(statement)) {
+      if (statement.type !== 'import_statement') bindings.set(alias ?? name, { module: moduleOf(statement), name });
+      else if (alias) bindings.set(alias, { module: name });
+      else bindings.set(name.split('.')[0], { module: name.split('.')[0] });
+    }
+  }
+  return bindings;
+}

@@ -15,7 +15,7 @@ last_updated: 2026-12-22
 
 FaberSEP Atlas (`@fabersep/atlas`) is a single-process **TypeScript / Node.js (`>=20`, ESM)** CLI tool, programmatic library, and zero-dependency **stdio MCP server** (`faber-atlas mcp`). It runs 100% locally with no daemon, no external database, and no network access.
 
-Parsing is powered by `web-tree-sitter` WASM grammars shipped per language pack (`typescript`, `dart`, `csharp`, `msbuild`, `json`, `yaml`); the `markdown` pack reads documents line by line without a grammar. Scan results are persisted as four deterministic files inside `<root>/.faber-atlas/` (configurable via `--out`), enabling millisecond-level incremental rescans and instant read-only queries.
+Parsing is powered by `web-tree-sitter` WASM grammars shipped per language pack (`typescript`, `dart`, `csharp`, `python`, `msbuild`, `json`, `yaml`); the `markdown` pack reads documents line by line without a grammar. Scan results are persisted as four deterministic files inside `<root>/.faber-atlas/` (configurable via `--out`), enabling millisecond-level incremental rescans and instant read-only queries.
 
 ```mermaid
 flowchart TD
@@ -210,6 +210,6 @@ sequenceDiagram
 
 ## 7. Technical Debt & Open Architectural Questions
 
-- **GAP-01 (Language coverage):** Python, Go, and Rust packs are not yet included in v0.1 (Python tracked separately).
+- **GAP-01 (Language coverage):** Go and Rust packs are not yet included.
 - **GAP-02 (Codex auto-wiring):** `faber-atlas init` auto-wires Claude Code, Claude Desktop, Antigravity, and Cursor MCP configs; Codex CLI MCP config remains manual (init prints the exact `codex mcp add` command and TOML entry, `02/AC-34`).
-- **GAP-03 (Dynamic dispatch / deep generics):** Tree-sitter static call resolution handles typed fields/constructors, `implements`, and common event/job/MediatR bridges, but does not replace a full compiler semantic layer (deferred to Phase 4 in `ROADMAP.md`).
+- **GAP-03 (Dynamic dispatch / deep generics):** Tree-sitter static call resolution handles typed fields/constructors, `implements`, and common event/job/MediatR bridges, but does not replace a full compiler semantic layer (deferred to Phase 4 in `ROADMAP.md`). Function calls are matched by name, not by module, so equal names can link wrongly (`docs/features/07-python-pack/prd.md`, GAP-01).

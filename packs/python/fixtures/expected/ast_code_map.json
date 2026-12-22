@@ -1,0 +1,1265 @@
+{
+  "schemaVersion": 1,
+  "generatorVersion": "",
+  "generatedAt": "",
+  "rootName": "project",
+  "summary": {
+    "files": 19,
+    "parsed": 0,
+    "reused": 0,
+    "failed": [],
+    "unsupported": {},
+    "languages": {
+      "python": 19
+    },
+    "partial": [
+      {
+        "path": "src/shop/broken.py",
+        "error": "Syntax error at line 6"
+      }
+    ],
+    "symbols": 58,
+    "rawTokens": 1265,
+    "skeletonTokens": 505,
+    "durationMs": 0
+  },
+  "files": [
+    {
+      "path": "src/shop/__init__.py",
+      "language": "python",
+      "sizeBytes": 95,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [
+        {
+          "specifier": ".models:Order,OrderStatus",
+          "line": 2,
+          "kind": "file",
+          "target": "src/shop/models.py"
+        }
+      ],
+      "skeleton": "\"\"\"A small shop.\"\"\"\nfrom .models import Order, OrderStatus\n\n__all__ = [\"Order\", \"OrderStatus\"]\n",
+      "rawTokens": 25,
+      "skeletonTokens": 25
+    },
+    {
+      "path": "src/shop/api/__init__.py",
+      "language": "python",
+      "sizeBytes": 0,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [],
+      "skeleton": "",
+      "rawTokens": 0,
+      "skeletonTokens": 0
+    },
+    {
+      "path": "src/shop/api/admin.py",
+      "language": "python",
+      "sizeBytes": 280,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "def reports()",
+          "name": "reports",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 8,
+          "lineEnd": 10,
+          "entrypoints": [
+            "GET /reports",
+            "POST /reports"
+          ],
+          "calls": [
+            {
+              "callee": "build_report",
+              "line": 10,
+              "method": "build_report",
+              "kind": "calls"
+            },
+            {
+              "callee": "abort",
+              "line": 10,
+              "method": "abort",
+              "kind": "calls"
+            }
+          ],
+          "nesting": 0
+        },
+        {
+          "kind": "function",
+          "signature": "def health()",
+          "name": "health",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 13,
+          "lineEnd": 15,
+          "entrypoints": [
+            "GET /health"
+          ],
+          "nesting": 0
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "flask:Blueprint,abort",
+          "line": 1,
+          "kind": "package",
+          "package": "flask"
+        },
+        {
+          "specifier": "..missing_reports:build_report",
+          "line": 3,
+          "kind": "unresolved"
+        }
+      ],
+      "skeleton": "def reports(); // [GET /reports, POST /reports]\n\ndef health(); // [GET /health]",
+      "rawTokens": 74,
+      "skeletonTokens": 21,
+      "roles": [
+        "http"
+      ]
+    },
+    {
+      "path": "src/shop/api/routes.py",
+      "language": "python",
+      "sizeBytes": 470,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "async def place_order(order_id: str) -> float",
+          "type": "float",
+          "name": "place_order",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 9,
+          "lineEnd": 12,
+          "entrypoints": [
+            "POST /{order_id}/place"
+          ],
+          "calls": [
+            {
+              "callee": "OrderService",
+              "line": 11,
+              "receiver": "OrderService",
+              "receiverType": "OrderService",
+              "method": "__init__",
+              "kind": "calls"
+            },
+            {
+              "callee": "OrderRepository",
+              "line": 11,
+              "receiver": "OrderRepository",
+              "receiverType": "OrderRepository",
+              "method": "__init__",
+              "kind": "calls"
+            },
+            {
+              "callee": "service.place",
+              "line": 12,
+              "receiver": "service",
+              "receiverType": "OrderService",
+              "method": "place",
+              "kind": "calls"
+            }
+          ],
+          "nesting": 0
+        },
+        {
+          "kind": "function",
+          "signature": "async def live(socket: WebSocket) -> None",
+          "type": "None",
+          "name": "live",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 15,
+          "lineEnd": 17,
+          "entrypoints": [
+            "route:/live"
+          ],
+          "calls": [
+            {
+              "callee": "socket.accept",
+              "line": 17,
+              "receiver": "socket",
+              "receiverType": "WebSocket",
+              "method": "accept",
+              "kind": "calls"
+            }
+          ],
+          "nesting": 0
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "fastapi:APIRouter,WebSocket",
+          "line": 1,
+          "kind": "package",
+          "package": "fastapi"
+        },
+        {
+          "specifier": "..services.orders:OrderService",
+          "line": 3,
+          "kind": "file",
+          "target": "src/shop/services/orders.py"
+        },
+        {
+          "specifier": "shop.services.repository:OrderRepository",
+          "line": 4,
+          "kind": "file",
+          "target": "src/shop/services/repository.py"
+        }
+      ],
+      "skeleton": "async def place_order(order_id: str) -> float; // [POST /{order_id}/place]\n\nasync def live(socket: WebSocket) -> None; // [route:/live]",
+      "rawTokens": 124,
+      "skeletonTokens": 36,
+      "roles": [
+        "http"
+      ]
+    },
+    {
+      "path": "src/shop/broken.py",
+      "language": "python",
+      "sizeBytes": 103,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "def before() -> int",
+          "type": "int",
+          "name": "before",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 1,
+          "lineEnd": 2,
+          "nesting": 0
+        },
+        {
+          "kind": "function",
+          "signature": "def after() -> int",
+          "type": "int",
+          "name": "after",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 9,
+          "lineEnd": 10,
+          "nesting": 0
+        }
+      ],
+      "imports": [],
+      "skeleton": "def before() -> int;\n\ndef after() -> int;",
+      "rawTokens": 28,
+      "skeletonTokens": 11,
+      "error": "Syntax error at line 6",
+      "partial": true
+    },
+    {
+      "path": "src/shop/errors.py",
+      "language": "python",
+      "sizeBytes": 220,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "class",
+          "signature": "class ShopError(Exception)",
+          "extends": [
+            "Exception"
+          ],
+          "name": "ShopError",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 1,
+          "lineEnd": 2,
+          "members": []
+        },
+        {
+          "kind": "class",
+          "signature": "class OrderNotFound(ShopError)",
+          "extends": [
+            "ShopError"
+          ],
+          "name": "OrderNotFound",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 5,
+          "lineEnd": 8,
+          "members": [
+            {
+              "kind": "constructor",
+              "signature": "def __init__(self, order_id: str) -> None",
+              "type": "None",
+              "name": "__init__",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 6,
+              "lineEnd": 8,
+              "calls": [
+                {
+                  "callee": "super().__init__",
+                  "line": 7,
+                  "receiver": "super",
+                  "receiverType": "ShopError",
+                  "method": "__init__",
+                  "kind": "calls"
+                }
+              ],
+              "nesting": 0
+            },
+            {
+              "kind": "field",
+              "signature": "order_id: str",
+              "name": "order_id",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 8,
+              "lineEnd": 8,
+              "type": "str"
+            }
+          ]
+        }
+      ],
+      "imports": [],
+      "skeleton": "class ShopError(Exception) {}\n\nclass OrderNotFound(ShopError) {\n  def __init__(self, order_id: str) -> None;\n  order_id: str;\n}",
+      "rawTokens": 58,
+      "skeletonTokens": 34
+    },
+    {
+      "path": "src/shop/integrations/__init__.py",
+      "language": "python",
+      "sizeBytes": 0,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [],
+      "skeleton": "",
+      "rawTokens": 0,
+      "skeletonTokens": 0
+    },
+    {
+      "path": "src/shop/integrations/stripe.py",
+      "language": "python",
+      "sizeBytes": 90,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "def charge(amount: float)",
+          "name": "charge",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 4,
+          "lineEnd": 5,
+          "calls": [
+            {
+              "callee": "stripe.Charge.create",
+              "line": 5,
+              "receiver": "Charge",
+              "receiverType": "Charge",
+              "method": "create",
+              "kind": "calls"
+            }
+          ],
+          "nesting": 0
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "stripe",
+          "line": 1,
+          "kind": "package",
+          "package": "stripe"
+        }
+      ],
+      "skeleton": "def charge(amount: float);",
+      "rawTokens": 24,
+      "skeletonTokens": 7
+    },
+    {
+      "path": "src/shop/legacy.pyi",
+      "language": "python",
+      "sizeBytes": 103,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "type",
+          "signature": "Payload: TypeAlias = dict[str, str]",
+          "name": "Payload",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 3,
+          "lineEnd": 3
+        },
+        {
+          "kind": "function",
+          "signature": "def load(path: str) -> Payload",
+          "type": "Payload",
+          "name": "load",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 5,
+          "lineEnd": 5,
+          "nesting": 0
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "typing",
+          "line": 1,
+          "kind": "builtin"
+        }
+      ],
+      "skeleton": "Payload: TypeAlias = dict[str, str];\n\ndef load(path: str) -> Payload;",
+      "rawTokens": 28,
+      "skeletonTokens": 19
+    },
+    {
+      "path": "src/shop/models.py",
+      "language": "python",
+      "sizeBytes": 1273,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "variable",
+          "signature": "T",
+          "name": "T",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 7,
+          "lineEnd": 7
+        },
+        {
+          "kind": "variable",
+          "signature": "MAX_LINES",
+          "name": "MAX_LINES",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 8,
+          "lineEnd": 8
+        },
+        {
+          "kind": "variable",
+          "signature": "DEFAULT_CURRENCY: str",
+          "type": "str",
+          "name": "DEFAULT_CURRENCY",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 9,
+          "lineEnd": 9
+        },
+        {
+          "kind": "type",
+          "signature": "type Prices = dict[str, float]",
+          "name": "Prices",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 10,
+          "lineEnd": 10
+        },
+        {
+          "kind": "enum",
+          "signature": "class OrderStatus(enum.StrEnum)",
+          "extends": [
+            "enum.StrEnum"
+          ],
+          "name": "OrderStatus",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 13,
+          "lineEnd": 19,
+          "members": [
+            {
+              "kind": "enumMember",
+              "signature": "DRAFT = \"draft\"",
+              "name": "DRAFT",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 14,
+              "lineEnd": 14
+            },
+            {
+              "kind": "enumMember",
+              "signature": "PLACED = \"placed\"",
+              "name": "PLACED",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 15,
+              "lineEnd": 15
+            },
+            {
+              "kind": "getter",
+              "signature": "def is_open(self) -> bool",
+              "type": "bool",
+              "name": "is_open",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 17,
+              "lineEnd": 19,
+              "nesting": 0
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "signature": "class Entity",
+          "name": "Entity",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 22,
+          "lineEnd": 23,
+          "members": [
+            {
+              "kind": "field",
+              "signature": "id: str",
+              "type": "str",
+              "name": "id",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 23,
+              "lineEnd": 23
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "signature": "class Order(Entity)",
+          "extends": [
+            "Entity"
+          ],
+          "name": "Order",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 26,
+          "lineEnd": 47,
+          "members": [
+            {
+              "kind": "field",
+              "signature": "id: str",
+              "type": "str",
+              "name": "id",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 28,
+              "lineEnd": 28
+            },
+            {
+              "kind": "field",
+              "signature": "status: OrderStatus",
+              "type": "OrderStatus",
+              "name": "status",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 29,
+              "lineEnd": 29
+            },
+            {
+              "kind": "field",
+              "signature": "lines: list[float]",
+              "type": "list[float]",
+              "name": "lines",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 30,
+              "lineEnd": 30
+            },
+            {
+              "kind": "field",
+              "signature": "_notes: str",
+              "type": "str",
+              "name": "_notes",
+              "visibility": "private",
+              "exported": false,
+              "lineStart": 31,
+              "lineEnd": 31
+            },
+            {
+              "kind": "field",
+              "signature": "table: ClassVar[str]",
+              "type": "ClassVar[str]",
+              "name": "table",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 32,
+              "lineEnd": 32
+            },
+            {
+              "kind": "getter",
+              "signature": "def total(self) -> float",
+              "type": "float",
+              "name": "total",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 34,
+              "lineEnd": 36,
+              "nesting": 0
+            },
+            {
+              "kind": "method",
+              "signature": "def new_id() -> str",
+              "type": "str",
+              "static": true,
+              "name": "new_id",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 38,
+              "lineEnd": 40,
+              "nesting": 0
+            },
+            {
+              "kind": "method",
+              "signature": "def draft(cls, order_id: str) -> Order",
+              "type": "Order",
+              "static": true,
+              "name": "draft",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 42,
+              "lineEnd": 44,
+              "calls": [
+                {
+                  "callee": "cls",
+                  "line": 44,
+                  "receiver": "Order",
+                  "receiverType": "Order",
+                  "method": "__init__",
+                  "kind": "calls"
+                }
+              ],
+              "nesting": 0
+            },
+            {
+              "kind": "method",
+              "signature": "def _is_valid(self) -> bool",
+              "type": "bool",
+              "name": "_is_valid",
+              "visibility": "private",
+              "exported": false,
+              "lineStart": 46,
+              "lineEnd": 47,
+              "nesting": 0
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "signature": "class Page(Generic[T])",
+          "extends": [
+            "Generic"
+          ],
+          "name": "Page",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 50,
+          "lineEnd": 64,
+          "members": [
+            {
+              "kind": "class",
+              "signature": "class Meta",
+              "name": "Meta",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 51,
+              "lineEnd": 52,
+              "members": [
+                {
+                  "kind": "field",
+                  "signature": "size",
+                  "name": "size",
+                  "visibility": "public",
+                  "exported": true,
+                  "lineStart": 52,
+                  "lineEnd": 52
+                }
+              ]
+            },
+            {
+              "kind": "constructor",
+              "signature": "def __init__(self, items: list[T]) -> None",
+              "type": "None",
+              "name": "__init__",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 54,
+              "lineEnd": 56,
+              "nesting": 0
+            },
+            {
+              "kind": "field",
+              "signature": "items: list[T]",
+              "name": "items",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 55,
+              "lineEnd": 55,
+              "type": "list[T]"
+            },
+            {
+              "kind": "field",
+              "signature": "_cursor",
+              "name": "_cursor",
+              "visibility": "private",
+              "exported": false,
+              "lineStart": 56,
+              "lineEnd": 56
+            },
+            {
+              "kind": "getter",
+              "signature": "def cursor(self) -> int",
+              "type": "int",
+              "name": "cursor",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 58,
+              "lineEnd": 60,
+              "nesting": 0
+            },
+            {
+              "kind": "setter",
+              "signature": "def cursor(self, value: int) -> None",
+              "type": "None",
+              "name": "cursor",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 62,
+              "lineEnd": 64,
+              "nesting": 0
+            }
+          ]
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "__future__",
+          "line": 1,
+          "kind": "builtin"
+        },
+        {
+          "specifier": "enum",
+          "line": 3,
+          "kind": "builtin"
+        },
+        {
+          "specifier": "dataclasses",
+          "line": 4,
+          "kind": "builtin"
+        },
+        {
+          "specifier": "typing",
+          "line": 5,
+          "kind": "builtin"
+        }
+      ],
+      "skeleton": "T;\n\nMAX_LINES;\n\nDEFAULT_CURRENCY: str;\n\ntype Prices = dict[str, float];\n\nclass OrderStatus(enum.StrEnum) {\n  DRAFT = \"draft\", PLACED = \"placed\";\n  def is_open(self) -> bool;\n}\n\nclass Entity {\n  id: str;\n}\n\nclass Order(Entity) {\n  id: str;\n  status: OrderStatus;\n  lines: list[float];\n  table: ClassVar[str];\n  def total(self) -> float;\n  def new_id() -> str;\n  def draft(cls, order_id: str) -> Order;\n}\n\nclass Page(Generic[T]) {\n  class Meta;\n  def __init__(self, items: list[T]) -> None;\n  items: list[T];\n  def cursor(self) -> int;\n  def cursor(self, value: int) -> None;\n}",
+      "rawTokens": 335,
+      "skeletonTokens": 152
+    },
+    {
+      "path": "src/shop/services/__init__.py",
+      "language": "python",
+      "sizeBytes": 0,
+      "mtimeMs": 0,
+      "symbols": [],
+      "imports": [],
+      "skeleton": "",
+      "rawTokens": 0,
+      "skeletonTokens": 0
+    },
+    {
+      "path": "src/shop/services/orders.py",
+      "language": "python",
+      "sizeBytes": 531,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "class",
+          "signature": "class OrderService",
+          "name": "OrderService",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 12,
+          "lineEnd": 20,
+          "members": [
+            {
+              "kind": "constructor",
+              "signature": "def __init__(self, repository: OrderRepository) -> None",
+              "type": "None",
+              "name": "__init__",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 13,
+              "lineEnd": 14,
+              "nesting": 0
+            },
+            {
+              "kind": "field",
+              "signature": "repository: OrderRepository",
+              "name": "repository",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 14,
+              "lineEnd": 14,
+              "type": "OrderRepository"
+            },
+            {
+              "kind": "method",
+              "signature": "async def place(self, order_id: str) -> float",
+              "type": "float",
+              "name": "place",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 16,
+              "lineEnd": 20,
+              "calls": [
+                {
+                  "callee": "self.repository.get",
+                  "line": 17,
+                  "receiver": "repository",
+                  "receiverType": "OrderRepository",
+                  "method": "get",
+                  "kind": "calls"
+                },
+                {
+                  "callee": "pricing.order_total",
+                  "line": 18,
+                  "method": "order_total",
+                  "kind": "calls"
+                },
+                {
+                  "callee": "queue_receipt.delay",
+                  "line": 19,
+                  "receiver": "queue_receipt",
+                  "method": "delay",
+                  "kind": "queues",
+                  "targetKey": "send_receipt",
+                  "boundary": "queue"
+                }
+              ],
+              "nesting": 0
+            }
+          ]
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "__future__",
+          "line": 1,
+          "kind": "builtin"
+        },
+        {
+          "specifier": "typing",
+          "line": 3,
+          "kind": "builtin"
+        },
+        {
+          "specifier": ".:pricing",
+          "line": 5,
+          "kind": "file",
+          "target": "src/shop/services/pricing.py"
+        },
+        {
+          "specifier": "..tasks:send_receipt",
+          "line": 6,
+          "kind": "file",
+          "target": "src/shop/tasks.py"
+        },
+        {
+          "specifier": ".repository:OrderRepository",
+          "line": 9,
+          "typeOnly": true,
+          "kind": "file",
+          "target": "src/shop/services/repository.py"
+        }
+      ],
+      "skeleton": "class OrderService {\n  def __init__(self, repository: OrderRepository) -> None;\n  repository: OrderRepository;\n  async def place(self, order_id: str) -> float;\n}",
+      "rawTokens": 140,
+      "skeletonTokens": 43
+    },
+    {
+      "path": "src/shop/services/pricing.py",
+      "language": "python",
+      "sizeBytes": 316,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "variable",
+          "signature": "_RATES",
+          "name": "_RATES",
+          "visibility": "private",
+          "exported": false,
+          "lineStart": 1,
+          "lineEnd": 1
+        },
+        {
+          "kind": "function",
+          "signature": "def order_total(lines: list[float], currency: str = \"EUR\") -> float",
+          "type": "float",
+          "name": "order_total",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 4,
+          "lineEnd": 5,
+          "calls": [
+            {
+              "callee": "_convert",
+              "line": 5,
+              "method": "_convert",
+              "kind": "calls"
+            }
+          ],
+          "nesting": 0
+        },
+        {
+          "kind": "function",
+          "signature": "def _convert(amount: float, currency: str) -> float",
+          "type": "float",
+          "name": "_convert",
+          "visibility": "private",
+          "exported": false,
+          "lineStart": 8,
+          "lineEnd": 12,
+          "throws": [
+            "ValueError"
+          ],
+          "nesting": 1
+        }
+      ],
+      "imports": [],
+      "skeleton": "_RATES;\n\ndef order_total(lines: list[float], currency: str = \"EUR\") -> float;\n\ndef _convert(amount: float, currency: str) -> float; // throws: ValueError",
+      "rawTokens": 84,
+      "skeletonTokens": 41
+    },
+    {
+      "path": "src/shop/services/repository.py",
+      "language": "python",
+      "sizeBytes": 595,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "class",
+          "signature": "class OrderRepository",
+          "name": "OrderRepository",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 8,
+          "lineEnd": 20,
+          "members": [
+            {
+              "kind": "constructor",
+              "signature": "def __init__(self, path: str) -> None",
+              "type": "None",
+              "name": "__init__",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 9,
+              "lineEnd": 10,
+              "calls": [
+                {
+                  "callee": "sqlite3.connect",
+                  "line": 10,
+                  "receiver": "sqlite3",
+                  "method": "connect",
+                  "kind": "calls",
+                  "boundary": "db"
+                }
+              ],
+              "nesting": 0
+            },
+            {
+              "kind": "field",
+              "signature": "connection",
+              "name": "connection",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 10,
+              "lineEnd": 10
+            },
+            {
+              "kind": "method",
+              "signature": "def find(self, order_id: str) -> Optional[Order]",
+              "type": "Optional[Order]",
+              "name": "find",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 12,
+              "lineEnd": 14,
+              "calls": [
+                {
+                  "callee": "self.connection.execute",
+                  "line": 13,
+                  "receiver": "connection",
+                  "method": "execute",
+                  "kind": "calls",
+                  "boundary": "db"
+                },
+                {
+                  "callee": "Order",
+                  "line": 14,
+                  "receiver": "Order",
+                  "receiverType": "Order",
+                  "method": "__init__",
+                  "kind": "calls"
+                }
+              ],
+              "nesting": 0
+            },
+            {
+              "kind": "method",
+              "signature": "def get(self, order_id: str) -> Order",
+              "type": "Order",
+              "name": "get",
+              "visibility": "public",
+              "exported": true,
+              "lineStart": 16,
+              "lineEnd": 20,
+              "throws": [
+                "OrderNotFound"
+              ],
+              "calls": [
+                {
+                  "callee": "self.find",
+                  "line": 17,
+                  "receiver": "self",
+                  "receiverType": "OrderRepository",
+                  "method": "find",
+                  "kind": "calls"
+                },
+                {
+                  "callee": "OrderNotFound",
+                  "line": 19,
+                  "receiver": "OrderNotFound",
+                  "receiverType": "OrderNotFound",
+                  "method": "__init__",
+                  "kind": "calls"
+                }
+              ],
+              "nesting": 1
+            }
+          ]
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "sqlite3",
+          "line": 1,
+          "kind": "builtin"
+        },
+        {
+          "specifier": "typing",
+          "line": 2,
+          "kind": "builtin"
+        },
+        {
+          "specifier": "..errors:OrderNotFound",
+          "line": 4,
+          "kind": "file",
+          "target": "src/shop/errors.py"
+        },
+        {
+          "specifier": "..models:Order",
+          "line": 5,
+          "kind": "file",
+          "target": "src/shop/models.py"
+        }
+      ],
+      "skeleton": "class OrderRepository {\n  def __init__(self, path: str) -> None;\n  connection;\n  def find(self, order_id: str) -> Optional[Order];\n  def get(self, order_id: str) -> Order; // throws: OrderNotFound\n}",
+      "rawTokens": 157,
+      "skeletonTokens": 53,
+      "roles": [
+        "db"
+      ]
+    },
+    {
+      "path": "src/shop/tasks.py",
+      "language": "python",
+      "sizeBytes": 306,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "def send_receipt(self, order_id: str) -> None",
+          "type": "None",
+          "name": "send_receipt",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 6,
+          "lineEnd": 9,
+          "entrypoints": [
+            "job:send_receipt",
+            "job:receipts.send"
+          ],
+          "calls": [
+            {
+              "callee": "open",
+              "line": 8,
+              "receiver": "builtins",
+              "method": "open",
+              "kind": "calls",
+              "boundary": "fs"
+            }
+          ],
+          "nesting": 1
+        },
+        {
+          "kind": "function",
+          "signature": "def purge_drafts() -> None",
+          "type": "None",
+          "name": "purge_drafts",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 12,
+          "lineEnd": 14,
+          "entrypoints": [
+            "job:purge_drafts"
+          ],
+          "nesting": 0
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "celery:Celery,shared_task",
+          "line": 1,
+          "kind": "package",
+          "package": "celery"
+        }
+      ],
+      "skeleton": "def send_receipt(self, order_id: str) -> None; // [job:send_receipt, job:receipts.send]\n\ndef purge_drafts() -> None; // [job:purge_drafts]",
+      "rawTokens": 81,
+      "skeletonTokens": 37,
+      "roles": [
+        "job"
+      ]
+    },
+    {
+      "path": "tests/conftest.py",
+      "language": "python",
+      "sizeBytes": 74,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "def order_id() -> str",
+          "type": "str",
+          "name": "order_id",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 4,
+          "lineEnd": 6,
+          "nesting": 0
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "pytest",
+          "line": 1,
+          "kind": "package",
+          "package": "pytest"
+        }
+      ],
+      "skeleton": "def order_id() -> str;",
+      "rawTokens": 20,
+      "skeletonTokens": 6
+    },
+    {
+      "path": "tests/test_pricing.py",
+      "language": "python",
+      "sizeBytes": 110,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "def test_order_total()",
+          "name": "test_order_total",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 4,
+          "lineEnd": 5,
+          "nesting": 0
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "shop.services:pricing",
+          "line": 1,
+          "kind": "file",
+          "target": "src/shop/services/pricing.py"
+        }
+      ],
+      "skeleton": "def test_order_total();",
+      "rawTokens": 29,
+      "skeletonTokens": 7
+    },
+    {
+      "path": "tools/helpers.py",
+      "language": "python",
+      "sizeBytes": 57,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "def banner(text: str) -> str",
+          "type": "str",
+          "name": "banner",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 1,
+          "lineEnd": 2,
+          "nesting": 0
+        }
+      ],
+      "imports": [],
+      "skeleton": "def banner(text: str) -> str;",
+      "rawTokens": 15,
+      "skeletonTokens": 8
+    },
+    {
+      "path": "tools/report.py",
+      "language": "python",
+      "sizeBytes": 161,
+      "mtimeMs": 0,
+      "symbols": [
+        {
+          "kind": "function",
+          "signature": "def main() -> None",
+          "type": "None",
+          "name": "main",
+          "visibility": "public",
+          "exported": true,
+          "lineStart": 7,
+          "lineEnd": 8,
+          "calls": [
+            {
+              "callee": "banner",
+              "line": 8,
+              "method": "banner",
+              "kind": "calls"
+            }
+          ],
+          "nesting": 0
+        }
+      ],
+      "imports": [
+        {
+          "specifier": "sys",
+          "line": 1,
+          "kind": "builtin"
+        },
+        {
+          "specifier": "helpers",
+          "line": 3,
+          "kind": "file",
+          "target": "tools/helpers.py"
+        },
+        {
+          "specifier": "helpers:banner",
+          "line": 4,
+          "kind": "file",
+          "target": "tools/helpers.py"
+        }
+      ],
+      "skeleton": "def main() -> None;",
+      "rawTokens": 43,
+      "skeletonTokens": 5
+    }
+  ],
+  "audit": []
+}

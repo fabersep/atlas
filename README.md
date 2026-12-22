@@ -113,7 +113,7 @@ Restart your AI tool or open a new chat so it picks up the updated MCP server, h
 - **100% local, zero LLM calls.** No account, no telemetry, no network calls. Same code always produces the same map.
 - **Zero data loss & streaming secret redaction.** Offloaded logs stay in full on disk with secrets redacted in flight before write.
 - **Clean repositories & safe undo.** Only `.faber-atlas/` (self-gitignored) is created per project; every edited user config gets a `.bak` backup and `faber-atlas init --undo` removes only what Atlas added.
-- **Languages:** TypeScript, JavaScript (including React), Dart/Flutter, C#/.NET (`.csproj`, `.sln`), JSON, and YAML, plus the rule and scenario IDs in Markdown specs. Adding a language is one folder — see [Contributing](CONTRIBUTING.md).
+- **Languages:** TypeScript, JavaScript (including React), Dart/Flutter, C#/.NET (`.csproj`, `.sln`), Python (including FastAPI, Flask and Celery), JSON, and YAML, plus the rule and scenario IDs in Markdown specs. Adding a language is one folder — see [Contributing](CONTRIBUTING.md).
 - **Works with:** Claude Code, Antigravity, Cursor, Codex, and Claude Desktop.
 
 ---

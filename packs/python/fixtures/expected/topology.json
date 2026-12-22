@@ -1,0 +1,862 @@
+{
+  "schemaVersion": 1,
+  "generatorVersion": "",
+  "generatedAt": "",
+  "summary": {
+    "totalFiles": 19,
+    "totalSymbols": 26,
+    "totalNodes": 45,
+    "totalEdges": 38,
+    "density": 0.01919,
+    "circularDependencies": [],
+    "clusters": [
+      {
+        "name": "src/shop",
+        "nodeCount": 37
+      },
+      {
+        "name": "tests",
+        "nodeCount": 4
+      },
+      {
+        "name": "tools",
+        "nodeCount": 4
+      }
+    ],
+    "topHubs": [
+      {
+        "id": "file:src/shop/services/repository.py",
+        "path": "src/shop/services/repository.py",
+        "inDegree": 2,
+        "outDegree": 2,
+        "centralityScore": 6,
+        "pageRank": 0.072668
+      },
+      {
+        "id": "file:src/shop/services/orders.py",
+        "path": "src/shop/services/orders.py",
+        "inDegree": 1,
+        "outDegree": 3,
+        "centralityScore": 5,
+        "pageRank": 0.056625
+      },
+      {
+        "id": "file:src/shop/models.py",
+        "path": "src/shop/models.py",
+        "inDegree": 2,
+        "outDegree": 0,
+        "centralityScore": 4,
+        "pageRank": 0.104397
+      },
+      {
+        "id": "file:src/shop/services/pricing.py",
+        "path": "src/shop/services/pricing.py",
+        "inDegree": 2,
+        "outDegree": 0,
+        "centralityScore": 4,
+        "pageRank": 0.089556
+      },
+      {
+        "id": "file:tools/helpers.py",
+        "path": "tools/helpers.py",
+        "inDegree": 1,
+        "outDegree": 0,
+        "centralityScore": 2,
+        "pageRank": 0.073513
+      },
+      {
+        "id": "file:src/shop/errors.py",
+        "path": "src/shop/errors.py",
+        "inDegree": 1,
+        "outDegree": 0,
+        "centralityScore": 2,
+        "pageRank": 0.070621
+      },
+      {
+        "id": "file:src/shop/tasks.py",
+        "path": "src/shop/tasks.py",
+        "inDegree": 1,
+        "outDegree": 0,
+        "centralityScore": 2,
+        "pageRank": 0.05578
+      },
+      {
+        "id": "file:src/shop/api/routes.py",
+        "path": "src/shop/api/routes.py",
+        "inDegree": 0,
+        "outDegree": 2,
+        "centralityScore": 2,
+        "pageRank": 0.039737
+      },
+      {
+        "id": "file:src/shop/__init__.py",
+        "path": "src/shop/__init__.py",
+        "inDegree": 0,
+        "outDegree": 1,
+        "centralityScore": 1,
+        "pageRank": 0.039737
+      },
+      {
+        "id": "file:tests/test_pricing.py",
+        "path": "tests/test_pricing.py",
+        "inDegree": 0,
+        "outDegree": 1,
+        "centralityScore": 1,
+        "pageRank": 0.039737
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "id": "file:src/shop/__init__.py",
+      "label": "__init__.py",
+      "path": "src/shop/__init__.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 25,
+      "inDegree": 0,
+      "outDegree": 1,
+      "centralityScore": 1,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/api/__init__.py",
+      "label": "__init__.py",
+      "path": "src/shop/api/__init__.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 0,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/api/admin.py",
+      "label": "admin.py",
+      "path": "src/shop/api/admin.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 74,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/api/admin.py#reports",
+      "label": "reports",
+      "path": "src/shop/api/admin.py",
+      "type": "function",
+      "line": 8,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/api/admin.py#health",
+      "label": "health",
+      "path": "src/shop/api/admin.py",
+      "type": "function",
+      "line": 13,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/api/routes.py",
+      "label": "routes.py",
+      "path": "src/shop/api/routes.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 124,
+      "inDegree": 0,
+      "outDegree": 2,
+      "centralityScore": 2,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/api/routes.py#place_order",
+      "label": "place_order",
+      "path": "src/shop/api/routes.py",
+      "type": "function",
+      "line": 9,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/api/routes.py#live",
+      "label": "live",
+      "path": "src/shop/api/routes.py",
+      "type": "function",
+      "line": 15,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/broken.py",
+      "label": "broken.py",
+      "path": "src/shop/broken.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 28,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/broken.py#before",
+      "label": "before",
+      "path": "src/shop/broken.py",
+      "type": "function",
+      "line": 1,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/broken.py#after",
+      "label": "after",
+      "path": "src/shop/broken.py",
+      "type": "function",
+      "line": 9,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/errors.py",
+      "label": "errors.py",
+      "path": "src/shop/errors.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 58,
+      "inDegree": 1,
+      "outDegree": 0,
+      "centralityScore": 2,
+      "pageRank": 0.070621,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/errors.py#ShopError",
+      "label": "ShopError",
+      "path": "src/shop/errors.py",
+      "type": "class",
+      "line": 1,
+      "inDegree": 1,
+      "outDegree": 0,
+      "centralityScore": 2,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/errors.py#OrderNotFound",
+      "label": "OrderNotFound",
+      "path": "src/shop/errors.py",
+      "type": "class",
+      "line": 5,
+      "inDegree": 0,
+      "outDegree": 1,
+      "centralityScore": 1,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/integrations/__init__.py",
+      "label": "__init__.py",
+      "path": "src/shop/integrations/__init__.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 0,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/integrations/stripe.py",
+      "label": "stripe.py",
+      "path": "src/shop/integrations/stripe.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 24,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/integrations/stripe.py#charge",
+      "label": "charge",
+      "path": "src/shop/integrations/stripe.py",
+      "type": "function",
+      "line": 4,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/legacy.pyi",
+      "label": "legacy.pyi",
+      "path": "src/shop/legacy.pyi",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 28,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/legacy.pyi#Payload",
+      "label": "Payload",
+      "path": "src/shop/legacy.pyi",
+      "type": "type",
+      "line": 3,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/legacy.pyi#load",
+      "label": "load",
+      "path": "src/shop/legacy.pyi",
+      "type": "function",
+      "line": 5,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/models.py",
+      "label": "models.py",
+      "path": "src/shop/models.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 335,
+      "inDegree": 2,
+      "outDegree": 0,
+      "centralityScore": 4,
+      "pageRank": 0.104397,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/models.py#Prices",
+      "label": "Prices",
+      "path": "src/shop/models.py",
+      "type": "type",
+      "line": 10,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/models.py#OrderStatus",
+      "label": "OrderStatus",
+      "path": "src/shop/models.py",
+      "type": "enum",
+      "line": 13,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/models.py#Entity",
+      "label": "Entity",
+      "path": "src/shop/models.py",
+      "type": "class",
+      "line": 22,
+      "inDegree": 1,
+      "outDegree": 0,
+      "centralityScore": 2,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/models.py#Order",
+      "label": "Order",
+      "path": "src/shop/models.py",
+      "type": "class",
+      "line": 26,
+      "inDegree": 0,
+      "outDegree": 1,
+      "centralityScore": 1,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/models.py#Page",
+      "label": "Page",
+      "path": "src/shop/models.py",
+      "type": "class",
+      "line": 50,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/services/__init__.py",
+      "label": "__init__.py",
+      "path": "src/shop/services/__init__.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 0,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0.039737,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/services/orders.py",
+      "label": "orders.py",
+      "path": "src/shop/services/orders.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 140,
+      "inDegree": 1,
+      "outDegree": 3,
+      "centralityScore": 5,
+      "pageRank": 0.056625,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/services/orders.py#OrderService",
+      "label": "OrderService",
+      "path": "src/shop/services/orders.py",
+      "type": "class",
+      "line": 12,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/services/pricing.py",
+      "label": "pricing.py",
+      "path": "src/shop/services/pricing.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 84,
+      "inDegree": 2,
+      "outDegree": 0,
+      "centralityScore": 4,
+      "pageRank": 0.089556,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/services/pricing.py#order_total",
+      "label": "order_total",
+      "path": "src/shop/services/pricing.py",
+      "type": "function",
+      "line": 4,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/services/pricing.py#_convert",
+      "label": "_convert",
+      "path": "src/shop/services/pricing.py",
+      "type": "function",
+      "line": 8,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/services/repository.py",
+      "label": "repository.py",
+      "path": "src/shop/services/repository.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 157,
+      "inDegree": 2,
+      "outDegree": 2,
+      "centralityScore": 6,
+      "pageRank": 0.072668,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/services/repository.py#OrderRepository",
+      "label": "OrderRepository",
+      "path": "src/shop/services/repository.py",
+      "type": "class",
+      "line": 8,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:src/shop/tasks.py",
+      "label": "tasks.py",
+      "path": "src/shop/tasks.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 81,
+      "inDegree": 1,
+      "outDegree": 0,
+      "centralityScore": 2,
+      "pageRank": 0.05578,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/tasks.py#send_receipt",
+      "label": "send_receipt",
+      "path": "src/shop/tasks.py",
+      "type": "function",
+      "line": 6,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "symbol:src/shop/tasks.py#purge_drafts",
+      "label": "purge_drafts",
+      "path": "src/shop/tasks.py",
+      "type": "function",
+      "line": 12,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "src/shop"
+    },
+    {
+      "id": "file:tests/conftest.py",
+      "label": "conftest.py",
+      "path": "tests/conftest.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 20,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0.039737,
+      "cluster": "tests"
+    },
+    {
+      "id": "symbol:tests/conftest.py#order_id",
+      "label": "order_id",
+      "path": "tests/conftest.py",
+      "type": "function",
+      "line": 4,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "tests"
+    },
+    {
+      "id": "file:tests/test_pricing.py",
+      "label": "test_pricing.py",
+      "path": "tests/test_pricing.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 29,
+      "inDegree": 0,
+      "outDegree": 1,
+      "centralityScore": 1,
+      "pageRank": 0.039737,
+      "cluster": "tests"
+    },
+    {
+      "id": "symbol:tests/test_pricing.py#test_order_total",
+      "label": "test_order_total",
+      "path": "tests/test_pricing.py",
+      "type": "function",
+      "line": 4,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "tests"
+    },
+    {
+      "id": "file:tools/helpers.py",
+      "label": "helpers.py",
+      "path": "tools/helpers.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 15,
+      "inDegree": 1,
+      "outDegree": 0,
+      "centralityScore": 2,
+      "pageRank": 0.073513,
+      "cluster": "tools"
+    },
+    {
+      "id": "symbol:tools/helpers.py#banner",
+      "label": "banner",
+      "path": "tools/helpers.py",
+      "type": "function",
+      "line": 1,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "tools"
+    },
+    {
+      "id": "file:tools/report.py",
+      "label": "report.py",
+      "path": "tools/report.py",
+      "type": "file",
+      "language": "python",
+      "tokenEstimate": 43,
+      "inDegree": 0,
+      "outDegree": 1,
+      "centralityScore": 1,
+      "pageRank": 0.039737,
+      "cluster": "tools"
+    },
+    {
+      "id": "symbol:tools/report.py#main",
+      "label": "main",
+      "path": "tools/report.py",
+      "type": "function",
+      "line": 7,
+      "inDegree": 0,
+      "outDegree": 0,
+      "centralityScore": 0,
+      "pageRank": 0,
+      "cluster": "tools"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:src/shop/__init__.py",
+      "target": "file:src/shop/models.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:src/shop/api/admin.py",
+      "target": "symbol:src/shop/api/admin.py#reports",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/api/admin.py",
+      "target": "symbol:src/shop/api/admin.py#health",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/api/routes.py",
+      "target": "file:src/shop/services/orders.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:src/shop/api/routes.py",
+      "target": "file:src/shop/services/repository.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:src/shop/api/routes.py",
+      "target": "symbol:src/shop/api/routes.py#place_order",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/api/routes.py",
+      "target": "symbol:src/shop/api/routes.py#live",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/broken.py",
+      "target": "symbol:src/shop/broken.py#before",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/broken.py",
+      "target": "symbol:src/shop/broken.py#after",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/errors.py",
+      "target": "symbol:src/shop/errors.py#ShopError",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/errors.py",
+      "target": "symbol:src/shop/errors.py#OrderNotFound",
+      "type": "defines"
+    },
+    {
+      "source": "symbol:src/shop/errors.py#OrderNotFound",
+      "target": "symbol:src/shop/errors.py#ShopError",
+      "type": "extends"
+    },
+    {
+      "source": "file:src/shop/integrations/stripe.py",
+      "target": "symbol:src/shop/integrations/stripe.py#charge",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/legacy.pyi",
+      "target": "symbol:src/shop/legacy.pyi#Payload",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/legacy.pyi",
+      "target": "symbol:src/shop/legacy.pyi#load",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/models.py",
+      "target": "symbol:src/shop/models.py#Prices",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/models.py",
+      "target": "symbol:src/shop/models.py#OrderStatus",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/models.py",
+      "target": "symbol:src/shop/models.py#Entity",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/models.py",
+      "target": "symbol:src/shop/models.py#Order",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/models.py",
+      "target": "symbol:src/shop/models.py#Page",
+      "type": "defines"
+    },
+    {
+      "source": "symbol:src/shop/models.py#Order",
+      "target": "symbol:src/shop/models.py#Entity",
+      "type": "extends"
+    },
+    {
+      "source": "file:src/shop/services/orders.py",
+      "target": "file:src/shop/services/pricing.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:src/shop/services/orders.py",
+      "target": "file:src/shop/services/repository.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:src/shop/services/orders.py",
+      "target": "file:src/shop/tasks.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:src/shop/services/orders.py",
+      "target": "symbol:src/shop/services/orders.py#OrderService",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/services/pricing.py",
+      "target": "symbol:src/shop/services/pricing.py#order_total",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/services/pricing.py",
+      "target": "symbol:src/shop/services/pricing.py#_convert",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/services/repository.py",
+      "target": "file:src/shop/errors.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:src/shop/services/repository.py",
+      "target": "file:src/shop/models.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:src/shop/services/repository.py",
+      "target": "symbol:src/shop/services/repository.py#OrderRepository",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/tasks.py",
+      "target": "symbol:src/shop/tasks.py#send_receipt",
+      "type": "defines"
+    },
+    {
+      "source": "file:src/shop/tasks.py",
+      "target": "symbol:src/shop/tasks.py#purge_drafts",
+      "type": "defines"
+    },
+    {
+      "source": "file:tests/conftest.py",
+      "target": "symbol:tests/conftest.py#order_id",
+      "type": "defines"
+    },
+    {
+      "source": "file:tests/test_pricing.py",
+      "target": "file:src/shop/services/pricing.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tests/test_pricing.py",
+      "target": "symbol:tests/test_pricing.py#test_order_total",
+      "type": "defines"
+    },
+    {
+      "source": "file:tools/helpers.py",
+      "target": "symbol:tools/helpers.py#banner",
+      "type": "defines"
+    },
+    {
+      "source": "file:tools/report.py",
+      "target": "file:tools/helpers.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/report.py",
+      "target": "symbol:tools/report.py#main",
+      "type": "defines"
+    }
+  ]
+}
