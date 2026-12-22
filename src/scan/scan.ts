@@ -27,7 +27,7 @@ export interface ScanOptions {
   /** The same for data files (JSON, YAML), which are only shaped; 20 MB when absent. */
   maxDataFileBytes?: number;
   packs: LanguagePack[];
-  /** Epoch ms after which the scan stops with an error, checked before each file is parsed and before writing. */
+  /** Epoch ms after which the scan stops with an error, checked before each file is parsed, before the graph is built and before writing. */
   deadline?: number;
 }
 
@@ -94,6 +94,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   const files = walk(root, options.exclude);
   const previous = options.full ? new Map() : reusable(previousCodeMap(out, GENERATOR_VERSION));
   const { records: raw, parsed } = await recordsOf({ ...options, root }, files, previous);
+  checkDeadline(options);
   const resolved = resolveImports(root, raw, options.packs);
   const records = resolved.map((r) => {
     const roles = inferFileRoles(r, r.roles);

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { PACKS } from '../packs/index.js';
 import { hookIndex } from '../src/context/fresh-index.js';
 import { preGrepEnrich } from '../src/context/pre-grep.js';
+import { prePromptEnrich } from '../src/context/pre-prompt.js';
 import { parseShellSearch } from '../src/context/shell-search.js';
 import { hygieneHookOutput } from '../src/hygiene/hook.js';
 import { claudeSettingsPath, PRE_GREP_HOOK_COMMAND, PRE_GREP_HOOK_GROUPS, planOrApplyInit } from '../src/init/init.js';
@@ -51,7 +52,7 @@ test('02/AC-32: Bash grep and rg commands are enriched without allowing or chang
     assert.equal(out.hookSpecificOutput?.permissionDecision, undefined, 'a shell command is never allowed by this hook');
     assert.equal(out.hookSpecificOutput?.updatedInput, undefined);
   }
-  for (const command of ['ls -la', 'npm test', 'grep -rn getUploadFolder src --include="*.md"', 'rg nonExistentSymbolZzz', 'cd src && grep -rn getUploadFolder .', 'grep']) {
+  for (const command of ['ls -la', 'npm test', 'grep -rn getUploadFolder src --include="*.md"', 'rg -t json getUploadFolder', 'rg --type=md getUploadFolder', 'rg nonExistentSymbolZzz', 'cd src && grep -rn getUploadFolder .', 'grep']) {
     assert.equal(await preGrepEnrich(bash(root, command), home), '{}', command);
   }
   assert.equal(await preGrepEnrich({ ...bash(root, 'grep -rn getUploadFolder src'), cwd: home }, home), '{}');
@@ -98,10 +99,28 @@ test('02/AC-33: a refresh that runs out of time leaves the stored index as it wa
   assert.equal((await hookIndex(root))?.stale, 0);
 });
 
-test('02/AC-33: a missing index is not built by the hook', async () => {
+test('02/AC-33: an index from another Atlas version is not refreshed by the hook', async () => {
+  const { root } = await project();
+  const file = path.join(root, '.faber-atlas', OUTPUT_FILES.codeMap);
+  const old = JSON.stringify({ ...(JSON.parse(fs.readFileSync(file, 'utf8')) as object), generatorVersion: '0.0.0-old' });
+  fs.writeFileSync(file, old);
+  fs.writeFileSync(path.join(root, 'src', 'later.ts'), 'export const later = 1;\n');
+  assert.equal((await hookIndex(root))?.stale, 1);
+  assert.equal(fs.readFileSync(file, 'utf8'), old);
+});
+
+test('02/AC-33: a refresh that only drops deleted files also stops at its deadline', async () => {
+  const { root } = await project();
+  fs.rmSync(path.join(root, 'src', 'upload.ts'));
+  assert.equal((await hookIndex(root, 0))?.stale, 1);
+  await assert.rejects(scan({ root, packs: PACKS, deadline: 0 }), /ran out of time/);
+});
+
+test('02/AC-33: a missing index is not built by the search hook or the prompt hook', async () => {
   const { home, root } = await project();
   fs.rmSync(path.join(root, '.faber-atlas'), { recursive: true });
   assert.equal(await preGrepEnrich(bash(root, 'grep -rn getUploadFolder src'), home), '{}');
+  assert.equal(await prePromptEnrich({ cwd: root, prompt: 'Where is getUploadFolder defined?' }, { userHome: home }), '{}');
   assert.ok(!fs.existsSync(path.join(root, '.faber-atlas')));
 });
 

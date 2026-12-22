@@ -6,7 +6,7 @@
 
 export interface ShellSearch {
   pattern: string;
-  /** Include globs and path operands, which the hook checks for non-code targets. */
+  /** Include globs, rg file types (as globs) and path operands, which the hook checks for non-code targets. */
   targets: string[];
 }
 
@@ -108,6 +108,7 @@ export function parseShellSearch(command: string): ShellSearch | null {
       const value = eq > 0 ? w.slice(eq + 1) : takesValue ? words[++i] : undefined;
       if (name === 'regexp') pattern = value;
       else if (GLOB_OPTIONS.has(name) && value) targets.push(value);
+      else if (name === 'type' && value) targets.push(`*.${value}`);
       if (takesValue && value === undefined) return null;
     } else if (w.startsWith('-') && w.length > 1) {
       // A cluster such as `-rn` or `-A3`: the first value-taking letter takes the rest of the word, or the next word.
@@ -121,6 +122,7 @@ export function parseShellSearch(command: string): ShellSearch | null {
         if (value === undefined) return null;
         if (letter === 'e') pattern = value;
         else if (letter === 'g') targets.push(value);
+        else if (letter === 't') targets.push(`*.${value}`);
         break;
       }
     } else {

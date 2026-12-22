@@ -1,12 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PACKS } from '../../packs/index.js';
 import { HYGIENE_BLOCK_START, HYGIENE_HOOK_REMINDER } from '../hygiene/assets.js';
 import { claudeRulesPath } from '../init/init.js';
-import { readCodeMap } from '../outputs.js';
 import { renderSearch, search } from '../queries/search.js';
-import { scan } from '../scan/scan.js';
+import { readStored } from './fresh-index.js';
 import { hookProjectRoot } from './pre-grep.js';
 import { extractPromptKeywords } from './pre-invoke.js';
 
@@ -22,15 +20,6 @@ export interface PrePromptInput {
   cwd?: unknown;
   prompt?: unknown;
   hook_event_name?: unknown;
-}
-
-async function loadFastMap(root: string) {
-  const out = path.join(root, '.faber-atlas');
-  try {
-    return readCodeMap(out);
-  } catch {
-    return (await scan({ root, out, packs: PACKS })).map;
-  }
 }
 
 /** Internal Claude Code system notifications that also fire UserPromptSubmit; never enrich them. */
@@ -53,7 +42,9 @@ export async function prePromptEnrich(
     const hasHygiene = fs.existsSync(rulesFile) && fs.readFileSync(rulesFile, 'utf8').includes(HYGIENE_BLOCK_START);
 
     const query = extractPromptKeywords(prompt);
-    const result = query ? search(await loadFastMap(root), query, { limit: 6 }) : null;
+    // A missing index is not built here: a first scan can outlast the hook's timeout on every prompt (02/AC-33).
+    const stored = query ? readStored(path.join(root, '.faber-atlas')) : undefined;
+    const result = query && stored ? search(stored, query, { limit: 6 }) : null;
     if (!result || result.hits.length === 0) {
       if (!hasHygiene) return '{}';
       return JSON.stringify({

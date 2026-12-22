@@ -191,13 +191,14 @@ last_updated: 2026-12-22
 - **THEN** it returns `additionalContext` with the same short matches as for Grep, and never a `permissionDecision` or `updatedInput`, so the command is neither allowed, changed nor delayed beyond the lookup
 - **AND** it returns `{}` for any other command (other tools, `cd x && grep`, command substitution, a pattern read from a file, no pattern, a file listing such as `rg --files`, a long option it does not know), for non-code targets, broad patterns, misses and folders outside a project
 - **AND** the output hook of `05/FR-07`, which also matches `Bash`, and this hook both act on one command without clashing: one only rewrites it, the other only adds context
-- **AND** `faber-atlas init --engine claude-code` installs the hook for `Grep`, and for `Bash` with one handler each for `if: Bash(grep *)`, `Bash(rg *)`, `Bash(egrep *)` and `Bash(fgrep *)`, so other shell commands start no Atlas process; outdated or doubled Atlas entries are replaced, other commands in their groups stay, `init --preview --details` shows the hook as updated, `init --undo` removes only Atlas's commands, and `doctor` reports `PASS` exactly when `init` would change nothing in this hook, otherwise `WARN` with the fix.
+- **AND** `faber-atlas init --engine claude-code` installs the hook for `Grep`, and for `Bash` with one handler each for `if: Bash(grep *)`, `Bash(rg *)`, `Bash(egrep *)` and `Bash(fgrep *)`, so other shell commands start no Atlas process; outdated or doubled Atlas entries are replaced, other commands in their groups stay, `init --preview --details` shows the hook as updated, `init --undo` removes only Atlas's commands, and `doctor` reports `PASS` when the hook is current or not installed (`--no-hooks` is a valid choice), and `WARN` with the fix when it is outdated or doubled.
 
 ### 02/AC-33: The search hook answers from a fresh index, or says the index may be old
 - **GIVEN** a project whose index is older than its files
 - **WHEN** the search hook runs
 - **THEN** with up to 40 changed files it rescans incrementally and answers from the result; the rescan stops before the next file once 6 s have passed and then writes nothing; with more changed files, or after such a stop, it answers from the stored index and adds a line saying the index may be old and how many files changed
-- **AND** a missing index is not built by this hook: it returns `{}` at once and leaves the first scan to the MCP server, the prompt hook or `faber-atlas scan`.
+- **AND** an index written by another Atlas version is not refreshed by the hook; it answers as in the last case above
+- **AND** neither this hook nor Claude Code's prompt hook (`03/AC-08`) builds a missing index: they go on without matches at once and leave the first scan to the MCP server or `faber-atlas scan`.
 
 ### 02/AC-34: Codex setup prints exact steps and never edits its config
 - **GIVEN** a `~/.codex/config.toml` with any content

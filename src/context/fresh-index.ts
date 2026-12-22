@@ -3,6 +3,7 @@ import { PACKS } from '../../packs/index.js';
 import type { CodeMap } from '../model.js';
 import { readCodeMap } from '../outputs.js';
 import { scan } from '../scan/scan.js';
+import { GENERATOR_VERSION } from '../version.js';
 import { walk } from '../walk/walk.js';
 
 /**
@@ -21,7 +22,8 @@ export interface HookIndex {
 export const QUICK_RESCAN_FILES = 40;
 export const RESCAN_BUDGET_MS = 6000;
 
-function readStored(out: string): CodeMap | undefined {
+/** The stored index, or `undefined` when there is none this version can read. */
+export function readStored(out: string): CodeMap | undefined {
   try {
     return readCodeMap(out);
   } catch {
@@ -47,7 +49,8 @@ export async function hookIndex(root: string, budgetMs = RESCAN_BUDGET_MS): Prom
   if (!stored) return undefined;
   const stale = changedFiles(root, stored);
   if (stale === 0) return { map: stored, stale };
-  if (stale <= QUICK_RESCAN_FILES) {
+  // An index from another Atlas version cannot be refreshed file by file: the scan would parse the whole project.
+  if (stale <= QUICK_RESCAN_FILES && stored.generatorVersion === GENERATOR_VERSION) {
     try {
       return { map: (await scan({ root, out, packs: PACKS, deadline })).map, stale: 0 };
     } catch {
