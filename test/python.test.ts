@@ -241,10 +241,10 @@ test('07/AC-19, 07/AC-29 declarations outside a syntax error are kept and the fi
 });
 
 test('07/AC-20 a declaration after an error is not put into the wrong class', async () => {
-  const map = await project({ 'a.py': 'class K:\n    def m(self):\n        x = (1,\n        return 2\n\ndef two():\n    foo(]\n    return 3\n\ndef three(): pass\n' });
+  const map = await project({ 'a.py': 'class K:\n    def ok(self): pass\n    def m(self):\n        x = (1,\n        return 2\n\ndef two():\n    foo(]\n    return 3\n\ndef three(): pass\n' });
   assert.ok(fileOf(map, 'a.py').partial);
   assert.equal(symbolOf(map, 'a.py', 'three').kind, 'function');
-  assert.ok(!members(symbolOf(map, 'a.py', 'K') ?? ({} as SymbolNode)).some((m) => m.includes('three')));
+  assert.deepEqual(members(symbolOf(map, 'a.py', 'K')), ['method ok']);
 });
 
 test('07/AC-30 search finds a Python function', async () => {
@@ -254,4 +254,125 @@ test('07/AC-30 search finds a Python function', async () => {
 
 test('07/AC-31 the brief shows a Python function', async () => {
   assert.match(fileOf(await sample, 'src/shop/services/pricing.py').skeleton, /def order_total\(lines: list\[float\], currency: str = "EUR"\) -> float;/);
+});
+
+/** Two classes with the same method, and a function, for calls that must reach the right one. */
+const STORES = 'class Disk:\n    def save(self): pass\nclass Cloud:\n    def save(self): pass\ndef helper(): pass\n';
+const lines = (...text: string[]) => `${text.join('\n')}\n`;
+
+test('07/AC-26 classes of a boundary library never link to a project class', async () => {
+  const map = await project({
+    'mine.py': 'class Session:\n    def get(self, url): pass\n',
+    'use.py': lines('import requests', 'from requests import Session', 'def on_class(): requests.Session.get(None, "x")', 'def dotted():', '    s = requests.Session()', '    s.get("x")', 'def imported(s: Session): s.get("x")',
+      'class Client:', '    def __init__(self): self.session = requests.Session()', '    def run(self): self.session.get("x")', 'class Child(Client):', '    def again(self): self.session.get("x")'),
+  });
+  for (const name of ['on_class', 'dotted', 'imported', 'Client.run']) {
+    assert.match(flowText(map, name), /\.get\(\) \[http\]/, name);
+    assert.ok(!flowText(map, name).includes('mine.py'), name);
+  }
+  assert.ok(!flowText(map, 'Child.again').includes('mine.py'));
+});
+
+test('07/AC-24 names of a package are read with a BOM, CRLF and continued lines', async () => {
+  const map = await project({
+    'bom/__init__.py': '\uFEFFfrom .m import Order\n', 'bom/m.py': 'Order = 1\n',
+    'crlf/__init__.py': 'from .m import a, \\\r\n    b\r\nimport json, \\\r\n    yaml\r\n', 'crlf/m.py': 'a = b = 1\n',
+    'use.py': 'from bom import Order\nfrom crlf import b\nfrom crlf import yaml\n',
+  });
+  assert.deepEqual(importsOf(map, 'use.py'), ['bom:Order -> file:bom/__init__.py', 'crlf:b -> file:crlf/__init__.py', 'crlf:yaml -> file:crlf/__init__.py']);
+});
+
+test('07/AC-33 names inside functions, classes and calls of a conditional block are not bound', async () => {
+  const map = await project({
+    'pkg/__init__.py': lines('if True:', '    def setup(', '        first,', '    ):', '        secret = 1', '    class Cfg:', '        host = 1', '    made = dict(', '        key=1,', '    )', '    text = "# no comment"; after = 1', 'else:', '    other = 2'),
+    ...Object.fromEntries(['setup', 'made', 'other', 'secret', 'host', 'key'].map((n) => [`use_${n}.py`, `from pkg import ${n}\n`])),
+  });
+  const kind = (name: string) => fileOf(map, `use_${name}.py`).imports[0].kind;
+  assert.deepEqual(['setup', 'made', 'other'].map(kind), ['file', 'file', 'file']);
+  assert.deepEqual(['secret', 'host', 'key'].map(kind), ['unresolved', 'unresolved', 'unresolved']);
+});
+
+test('07/AC-05 more dots than folders are unresolved, however many', async () => {
+  const map = await project({ 'pkg/a.py': `from ${'.'.repeat(150_000)} import x\nfrom .. import top\nfrom ... import gone\n`, 'top.py': '' });
+  assert.deepEqual(fileOf(map, 'pkg/a.py').imports.map((i) => i.target ?? i.kind), ['unresolved', 'top.py', 'unresolved']);
+});
+
+test('07/AC-12, 07/AC-17, 07/AC-24 names with letters of other scripts work', async () => {
+  const map = await project({
+    'pkg/__init__.py': 'def café(): pass\n__all__ = ["café"]\n',
+    'a.py': lines('from pkg import café', 'from pkg import caf', 'class Ölçü:', '    def brew(self): pass', 'def run():', '    c = Ölçü()', '    c.brew()', '    raise ÇayError()'),
+  });
+  assert.deepEqual(fileOf(map, 'a.py').imports.map((i) => i.kind), ['file', 'unresolved']);
+  assert.match(flowText(map, 'run'), /Ölçü\.brew/);
+  assert.deepEqual(symbolOf(map, 'a.py', 'run').throws, ['ÇayError']);
+});
+
+test('07/AC-12 the first parameter is found after a comment, and *args is not self', async () => {
+  const map = await project({
+    'stores.py': STORES,
+    'a.py': lines('from stores import Disk', 'class A:', '    def __init__(', '        # the receiver', '        self, disk: Disk):', '        self.disk = disk', '    def run(self): self.disk.save()', 'class B:', '    def save(self): pass', '    def call(*args): args.save()'),
+  });
+  assert.match(flowText(map, 'A.run'), /Disk\.save/);
+  assert.ok(!flowText(map, 'B.call').includes('B.save'));
+});
+
+test('07/AC-12 *args and **kwargs do not have the annotated class', async () => {
+  const map = await project({ 'stores.py': STORES, 'a.py': 'from stores import Disk\ndef f(*args: Disk, **kwargs: Disk):\n    args.save()\n    kwargs.save()\n' });
+  assert.ok(!flowText(map, 'f').includes('Disk.save'));
+});
+
+test('07/AC-12 a nested function has its own names', async () => {
+  const map = await project({
+    'stores.py': STORES,
+    'a.py': lines(
+      'from stores import Disk, Cloud, helper',
+      'def parameter(store: Disk):', '    def inner(store: Cloud): store.save()',
+      'def variable(store: Disk):', '    def inner():', '        store = Cloud()', '    store.save()',
+      'def closure(store: Disk):', '    def inner(): store.save()',
+      'def hidden():', '    def inner(helper): helper()',
+      'def seen():', '    def inner(): helper()',
+      'class A:', '    def save(self): pass', '    def make(self):', '        class Local:', '            def go(self): self.save()',
+    ),
+  });
+  const reaches = (symbol: string) => ['Disk.save', 'Cloud.save', 'helper', 'A.save'].filter((m) => flowText(map, symbol).includes(`▶ ${m} `));
+  assert.deepEqual(['parameter', 'variable', 'closure', 'hidden', 'seen', 'A.make'].map(reaches), [['Cloud.save'], ['Disk.save'], ['Disk.save'], [], ['helper'], []]);
+});
+
+test('07/AC-12 a field with two classes has none, and a static method does not change fields', async () => {
+  const map = await project({
+    'stores.py': STORES,
+    'a.py': lines(
+      'from stores import Disk, Cloud',
+      'class Two:', '    def __init__(self, a: Disk, b: Cloud):', '        self.store = a', '        self.store = b', '    def run(self): self.store.save()',
+      'class Switched:', '    def __init__(self): self.store = Disk()', '    def switch(self, other: Cloud): self.store = other', '    def run(self): self.store.save()',
+      'class Static:', '    def __init__(self): self.store = Disk()', '    @staticmethod', '    def reset(x): x.store = Cloud()', '    def run(self): self.store.save()',
+    ),
+  });
+  const saves = (symbol: string) => ['Disk.save', 'Cloud.save'].filter((m) => flowText(map, symbol).includes(m));
+  assert.deepEqual(['Two.run', 'Switched.run', 'Static.run'].map(saves), [[], [], ['Disk.save']]);
+});
+
+test('07/AC-13 calls on undeclared fields are kept only when a base class can declare them', async () => {
+  const map = await project({ 'a.py': lines('class Alone:', '    def run(self):', '        self.logger.info("x")', '        self.items.append(1)', 'class Child(Base):', '    def run(self): self.store.save()') });
+  const callees = (name: string) => (symbolOf(map, 'a.py', name).members?.[0].calls ?? []).map((c) => c.callee);
+  assert.deepEqual([callees('Alone'), callees('Child')], [[], ['self.store.save']]);
+});
+
+test('07/AC-14, 07/AC-16 objects from a factory function keep their routes and tasks', async () => {
+  const map = await project({ 'a.py': lines('app = create_app()', 'celery = make_celery()', '@app.get("/health")', 'def health(): pass', '@celery.task', 'def sync(): pass') });
+  assert.deepEqual(fileOf(map, 'a.py').symbols.map((s) => s.entrypoints), [['GET /health'], ['job:sync']]);
+});
+
+test('07/AC-14, 07/AC-36 comments and keyword arguments are read', async () => {
+  const map = await project({
+    'a.py': lines('@app.route("/r", methods=[', '    "GET",  # read', '    "POST",', '])', 'def r(): pass', '@shared_task(name="a.sync")', 'def sync(): pass',
+      'def by_keyword(app): app.send_task(name="a.sync")', 'def after_comment(app):', '    app.send_task(', '        # the task', '        "a.sync")'),
+  });
+  assert.deepEqual(symbolOf(map, 'a.py', 'r').entrypoints, ['GET /r', 'POST /r']);
+  for (const name of ['by_keyword', 'after_comment']) assert.match(flowText(map, name), /handles──▶ sync/, name);
+});
+
+test('07/AC-03 a text that mentions the export list does not disable it', async () => {
+  const map = await project({ 'a.py': '"""\n__all__ lists the public names.\n"""\n__all__ = ["listed"]\ndef listed(): pass\ndef hidden(): pass\n' });
+  assert.deepEqual(exportedNames(map, 'a.py'), ['listed']);
 });

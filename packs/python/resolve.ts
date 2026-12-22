@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { ProjectView, Resolution, ResolveInput } from '../../src/packs/pack.js';
 import { isStdlib } from './stdlib.js';
+import { NAME, logicalLines } from './syntax.js';
 
 /**
  * Resolves a Python import to project files, a standard library module or an external package. Nothing is guessed: a
@@ -49,36 +50,54 @@ function locate(base: string, project: ProjectView): string | undefined {
 
 const isPackageFile = (file: string) => INIT_FILES.includes(path.posix.basename(file));
 
-/** Lines at module level, with the bodies of `if`, `try` and `with` blocks and of multi-line imports and `__all__` lists. */
-function moduleLevelText(text: string): string {
-  const plain = text.replace(/("""|''')[\s\S]*?\1/g, '""').replace(/(^|\s)#.*$/gm, '$1');
-  let open = false;
-  return plain.split('\n').filter((line) => {
-    if (/^\S/.test(line)) {
-      open = /^(if|elif|else|try|except|finally|with|from|__all__)\b/.test(line);
-      return true;
-    }
-    return open;
-  }).join('\n');
+/** The logical lines at module level, also inside `if`, `try` and `with` blocks, without the bodies of functions and classes. */
+function moduleLines(text: string): string[] {
+  let isOpen = false;
+  let bodyOf: number | undefined;
+  return logicalLines(text).filter((line) => {
+    if (!line.trim()) return false;
+    const indent = /^\s*/.exec(line)![0].length;
+    if (bodyOf !== undefined && indent > bodyOf) return false;
+    if (indent === 0) isOpen = /^(if|elif|else|try|except|finally|with)\b/.test(line);
+    bodyOf = /^\s*(async\s+def|def|class)\s/.test(line) ? indent : undefined;
+    return indent === 0 || isOpen;
+  });
 }
 
-const listed = (names: string) => names.replace(/[()\\]/g, ' ').split(',').map((n) => n.trim()).filter(Boolean);
+const DEFINITION = new RegExp(`^\\s*(?:async\\s+def|def|class|type)\\s+(${NAME})`, 'u');
+const ASSIGNMENT = new RegExp(`^\\s*(${NAME}(?:\\s*,\\s*${NAME})*)\\s*(?::[^=]+)?=(?!=)`, 'u');
+const ANNOTATION = new RegExp(`^\\s*(${NAME})\\s*:\\s*\\S`, 'u');
+const FROM_IMPORT = /^\s*from\s+(\S+)\s+import\b(.*)$/;
+const IMPORT = /^\s*import\s+(.*)$/;
+const EXPORT_LIST = /^__all__\s*(?::[^=]+)?=\s*[[(](.*)[\])]\s*$/;
+const QUOTED_NAME = new RegExp(`^(["'])(${NAME})\\1$`, 'u');
+
+const listed = (names: string) => names.replace(/[()]/g, ' ').split(',').map((n) => n.trim()).filter(Boolean);
+/** The name an import entry binds: its alias, or the name itself. */
+const boundBy = (entry: string) => entry.split(/\s+as\s+/).pop()!;
+
+/** The names of `__all__` when it is stated once as a plain list or tuple. */
+function plainExports(lines: string[]): Set<string> | undefined {
+  const statements = lines.filter((line) => /^\s*__all__\b/.test(line));
+  const list = statements.length === 1 ? EXPORT_LIST.exec(statements[0]) : null;
+  const names = list && listed(list[1]).map((n) => QUOTED_NAME.exec(n)?.[2]);
+  return names && names.every((n) => n) ? new Set(names as string[]) : undefined;
+}
 
 function readNames(text: string): ModuleNames {
-  const source = moduleLevelText(text);
+  const lines = moduleLines(text);
   const bound = new Set<string>();
   const stars: string[] = [];
-  for (const m of source.matchAll(/^[ \t]*(?:async[ \t]+def|def|class|type)[ \t]+(\w+)/gm)) bound.add(m[1]);
-  for (const m of source.matchAll(/^[ \t]*(\w+(?:[ \t]*,[ \t]*\w+)*)[ \t]*(?::[ \t]*[^\s=][^=\n]*)?=(?!=)/gm)) listed(m[1]).forEach((n) => bound.add(n));
-  for (const m of source.matchAll(/^[ \t]*(\w+)[ \t]*:[ \t]*[\w"'][^=\n]*$/gm)) bound.add(m[1]);
-  for (const m of source.matchAll(/^[ \t]*from[ \t]+([.\w]+)[ \t]+import[ \t]*(\([^)]*\)|(?:[^\n\\]|\\\n)*)/gm)) {
-    if (m[2].includes('*')) stars.push(m[1]);
-    else listed(m[2]).forEach((n) => bound.add(n.split(/\s+as\s+/).pop()!));
+  for (const line of lines) {
+    const from = FROM_IMPORT.exec(line);
+    const imported = IMPORT.exec(line);
+    if (from?.[2].includes('*')) stars.push(from[1]);
+    else if (from) listed(from[2]).forEach((n) => bound.add(boundBy(n)));
+    else if (imported) listed(imported[1]).forEach((n) => bound.add(boundBy(n).split('.')[0]));
+    else listed((DEFINITION.exec(line) ?? ASSIGNMENT.exec(line) ?? ANNOTATION.exec(line))?.[1] ?? '').forEach((n) => bound.add(n));
   }
-  for (const m of source.matchAll(/^[ \t]*import[ \t]+([^\n]+)/gm)) listed(m[1]).forEach((n) => bound.add(n.split(/\s+as\s+/).pop()!.split('.')[0]));
-  const all = /^__all__[ \t]*(?::[^=\n]+)?=[ \t]*[[(]([^\])]*)[\])][ \t]*$/m.exec(source);
-  const isPlain = all && (source.match(/^[ \t]*__all__\b/gm) ?? []).length === 1 && /^(\s*(["'])\w+\2\s*(,|$))*\s*$/.test(all[1]);
-  return { bound, stars, ...(isPlain ? { exports: new Set(listed(all[1]).map((n) => n.slice(1, -1))) } : {}) };
+  const exports = plainExports(lines);
+  return { bound, stars, ...(exports ? { exports } : {}) };
 }
 
 function namesOf(file: string, project: ProjectView): ModuleNames {
@@ -121,8 +140,10 @@ function resolveAt(base: string, names: string[] | undefined, from: string, proj
 /** `.a` starts in the importing file's folder, each further dot one folder higher. */
 function resolveRelative(module: string, names: string[] | undefined, from: string, project: ProjectView): Resolution[] {
   const [, dots, rest] = /^(\.+)(.*)$/.exec(module)!;
-  const base = join(path.posix.dirname(from), ...Array(dots.length - 1).fill('..'), rest.replace(/\./g, '/'));
-  return base.startsWith('..') ? [UNRESOLVED] : resolveAt(base, names, from, project);
+  const folders = path.posix.dirname(from).split('/').filter((f) => f !== '.');
+  if (dots.length - 1 > folders.length) return [UNRESOLVED];
+  const base = join('.', ...folders.slice(0, folders.length - (dots.length - 1)), rest.replace(/\./g, '/'));
+  return resolveAt(base, names, from, project);
 }
 
 /** Folders absolute imports start from: those above the file that are no packages, nearest first, each with its `src`. */

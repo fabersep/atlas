@@ -2,6 +2,7 @@ import type { Node } from 'web-tree-sitter';
 import type { SymbolKind, Visibility } from '../../src/model.js';
 import { oneLine } from '../../src/tokens.js';
 import { CONTAINER_KINDS, FUNCTION_KINDS, declared, type Declared, type SymbolFields } from '../../src/packs/symbols.js';
+import { entriesOf, plainString } from './syntax.js';
 
 /** Python declarations: classes, functions, constants and type aliases of a module, and the members of its classes. */
 
@@ -18,8 +19,8 @@ export interface Found {
 
 const ENUM_BASES = new Set(['Enum', 'IntEnum', 'StrEnum', 'Flag', 'IntFlag', 'ReprEnum']);
 const PROPERTY = /^(functools\.)?(property|cached_property)$|\.getter$/;
-const CONSTANT = /^_*[A-Z][A-Z0-9_]*$/;
-const isPrivate = (name: string) => name.startsWith('_') && !/^__\w+__$/.test(name);
+const CONSTANT = /^_*\p{Lu}[\p{Lu}\p{Nd}_]*$/u;
+const isPrivate = (name: string) => name.startsWith('_') && !/^__.+__$/.test(name);
 const visibilityOf = (name: string): Visibility => (isPrivate(name) ? 'private' : 'public');
 const typeOf = (node: Node, field: string) => {
   const text = node.childForFieldName(field)?.text;
@@ -48,23 +49,16 @@ export function scopeOf(node: Node): Node | undefined {
 }
 
 /** The names a module exports: those of `__all__` when it is stated once as a plain list or tuple of strings. */
-export function exportList(root: Node, source: string): Set<string> | undefined {
-  if ((source.match(/^[ \t]*__all__\b/gm) ?? []).length !== 1) return undefined;
-  for (const statement of root.namedChildren) {
-    const assignment = statement?.type === 'expression_statement' ? statement.namedChildren[0] : undefined;
-    if (assignment?.type !== 'assignment' || assignment.childForFieldName('left')?.text !== '__all__') continue;
-    const list = assignment.childForFieldName('right');
-    const entries = (list?.namedChildren ?? []).filter((c): c is Node => !!c && c.type !== 'comment');
-    if (!/^(list|tuple)$/.test(list?.type ?? '') || entries.some((e) => plainString(e) === undefined)) return undefined;
-    return new Set(entries.map((e) => plainString(e)!));
-  }
-  return undefined;
-}
-
-/** The text of a string literal without interpolation, or undefined for any other expression. */
-export function plainString(node: Node | null | undefined): string | undefined {
-  if (node?.type !== 'string' || /^[rRuU]*[^rRuU'"]/.test(node.text)) return undefined;
-  return node.namedChildren.filter((c) => c?.type === 'string_content').map((c) => c!.text).join('');
+export function exportList(root: Node): Set<string> | undefined {
+  const statements = root.descendantsOfType(['assignment', 'augmented_assignment', 'call']).filter((n): n is Node => {
+    const target = n?.childForFieldName(n.type === 'call' ? 'function' : 'left')?.text ?? '';
+    return !!n && /^__all__(\.|$)/.test(target) && !scopeOf(n);
+  });
+  const [statement] = statements;
+  if (statements.length !== 1 || statement.type !== 'assignment' || statement.parent?.parent?.id !== root.id) return undefined;
+  const list = statement.childForFieldName('right');
+  const names = entriesOf(list).map(plainString);
+  return /^(list|tuple)$/.test(list?.type ?? '') && names.every((n) => n !== undefined) ? new Set(names as string[]) : undefined;
 }
 
 /** `def f(a) -> int` or `class A(B)`: the definition up to its colon. */
@@ -161,10 +155,11 @@ export class Describer {
   }
 }
 
-/** The name of a function's first parameter: `self` or `cls` for a method. */
+/** The name of a function's first parameter: `self` or `cls` for a method; none for `*args`. */
 export function firstParameter(method: Node): string | undefined {
-  const first = method.childForFieldName('parameters')?.namedChildren[0];
-  return first?.type === 'identifier' ? first.text : first?.namedChildren[0]?.text;
+  const [first] = entriesOf(method.childForFieldName('parameters'));
+  const name = first?.type === 'identifier' ? first : first?.childForFieldName('name') ?? first?.namedChildren[0];
+  return name?.type === 'identifier' && !/_splat_pattern$/.test(first.type) ? name.text : undefined;
 }
 
 /** Lists each field once: a class-level member wins over the constructor, and the first assignment wins within it. */

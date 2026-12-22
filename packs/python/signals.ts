@@ -2,8 +2,9 @@ import type { Node } from 'web-tree-sitter';
 import type { RoleTag } from '../../src/model.js';
 import type { RawImport } from '../../src/packs/pack.js';
 import { FUNCTION_KINDS } from '../../src/packs/symbols.js';
-import { decoratorsOf, plainString, type Found } from './declarations.js';
+import { decoratorsOf, type Found } from './declarations.js';
 import type { FileNames } from './names.js';
+import { entriesOf, isDottedName, keyword, lastPart, looksLikeClass, plainString } from './syntax.js';
 import { descendants } from './types.js';
 
 /** Deterministic signals of Python code: route and task decorators, raised exceptions, and roles from imports. */
@@ -23,8 +24,6 @@ const ROLE_MODULES: Record<Exclude<RoleTag, 'ui'>, Set<string>> = {
   io: new Set(['shutil', 'pathlib', 'tempfile', 'subprocess', 'zipfile', 'tarfile']),
 };
 
-const lastPart = (text: string) => text.split('.').pop()!;
-
 interface Decorator {
   /** `router` in `@router.get("/")`. */
   object?: string;
@@ -39,18 +38,14 @@ function parseDecorator(expression: Node): Decorator {
   return { object: callee.childForFieldName('object')?.text, name: callee.childForFieldName('attribute')?.text ?? '', args };
 }
 
-function keyword(args: Node | undefined, ...names: string[]): Node | undefined {
-  const found = args?.namedChildren.find((a) => a?.type === 'keyword_argument' && names.includes(a.childForFieldName('name')?.text ?? ''));
-  return found?.childForFieldName('value') ?? undefined;
-}
-
-/** The module-level objects the file constructs itself, with their class: `router = APIRouter()`. */
+/** The module-level objects the file constructs itself, with their class: `router = APIRouter()`. A factory such as `create_app()` does not show the class. */
 function constructedObjects(root: Node): Map<string, string> {
   const objects = new Map<string, string>();
   for (const statement of root.namedChildren) {
     const assignment = statement?.type === 'expression_statement' ? statement.namedChildren[0] : undefined;
     const right = assignment?.type === 'assignment' ? assignment.childForFieldName('right') : undefined;
-    if (right?.type === 'call') objects.set(assignment!.childForFieldName('left')?.text ?? '', lastPart(right.childForFieldName('function')?.text ?? ''));
+    const constructed = right?.type === 'call' ? lastPart(right.childForFieldName('function')?.text ?? '') : '';
+    if (looksLikeClass(constructed)) objects.set(assignment!.childForFieldName('left')?.text ?? '', constructed);
   }
   return objects;
 }
@@ -60,7 +55,7 @@ function httpMethods({ name, args }: Decorator): string[] | undefined {
   if (HTTP_METHODS.has(name)) return [name.toUpperCase()];
   const list = name === 'websocket' ? undefined : keyword(args, 'methods');
   if (!list) return name === 'websocket' ? undefined : ['GET'];
-  const methods = /^(list|tuple|set)$/.test(list.type) ? list.namedChildren.map((m) => plainString(m)) : [];
+  const methods = /^(list|tuple|set)$/.test(list.type) ? entriesOf(list).map(plainString) : [];
   return methods.length && methods.every((m) => m) ? methods.map((m) => m!.toUpperCase()) : undefined;
 }
 
@@ -69,7 +64,7 @@ function routes(decorator: Decorator, objects: Map<string, string>): string[] {
   if (!object || !args || !(HTTP_METHODS.has(name) || ROUTE_METHODS.has(name))) return [];
   const constructed = objects.get(object);
   if (constructed && !ROUTE_OWNER.test(constructed)) return [];
-  const first = args.namedChildren.find((a) => a?.type !== 'comment');
+  const first = entriesOf(args)[0];
   const path = plainString(first?.type === 'keyword_argument' ? keyword(args, 'path', 'rule') : first);
   if (path === undefined || (path && !path.startsWith('/'))) return [];
   const shown = path || '/';
@@ -91,9 +86,9 @@ function raisedIn(fn: Node, end: number, names: FileNames): string[] {
     const cause = statement.childForFieldName('cause');
     const value = statement.namedChildren.find((c) => c && c.id !== cause?.id && c.type !== 'comment');
     const text = (value?.type === 'call' ? value.childForFieldName('function') : value)?.text ?? '';
-    if (!/^\w+(\.\w+)*$/.test(text)) return [];
+    if (!isDottedName(text)) return [];
     const name = lastPart(names.bindings.get(text)?.name ?? text);
-    return /^_*[A-Z]/.test(name) ? [name] : [];
+    return looksLikeClass(name) ? [name] : [];
   });
   return [...new Set(raised)];
 }

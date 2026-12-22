@@ -23,7 +23,7 @@ function captured(language: Language, key: keyof typeof QUERIES, root: Node): No
 }
 
 function declarations(language: Language, root: Node, source: string): Found[] {
-  const describer = new Describer(source, exportList(root, source));
+  const describer = new Describer(source, exportList(root));
   const found = withoutRepeatedFields(captured(language, 'symbols', root).flatMap((node) => describer.describe(node)));
   return root.hasError ? cutAtIndentation(found) : found;
 }

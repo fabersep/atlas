@@ -1,23 +1,19 @@
 import type { Node } from 'web-tree-sitter';
-import type { CallSite, ExternalBoundary } from '../../src/model.js';
+import type { CallSite } from '../../src/model.js';
 import { dedupeCalls, detectBoundary, isNoiseCall } from '../../src/packs/calls.js';
 import { FUNCTION_KINDS } from '../../src/packs/symbols.js';
-import { basesOf, decoratorsOf, firstParameter, plainString, type Found } from './declarations.js';
+import { basesOf, decoratorsOf, firstParameter, type Found } from './declarations.js';
 import type { Binding } from './imports.js';
-import { isProjectImport, knownClass, type FileNames } from './names.js';
+import { isLibraryClass, isProjectImport, knownClass, libraryBoundary, type FileNames } from './names.js';
 import { isStdlib } from './stdlib.js';
-import { constructedClass, descendants, localNames, localTypes, type StatedTypes } from './types.js';
+import { entriesOf, isDottedName, keyword, lastPart, plainString } from './syntax.js';
+import { constructedClass, descendants, localNames, localTypes, ownNodes, type StatedTypes } from './types.js';
 
 /**
  * Static calls of Python functions. The shared flow graph links a call with a receiver type to that class, and a call
  * without a receiver to a function by name, so a call is given only when the file shows what it reaches.
  */
 
-const LIBRARY_BOUNDARY: Record<string, ExternalBoundary> = {
-  requests: 'http', httpx: 'http', aiohttp: 'http', urllib: 'http',
-  sqlite3: 'db', psycopg: 'db', psycopg2: 'db', asyncpg: 'db', pymongo: 'db', redis: 'db',
-  shutil: 'fs',
-};
 const QUEUE_METHODS = new Set(['delay', 'apply_async']);
 
 type Target = Omit<CallSite, 'callee' | 'line'>;
@@ -26,7 +22,7 @@ type Target = Omit<CallSite, 'callee' | 'line'>;
 interface Scope {
   names: FileNames;
   locals: Set<string>;
-  types: StatedTypes;
+  types: Pick<StatedTypes, 'get'>;
   owner?: { name: string; bases: string[]; fields: StatedTypes };
   /** The instance or class parameter of a method. */
   self?: string;
@@ -35,7 +31,15 @@ interface Scope {
 
 const construction = (type: string): Target => ({ receiver: type, receiverType: type, method: '__init__', kind: 'calls' });
 
+/** A call into a boundary library; `dotted` starts with the library's name. */
+function ofLibrary(dotted: string, method: string): Target | undefined {
+  const boundary = libraryBoundary(dotted);
+  return boundary ? { receiver: dotted.split('.')[0], method, kind: 'calls', boundary } : undefined;
+}
+
 function onType(receiver: string, receiverType: string, method: string): Target {
+  const library = isLibraryClass(receiverType) ? ofLibrary(receiverType, method) : undefined;
+  if (library) return library;
   const boundary = detectBoundary('calls', receiver, receiverType, method);
   return { receiver, receiverType, method, kind: 'calls', ...(boundary ? { boundary } : {}) };
 }
@@ -46,19 +50,13 @@ function external(receiver: string, method: string): Target | undefined {
   return boundary ? { receiver, method, kind: 'calls', boundary } : undefined;
 }
 
-function ofLibrary(binding: Binding, method: string): Target | undefined {
-  const library = binding.module.split('.')[0];
-  const boundary = LIBRARY_BOUNDARY[library];
-  return boundary ? { receiver: library, method, kind: 'calls', boundary } : undefined;
-}
-
 /** `name(...)` */
 function bareCall(name: string, scope: Scope): Target | undefined {
   const { names, locals, owner } = scope;
   if (name === scope.self && scope.isClassMethod && owner) return construction(owner.name);
   if (locals.has(name)) return undefined;
   const binding = names.bindings.get(name);
-  const library = binding && ofLibrary(binding, binding.name ?? name);
+  const library = binding && ofLibrary(binding.module, binding.name ?? name);
   if (library) return library;
   const type = knownClass(name, names);
   if (type) return construction(type);
@@ -72,11 +70,11 @@ function bareCall(name: string, scope: Scope): Target | undefined {
 
 /** `module.name(...)`, for an imported module or package. */
 function moduleCall(binding: Binding, receiver: string, method: string, names: FileNames): Target | undefined {
-  const library = ofLibrary(binding, method);
+  const library = ofLibrary(binding.module, method);
   if (library) return library;
   const type = knownClass(`${receiver}.${method}`, names);
   if (type) return construction(type);
-  const outside = external(receiver.split('.').pop()!, method);
+  const outside = external(lastPart(receiver), method);
   if (outside) return outside;
   const isLinkable = isProjectImport(binding, names) && !names.functions.has(method) && !isNoiseCall(receiver, undefined, method, false);
   return isLinkable ? { method, kind: 'calls' } : undefined;
@@ -101,8 +99,9 @@ function callOnAttribute(object: Node, method: string, scope: Scope): Target | u
   if (base === scope.self && scope.owner) {
     const type = scope.owner.fields.get(field);
     if (type) return onType(field, type, method);
-    if (scope.owner.fields.isDeclared(field)) return external(field, method);
-    // A base class may declare the field; the flow graph looks there.
+    // Only a base class can declare a field this class does not; the flow graph looks there.
+    const isInherited = scope.owner.bases.length > 0 && !scope.owner.fields.isDeclared(field) && !isNoiseCall(field, undefined, method, true);
+    if (!isInherited) return external(field, method);
     const boundary = detectBoundary('calls', field, undefined, method);
     return { receiver: field, method, kind: 'calls', ...(boundary ? { boundary } : {}) };
   }
@@ -128,10 +127,10 @@ function callOnCall(object: Node, method: string, scope: Scope): Target | undefi
 /** `task.delay(...)` and `task.apply_async(...)` queue the function `task`; `send_task("name")` queues by name. */
 function queuedTask(object: Node, method: string, args: Node | null, { names, locals }: Scope): Target | undefined {
   if (method === 'send_task') {
-    const key = plainString(args?.namedChildren[0]);
+    const key = plainString(keyword(args, 'name') ?? entriesOf(args)[0]);
     return key ? { receiver: object.text, method, kind: 'queues', targetKey: key, boundary: 'queue' } : undefined;
   }
-  if (!QUEUE_METHODS.has(method) || !/^\w+(\.\w+)*$/.test(object.text)) return undefined;
+  if (!QUEUE_METHODS.has(method) || !isDottedName(object.text)) return undefined;
   const parts = object.text.split('.');
   if (locals.has(parts[0])) return undefined;
   const binding = names.bindings.get(parts[0]);
@@ -163,16 +162,38 @@ function scopeFor({ node, owner }: Found, names: FileNames, fields: Map<number, 
   };
 }
 
+/** The scope of a nested function: its own names hide those around it. */
+function nestedScope(fn: Node, outer: Scope): Scope {
+  const own = localNames(fn);
+  const types = localTypes(fn, outer.names);
+  return {
+    ...outer,
+    locals: new Set([...outer.locals, ...own]),
+    types: { get: (name) => (own.has(name) ? types : outer.types).get(name) },
+    ...(outer.self && own.has(outer.self) ? { self: undefined } : {}),
+  };
+}
+
+function siteOf(call: Node, scope: Scope): CallSite[] {
+  const target = targetOf(call, scope);
+  const callee = (call.childForFieldName('function')?.text ?? '').replace(/\s+/g, ' ');
+  return target ? [{ callee, line: call.startPosition.row + 1, ...target }] : [];
+}
+
+/** The calls in a function's body, each read in the scope of the innermost function around it. */
+function callsIn(fn: Node, scope: Scope, end: number): CallSite[] {
+  return ownNodes(fn, 'call', 'function_definition').filter((n) => n.startIndex < end)
+    .flatMap((n) => (n.type === 'call' ? siteOf(n, scope) : callsIn(n, nestedScope(n, scope), end)));
+}
+
 /** Attaches the static `calls` to every function and method; decorators are not part of the body. */
 export function withPythonCalls(found: Found[], names: FileNames, fields: Map<number, StatedTypes>): Found[] {
   return found.map((f) => {
     if (!FUNCTION_KINDS.has(f.item.kind)) return f;
     const scope = scopeFor(f, names, fields);
-    const calls = descendants(f.node, 'call').filter((call) => call.startIndex < f.item.end).flatMap((call): CallSite[] => {
-      const target = targetOf(call, scope);
-      const callee = (call.childForFieldName('function')?.text ?? '').replace(/\s+/g, ' ');
-      return target ? [{ callee, line: call.startPosition.row + 1, ...target }] : [];
-    });
+    const parameters = f.node.childForFieldName('parameters');
+    const defaults = parameters ? descendants(parameters, 'call').flatMap((call) => siteOf(call, scope)) : [];
+    const calls = [...defaults, ...callsIn(f.node, scope, f.item.end)];
     return calls.length ? { ...f, item: { ...f.item, calls: dedupeCalls(calls) } } : f;
   });
 }
