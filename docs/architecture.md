@@ -111,7 +111,7 @@ sequenceDiagram
 
 ### Spec Links (documents, code and tests)
 
-- **Extraction:** the `markdown` pack stores the IDs a document declares with the backticked paths next to them (`specs` on the file record); the code packs store the test names that hold an ID (`tests`). Both fields are optional and left out when empty. The ID grammar is shared in `src/packs/specIds.ts`.
+- **Extraction:** the `markdown` pack stores the IDs a document declares with the backticked paths next to them (`specs` on the file record); the code packs store the test names that hold an ID (`tests`). Both fields are optional and left out when empty. A pack marks prose with `document`, so an unread document does not make a code answer incomplete. The ID grammar is shared in `src/packs/specIds.ts`.
 - **Resolution on every scan:** each path becomes `file`, `folder`, `unscanned` or `missing`, also for documents that were not read again. Ignored paths are answered from the ignore rules without looking at the disk, and symbolic links are never followed.
 - **Identity at query time:** `src/queries/specs.ts` groups declarations by feature folder (or document) and links tests by feature number and ID. A name that fits several features is listed with its candidates, never linked.
 - **Boundaries:** documents have no symbols, so code search, the map, the import graph and code health do not see their content. Hooks call `search` without the spec lookup. An excerpt is read only when the file is still the scanned file and not a link.

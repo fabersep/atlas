@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileRecord, SymbolNode } from '../model.js';
+import { isTestFile } from '../queries/map.js';
 import { ParseError, type LanguagePack } from '../packs/pack.js';
 import { skeletonOf } from '../text/declarations.js';
 import { estimateTokens } from '../tokens.js';
@@ -38,7 +39,7 @@ function intactSymbols(symbols: SymbolNode[], broken: Array<[number, number]>): 
 
 /** Parses one file with its pack. A ParseError is recorded on the file; a partial parse keeps the symbols outside the broken part (CIN-04); any other error is a bug and propagates. */
 export async function parsedRecord(root: string, file: WalkedFile, pack: LanguagePack, maxBytes: number): Promise<FileRecord> {
-  const record = base(file, pack.id);
+  const record: FileRecord = { ...base(file, pack.id), ...(pack.document ? { document: true } : {}) };
   if (file.sizeBytes > maxBytes) return { ...record, skipped: `larger than ${Math.round(maxBytes / 1000)} KB` };
   const content = fs.readFileSync(path.join(root, file.path), 'utf8');
   record.rawTokens = estimateTokens(content);
@@ -56,7 +57,7 @@ export async function parsedRecord(root: string, file: WalkedFile, pack: Languag
       ...(parsed.partial ? { error: parsed.partial.error, partial: true } : {}),
       ...(parsed.declares ? { declares: parsed.declares } : {}),
       ...(parsed.roles?.length ? { roles: parsed.roles } : {}),
-      ...(parsed.specs?.length ? { specs: parsed.specs } : {}),
+      ...(parsed.specs?.length && !isTestFile(file.path) ? { specs: parsed.specs } : {}),
       ...(tests?.length ? { tests } : {}),
     };
   } catch (err) {

@@ -40,7 +40,7 @@ class PathStates {
   private find(written: string): SpecPathState | undefined {
     const plain = plainPath(written);
     if (this.inOutput(plain)) return 'unscanned';
-    if (this.files.has(plain)) return 'file';
+    if (this.files.has(plain) && !written.endsWith('/')) return 'file';
     if (this.folders.has(plain) && written.includes('/')) return 'folder';
     if (!plain || !written.includes('/')) return undefined;
     const byForm = written.startsWith('./') || written.endsWith('/') || EXTENSION.test(plain);
@@ -56,8 +56,9 @@ class PathStates {
       if (this.rules.ignores(rel, !last || isFolder)) return 'unscanned';
       const stat = fs.lstatSync(path.join(this.root, rel), { throwIfNoEntry: false });
       if (!stat) return 'missing';
-      if (last || stat.isSymbolicLink()) return 'unscanned';
-      if (!stat.isDirectory()) return 'missing';
+      if (stat.isSymbolicLink()) return 'unscanned';
+      if (stat.isDirectory() && last) return 'folder';
+      if (!stat.isDirectory()) return last && !isFolder ? 'unscanned' : 'missing';
       if (!this.entered.has(rel)) this.rules.addFolder(path.join(this.root, rel));
       this.entered.add(rel);
     }

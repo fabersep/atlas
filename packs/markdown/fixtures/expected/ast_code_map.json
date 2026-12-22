@@ -28,7 +28,8 @@
       "imports": [],
       "skeleton": "# Shop (1-1)",
       "rawTokens": 2,
-      "skeletonTokens": 4
+      "skeletonTokens": 4,
+      "document": true
     },
     {
       "path": "docs/architecture.md",
@@ -40,6 +41,7 @@
       "skeleton": "# Shop architecture (6-23)\n## Rules (8-17)\n## UTF-8 everywhere (18-23)",
       "rawTokens": 147,
       "skeletonTokens": 19,
+      "document": true,
       "specs": [
         {
           "id": "ARC-01",
@@ -86,6 +88,7 @@
       "skeleton": "# Cart scenarios (1-9)\n#### Scenario AC-01: Empty cart (7-9)",
       "rawTokens": 55,
       "skeletonTokens": 16,
+      "document": true,
       "specs": [
         {
           "id": "AC-01",
@@ -121,6 +124,7 @@
       "skeleton": "# Cart (1-16)\n## Requirements (3-16)\n### FR-04: Discounts (10-16)\n#### Notes (14-16)",
       "rawTokens": 85,
       "skeletonTokens": 23,
+      "document": true,
       "specs": [
         {
           "id": "FR-01",

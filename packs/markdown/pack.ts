@@ -11,7 +11,7 @@ import { oneLine } from '../../src/tokens.js';
 const MAX_TEXT = 240;
 const OPENING_WORD = /^(?:Scenario|Requirement|Rule|Decision)\s+/i;
 /** Characters no plain repository path holds: spaces, globs, placeholders, quotes and shell or URL syntax. */
-const NOT_A_PATH = /[\s*<>{}|"'$\\?=,;!%]|\(\)|\/\/|(?:^|\/)\.\.(?:\/|$)|^[/~@#-]/;
+const NOT_A_PATH = /[\s*<>{}|"'`$\\?=,;!%:#]|\(\)|\/\/|(?:^|\/)\.\.(?:\/|$)|^[/~@#-]/;
 const WEB_HOST = /^[\w.-]+\.(?:com|org|net|io|dev|app)\//i;
 const ROOT_FILE = /^[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,9}$/;
 
@@ -52,10 +52,24 @@ function headingTitle(text: string): string {
   return end === 0 || title[end - 1] === ' ' ? title.slice(0, end).trim() : title;
 }
 
-/** The repository paths in a line's backticks, without a `:12` or `#L12` position. */
+/** The code spans of a line: a run of backticks up to the next run of the same length. */
+function codeSpans(line: string): string[] {
+  const runs = [...line.matchAll(/`+/g)];
+  const spans: string[] = [];
+  for (let i = 0; i < runs.length; i++) {
+    let end = i + 1;
+    while (end < runs.length && runs[end][0].length !== runs[i][0].length) end++;
+    if (end === runs.length) continue;
+    spans.push(line.slice(runs[i].index + runs[i][0].length, runs[end].index));
+    i = end;
+  }
+  return spans;
+}
+
+/** The repository paths in a line's backticks, without a closing position (`:12`, `:12:5`, `#L12`) or `#heading`. */
 function pathsIn(line: string, lineNumber: number): SpecPath[] {
-  return [...line.matchAll(/`([^`]+)`/g)].flatMap(([, code]) => {
-    const path = code.trim().replace(/(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)$/, '');
+  return codeSpans(line).flatMap((code) => {
+    const path = code.trim().replace(/(?::\d+(?:[:-]\d+)?|#[\w.-]+)$/, '');
     if (NOT_A_PATH.test(path) || WEB_HOST.test(path)) return [];
     return path.includes('/') || ROOT_FILE.test(path) ? [{ path, line: lineNumber }] : [];
   });
@@ -118,6 +132,9 @@ class MarkdownReader {
       return;
     }
     const heading = /^ {0,3}(#{1,6})[ \t](.*)$/.exec(line);
+    const indent = line.length - line.trimStart().length;
+    // A table is outside a list item it is not indented under.
+    if (line[indent] === '|') this.items = this.items.filter((i) => i.indent < indent);
     const row = heading ? undefined : this.row(line, number);
     if (heading) this.heading(heading[1].length, headingTitle(heading[2]), line, number);
     else if (!row) this.item(line, number);
@@ -171,6 +188,7 @@ class MarkdownReader {
 export const markdownPack: LanguagePack = {
   id: 'markdown',
   data: true,
+  document: true,
   claims: (file) => file.toLowerCase().endsWith('.md'),
   parse: async ({ path: file, content }) => {
     const lines = content.split(/\r?\n/);

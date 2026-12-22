@@ -17,7 +17,7 @@ function listed(paths: string[]): string {
 /** One line about unparsed and partial files (under `folder` when given), or undefined when every file was read in full. */
 export function coverageNote(map: CodeMap, folder?: string): string | undefined {
   const inFolder = folderFilter(folder);
-  const inScope = map.files.filter((f) => inFolder(f.path) && f.language !== 'markdown');
+  const inScope = map.files.filter((f) => inFolder(f.path) && !f.document);
   const unparsed = inScope.filter((f) => (f.error && !f.partial) || f.skipped).map((f) => f.path);
   const partial = inScope.filter((f) => f.partial).map((f) => f.path);
   const parts: string[] = [];

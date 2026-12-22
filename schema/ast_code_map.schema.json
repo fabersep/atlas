@@ -69,6 +69,7 @@
           "type": "array",
           "items": { "enum": ["http", "event", "job", "db", "auth", "ui", "io"] }
         },
+        "document": { "type": "boolean", "description": "The file is prose, not code or data." },
         "specs": { "type": "array", "description": "Rule and scenario IDs a document declares.", "items": { "$ref": "#/$defs/specEntry" } },
         "tests": { "type": "array", "description": "Tests whose name holds a rule or scenario ID.", "items": { "$ref": "#/$defs/testName" } }
       }

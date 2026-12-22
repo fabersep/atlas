@@ -1,6 +1,5 @@
 import type { CodeMap, SpecPathState, TestName } from '../model.js';
 import { isFeature, plainPath, specRefs, specScope, type SpecRef, type SpecScope } from '../packs/specIds.js';
-import { isTestFile } from './map.js';
 
 /**
  * Links between specs, code and tests (Feature 06), only from what documents and test names state. An ID belongs to
@@ -74,7 +73,7 @@ const indexes = new WeakMap<CodeMap, SpecIndex>();
 function declarations(map: CodeMap): Map<string, Declared[]> {
   const byId = new Map<string, Declared[]>();
   for (const { path: file, specs = [] } of map.files) {
-    if (!specs.length || isTestFile(file)) continue;
+    if (!specs.length) continue;
     const scope = specScope(file);
     for (const { id, text, lineStart, lineEnd, paths } of specs) {
       const same = byId.get(id) ?? [];
@@ -111,7 +110,7 @@ function specIndex(map: CodeMap): SpecIndex {
         const named = ref.feature ? [...scopes.values()].filter((s) => isFeature(s, ref.feature!)) : [];
         const found = meant(declared, ref);
         if (found.length === 1 && named.length <= 1) {
-          if (!found[0].match.tests.some((t) => t.file === file && t.lineStart === test.lineStart)) found[0].match.tests.push(link);
+          if (!found[0].match.tests.some((t) => t.file === file && t.lineStart === test.lineStart && t.name === test.name)) found[0].match.tests.push(link);
           continue;
         }
         const reason = found.length ? 'ambiguous' as const : 'not declared' as const;
@@ -174,14 +173,18 @@ export function specLinesFor(map: CodeMap, files: string[], limit: number): Spec
     }
   }
   return found
-    .sort((a, b) => Number(b.exact) - Number(a.exact) || (a.exact ? 0 : b.path.length - a.path.length) || a.file.localeCompare(b.file) || a.lineStart - b.lineStart || a.id.localeCompare(b.id))
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || (a.exact ? 0 : depth(b.path) - depth(a.path)) || a.file.localeCompare(b.file) || a.lineStart - b.lineStart || a.id.localeCompare(b.id))
     .slice(0, limit)
     .map(({ exact: _, ...line }) => line);
 }
 
-const rank = (link: SpecFileLink): number => (link.state === 'file' ? Number.MAX_SAFE_INTEGER : link.path.length);
+/** How many folders deep a path is. */
+const depth = (path: string): number => path.split('/').length;
 
-const SHOWN = { matches: 8, places: 3, links: 8 };
+const rank = (link: SpecFileLink): number => (link.state === 'file' ? Number.MAX_SAFE_INTEGER : depth(link.path));
+
+/** The most entries of each list an answer shows; the rest is counted. */
+export const SHOWN = { matches: 8, places: 3, links: 8 };
 const MAX_LINE_TEXT = 160;
 const short = (text: string, max = MAX_LINE_TEXT) => (text.length > max ? `${text.slice(0, max)}...` : text);
 const range = (file: string, start: number, end: number) => `${file}:${start}${end > start ? `-${end}` : ''}`;

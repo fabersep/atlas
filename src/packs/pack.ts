@@ -12,6 +12,8 @@ export interface LanguagePack {
   claims(path: string): boolean;
   /** A data format or document (JSON, YAML, Markdown) rather than code: code health leaves its files out. */
   data?: boolean;
+  /** Prose (Markdown) rather than code or data: a file too large to read does not make a code answer incomplete. */
+  document?: boolean;
   parse(input: ParseInput): Promise<ParsedFile>;
   /** Where an import points; packs without imports leave it out. A C# `using` can point at several files (one namespace, many files). */
   resolve?(input: ResolveInput): Resolution | Resolution[];

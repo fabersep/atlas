@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { PACKS } from '../packs/index.js';
+import { preGrepEnrich } from '../src/context/pre-grep.js';
+import { preInvokeEnrich } from '../src/context/pre-invoke.js';
 import { prePromptEnrich } from '../src/context/pre-prompt.js';
 import { health } from '../src/health/health.js';
 import type { CodeMap, FileRecord } from '../src/model.js';
@@ -76,6 +78,21 @@ test('06/AC-05: fenced code declares nothing', async () => {
   assert.deepEqual(record(map, 'docs/a.md').specs!.map((s) => [s.id, s.paths]), [['FR-01', []]]);
 });
 
+test('06/AC-04: a table after a list item is not part of it', async () => {
+  const map = await mapOf({ 'docs/a.md': '- **FR-01:** one\n\n| `AC-01` | `src/a.ts` |\nText on `src/b.ts`\n', 'src/a.ts': fn('a'), 'src/b.ts': fn('b') });
+  assert.deepEqual(record(map, 'docs/a.md').specs!.map((s) => [s.id, s.lineStart, s.lineEnd, s.paths.map((p) => p.path)]), [['FR-01', 1, 1, []], ['AC-01', 3, 3, ['src/a.ts']]]);
+});
+
+test('06/AC-05: frontmatter and documents in test folders declare nothing', async () => {
+  const map = await mapOf({ 'docs/a.md': '---\n# FR-01: comment\n---\n# AC-01: x\n', 'test/fixtures/prd.md': '# AC-02: `src/fake.ts`\n' });
+  assert.deepEqual([record(map, 'docs/a.md').specs!.map((s) => s.id), record(map, 'test/fixtures/prd.md').specs], [['AC-01'], undefined]);
+});
+
+test('06/AC-06: only whole standard names are left out', async () => {
+  const map = await mapOf({ 'docs/a.md': '# H-01: a\n# MD-01: b\n# CP-01: c\n# SHA-256: d\n# ISO-8601: e\n' });
+  assert.deepEqual(record(map, 'docs/a.md').specs!.map((s) => s.id), ['H-01', 'MD-01', 'CP-01']);
+});
+
 test('06/AC-06: references and standards are not declarations', async () => {
   const map = await mapOf({ 'docs/a.md': '# UTF-8 names\n\n| AC-01, AC-02 | both |\n\nSee AC-03 and **AC-04**.\n' });
   assert.equal(record(map, 'docs/a.md').specs, undefined);
@@ -127,6 +144,14 @@ test('06/AC-14: a new number in a list replaces the one before', async () => {
   assert.deepEqual([testsOf(map, '04 AC-07')[0][1], testsOf(map, '03 AC-07')[0][1], testsOf(map, '03 AC-05')[0][1].length], [['03/AC-05, 04/AC-06 & AC-07: both reports'], [], 1]);
 });
 
+test('06/AC-14: every list form keeps the number of each entry', async () => {
+  const rows = criteria(row('AC-02', 'a') + row('AC-03', 'b'));
+  for (const name of ['04 AC-02 / 05 AC-03: both', '04 AC-02, and 05 AC-03: both', '04 AC-02 and 05 AC-03: both', '04/AC-02/05/AC-03: both', '04 AC-02 & 05 AC-03', '04 AC-02 + 05/AC-03']) {
+    const map = await mapOf({ 'docs/features/04-a/ac.md': rows, 'docs/features/05-b/ac.md': rows, 'test/a.test.ts': testCall(name) });
+    assert.deepEqual([testsOf(map, '04 AC-02')[0][1], testsOf(map, '05 AC-03')[0][1], testsOf(map, '04 AC-03')[0][1]], [[name], [name], []], name);
+  }
+});
+
 test('06/AC-15: part of an ID is not the ID', async () => {
   const map = await mapOf({ 'docs/a.md': '# AC-1: one\n', 'test/a.test.ts': testCall('AC-12: totals') + testCall('XAC-1: totals') });
   assert.deepEqual([testsOf(map, 'AC-1'), search(map, 'AC-1').specs!.unlinked], [[['docs/a.md', []]], []]);
@@ -158,6 +183,11 @@ test('06/AC-19: a path the scan leaves out is not called missing', async () => {
   assert.match(renderSearch(search(map, 'ARC-01')), /dist\/app\.js \(not scanned\)/);
 });
 
+test('06/AC-19: an empty folder is a folder, and a file is not one', async () => {
+  const map = await mapOf({ 'docs/a.md': '# ARC-01: `docs/decisions/` `src/a.ts/`\n', 'docs/decisions/.gitkeep': '', 'src/a.ts': fn('a') });
+  assert.deepEqual(matches(map, 'ARC-01')[0].files.map((f) => f.state), ['folder', 'missing']);
+});
+
 test('06/AC-20: a link in the file system is never followed by a scan', { skip: process.platform === 'win32' }, async () => {
   const outside = tempDir();
   writeFiles(outside, { 'secret.ts': fn('secret') });
@@ -180,6 +210,19 @@ test('06/AC-21: an excerpt is never read through a link', { skip: process.platfo
   assert.doesNotMatch(text, /SECRET/);
 });
 
+test('06/AC-21: a path outside the project in a damaged index is never read', async () => {
+  const root = project({ 'proj/docs/a.md': '# ARC-01: `src/a.ts`\n', 'proj/src/a.ts': fn('a'), 'outside.txt': 'OUTSIDE_SECRET' });
+  const map = await scanned(path.join(root, 'proj'));
+  record(map, 'docs/a.md').specs![0].paths[0].path = '../outside.txt';
+  record(map, 'src/a.ts').path = '../outside.txt';
+  for (const query of ['ARC-01', 'outside.txt']) assert.doesNotMatch(renderInvestigate(investigate(map, path.join(root, 'proj'), query)), /OUTSIDE_SECRET/);
+});
+
+test('06/AC-22: positions and headings are not part of a path', async () => {
+  const map = await mapOf({ 'docs/a.md': '# ARC-01: `` `x` `` `src/a.ts:12:5` `src/b.ts:3-9` `docs/a.md#rules` `src/c.ts#L4-L6` `file:src/a.ts`\n', 'src/a.ts': fn('a'), 'src/b.ts': fn('b'), 'src/c.ts': fn('c') });
+  assert.deepEqual(matches(map, 'ARC-01')[0].files.map((f) => [f.path, f.state]), [['src/a.ts', 'file'], ['src/b.ts', 'file'], ['docs/a.md', 'file'], ['src/c.ts', 'file']]);
+});
+
 test('06/AC-22: text that is not a repository path is left out', async () => {
   const map = await mapOf({ 'docs/a.md': '# ARC-01: `https://example.com/a.html` `example.com/a.html` `src/*.ts` `docs/<name>.md` `and/or` `../x/a.ts` `npm run a/b.ts`\n', 'src/a.ts': fn('a') });
   assert.deepEqual(matches(map, 'ARC-01')[0].files, []);
@@ -197,11 +240,33 @@ test('06/AC-23: test names are read in every code language', async () => {
   assert.deepEqual(names('ATests.cs'), [['AC-01: xunit', 2, 3, false], ['AC-02: mstest', 4, 5, false]]);
 });
 
+test('06/AC-23: every listed call and attribute is read, a name built at run time is not', async () => {
+  const map = await mapOf({
+    'test/a.test.ts': ['it', 'specify', 't.test', 'it.only', 'test.skip', 'suite', 'context', 'test.describe'].map((call) => `${call}('AC-01: ${call}', () => {});\n`).join('') + 'test(`AC-01: literal`, () => {});\ntest(`${feature}/AC-01: built`, () => {});\n',
+    'test/a_test.dart': "void main() {\n  test('AC-01: d', () {});\n  testGoldens('AC-01: g', (t) async {});\n  blocTest('AC-01: b', build: x);\n  test('$feature/AC-01: built', () {});\n  test('${f}/AC-01: built', () {});\n}\n",
+    'T.cs': 'class T {\n  [TestCase(1, TestName = "AC-01: empty")]\n  [TestCase(2, TestName = "AC-01: full")]\n  public void A(int a) { }\n}\n',
+    'docs/a.md': '# AC-01: x\n',
+  });
+  assert.deepEqual(record(map, 'test/a.test.ts').tests!.map((t) => [t.name.slice(7), t.group === true]), [
+    ['it', false], ['specify', false], ['t.test', false], ['it.only', false], ['test.skip', false], ['suite', true], ['context', true], ['test.describe', true], ['literal', false],
+  ]);
+  assert.deepEqual(record(map, 'test/a_test.dart').tests!.map((t) => t.name), ['AC-01: d', 'AC-01: g', 'AC-01: b']);
+  assert.deepEqual(matches(map, 'AC-01')[0].tests.filter((t) => t.file === 'T.cs').map((t) => t.name), ['AC-01: empty', 'AC-01: full']);
+});
+
+test('06/AC-23: a test name in the broken part of a file is left out', async () => {
+  const map = await mapOf({ 'test/a.test.ts': `${testCall('AC-01: fine')}test('AC-02: broken', () => { const = ; });\n` });
+  const file = record(map, 'test/a.test.ts');
+  assert.deepEqual([file.partial, file.tests!.map((t) => t.name)], [true, ['AC-01: fine']]);
+});
+
 test('06/AC-24: a damaged spec entry is rebuilt', async () => {
   const root = project(SHOP);
   const before = stableMap(await scanned(root));
   const file = path.join(root, '.faber-atlas', 'ast_code_map.json');
-  for (const damage of [{ specs: [{ id: 'AC-02' }] }, { specs: [null] }, { tests: [{ name: 1 }] }, { tests: {} }]) {
+  for (const damage of [{ specs: [{ id: 'AC-02' }] }, { specs: [null] }, { tests: [{ name: 1 }] }, { tests: {} },
+    { specs: [{ id: 'AC-02', kind: 'bad', text: '', lineStart: 1, lineEnd: 1, paths: [] }] }, { specs: [{ id: 'AC-02', kind: 'row', text: '', lineStart: 0, lineEnd: 1, paths: [] }] },
+    { tests: [{ name: 'AC-02', lineStart: 1, lineEnd: 1, group: 'yes' }] }]) {
     const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as CodeMap;
     Object.assign(stored.files.find((f) => f.path === REPORTS)!, damage);
     fs.writeFileSync(file, JSON.stringify(stored));
@@ -268,6 +333,11 @@ test('06/AC-34: an ID gives excerpts of its test and file', async () => {
   assert.ok(text.includes("test('04 AC-02, AC-27") && text.includes('function orderReport'), text);
 });
 
+test('06/AC-33: depth counts, not the length of the name', async () => {
+  const { result } = await investigated({ 'docs/a.md': '# ARC-10: `src/a-very-long-folder-name-here/`\n# ARC-11: `src/a/b/c/`\n', 'src/a-very-long-folder-name-here/x.ts': fn('payOne'), 'src/a/b/c/y.ts': fn('payTwo') }, 'pay');
+  assert.deepEqual(result.specLines!.map((l) => l.id), ['ARC-11', 'ARC-10']);
+});
+
 const LONG = 'very long rule text '.repeat(30);
 
 test('06/AC-35: a code question stays within the budget', async () => {
@@ -319,6 +389,33 @@ test('06/AC-38: spec lines are cut after the excerpts and before the chains', as
     if (!pack.chains.length) assert.equal(lines, 0, `budget ${budget}: a chain was dropped while a spec line was left`);
   }
   assert.ok(cut > 0, 'some budget cuts spec lines');
+});
+
+test('06/AC-38: a spec line that did not fit is not replaced by an excerpt', async () => {
+  const dir = 'src/modules/orders/checkout/steps';
+  const root = project({
+    ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`${dir}/calculateTotalForOrder${i}.ts`, fn(`calculateTotal${i}`)])),
+    'docs/features/06-a-rather-long-feature-name/acceptance_criteria.md': row('ARC-01', `\`${dir}/calculateTotalForOrder0.ts\` ${'w '.repeat(100)}`),
+  });
+  const map = await scanned(root);
+  let dropped = 0;
+  for (let budget = 400; budget < 600; budget++) {
+    const pack = investigate(map, root, 'calculateTotal', { budget });
+    if (pack.specLines?.length) continue;
+    dropped++;
+    assert.equal(pack.excerpts.length, 0, `budget ${budget}`);
+  }
+  assert.ok(dropped > 0);
+});
+
+test('06/AC-48: the extra places and paths of an ID go before the chains', async () => {
+  const names = Array.from({ length: 12 }, (_, i) => `\`src/some/long/folder/name/file${i}.ts\``).join(' ');
+  const files = { 'docs/features/01-a/a.md': `# ARC-01: ${names} ${LONG}\n`, 'docs/features/01-a/b.md': `# ARC-01: ${LONG}\n`, 'docs/features/01-a/c.md': `# ARC-01: ${LONG}\n`, 'src/pay.ts': `${fn('payOrder')}export function useIt(): number { return payOrder(); }\n` };
+  const mixed = await investigated(files, 'payOrder ARC-01', { budget: 400 });
+  assert.ok(mixed.result.chains.length > 0 && mixed.result.specs!.matches[0].places.length === 1, mixed.text);
+  const alone = await investigated(files, 'ARC-01', { budget: 400 });
+  assert.match(alone.result.cut ?? '', /spec entries/);
+  for (const { text } of [mixed, alone]) assert.ok(estimateTokens(text) <= 400 && /ARC-01 in docs\/features\/01-a\n/.test(text));
 });
 
 const DOCUMENTS = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`docs/note${i}.md`, `# orderTotal\n\norderTotal orderTotal\n\n## orderTotal again\n`]));
@@ -373,9 +470,16 @@ test('06/AC-44: the same files give the same output', async () => {
 test('06/AC-45: hook answers do not change', async () => {
   const root = project(SHOP);
   await scanned(root);
-  const answer = await prePromptEnrich({ prompt: 'why does orderReport break 04/AC-02', cwd: root }, { userHome: tempDir() });
-  assert.match(answer, /orderReport/);
-  assert.doesNotMatch(answer, /Spec links/);
+  const [prompt, userHome] = ['why does orderReport break 04/AC-02', tempDir()];
+  const answers = {
+    prompt: await prePromptEnrich({ prompt, cwd: root }, { userHome }),
+    invoke: await preInvokeEnrich({ lastUserInput: prompt, cwd: root }, { userHome, stateDir: tempDir() }),
+    grep: await preGrepEnrich({ tool_name: 'Grep', tool_input: { pattern: 'orderReport AC-02' }, cwd: root }, userHome),
+  };
+  for (const [hook, answer] of Object.entries(answers)) {
+    assert.match(answer, /orderReport/, hook);
+    assert.doesNotMatch(answer, /Spec links/, hook);
+  }
 });
 
 test('06/AC-46: a bare root file name is a link only while the file exists', async () => {

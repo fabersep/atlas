@@ -13,8 +13,11 @@ export function dartTests(root: Node, query: Query): TestName[] {
     const node = (name: string) => captures.find((c) => c.name === name)!.node;
     const callee = node('callee').text;
     if (!CALLS.has(callee)) return [];
+    const written = node('name').text;
+    // A name with an interpolation is built at run time; a raw string has none.
+    if (!written.startsWith('r') && /(?:^|[^\\])\$[A-Za-z_{]/.test(written)) return [];
     const call = node('call');
-    const name = node('name').text.replace(/^r?(?:'''|"""|['"])|(?:'''|"""|['"])$/g, '');
+    const name = written.replace(/^r?(?:'''|"""|['"])|(?:'''|"""|['"])$/g, '');
     return testNames(name, call.startPosition.row + 1, call.endPosition.row + 1, callee === 'group');
   });
 }

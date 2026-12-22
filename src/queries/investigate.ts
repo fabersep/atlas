@@ -5,7 +5,7 @@ import { estimateTokens } from '../tokens.js';
 import { flow, impact, renderFlowTree, type FlowResult } from './flow.js';
 import { isTestFile } from './map.js';
 import { renderSearch, search, shownQuery, type SearchHit, type SearchResult } from './search.js';
-import { renderSpecLine, renderSpecs, specLinesFor, type SpecLine, type SpecLookup } from './specs.js';
+import { renderSpecLine, renderSpecs, SHOWN, specLinesFor, type SpecLine, type SpecLookup, type SpecMatch } from './specs.js';
 
 /**
  * One-call deterministic context pack (`investigate`, Feature 03 FR-02).
@@ -117,7 +117,10 @@ function readExcerpt(
     const abs = path.join(root, hit.file);
     try {
       // The scan follows no links, so a file that is one now (or is under one) was replaced after it: not read.
-      const isScannedFile = fs.realpathSync(abs) === path.join(fs.realpathSync(root), hit.file);
+      // A damaged index can also name a path outside the project, which is never read.
+      const realRoot = fs.realpathSync(root);
+      const real = fs.realpathSync(abs);
+      const isScannedFile = real === path.join(realRoot, hit.file) && real.startsWith(realRoot + path.sep);
       lines = isScannedFile ? fs.readFileSync(abs, 'utf8').split(/\r?\n/) : null;
     } catch {
       lines = null;
@@ -261,8 +264,8 @@ export function investigate(
     const ranges = covered.get(hit.file) ?? [];
     const hitEnd = hit.kind === 'file' ? hit.lineStart + 24 : Math.max(hit.lineStart, hit.lineEnd);
     if (overlaps(ranges, hit.lineStart, hitEnd)) continue;
-    // Too little is left for any excerpt: count it without reading the file.
-    if (remaining < 80) {
+    // Too little is left for any excerpt, or a spec line, which goes first, did not fit: count it without reading the file.
+    if (remaining < 80 || skipped.specs > 0) {
       skipped.excerpts++;
       continue;
     }
@@ -307,16 +310,20 @@ export function investigate(
  * `cut` names them together with what was already `skipped` while the pack was built.
  */
 function fitToBudget(result: InvestigateResult, skipped: { chains: number; excerpts: number; specs: number }): InvestigateResult {
-  const dropped = { excerpts: skipped.excerpts, 'spec lines': skipped.specs, chains: skipped.chains, tests: 0, hits: 0 };
+  const dropped = { excerpts: skipped.excerpts, 'spec entries': skipped.specs, chains: skipped.chains, tests: 0, hits: 0 };
   const describe = () => Object.entries(dropped).filter(([, n]) => n > 0).map(([what, n]) => `${n} ${what}`).join(', ');
   if (skipped.excerpts || skipped.specs || skipped.chains) result.cut = describe();
+  let specEntries = 0;
   while (estimateTokens(renderUnclamped(result)) > result.budget) {
     if (result.excerpts.length) { result.excerpts.pop(); dropped.excerpts++; }
-    else if (dropSpecPart(result)) dropped['spec lines']++;
+    else if ((specEntries = dropSpecPart(result))) dropped['spec entries'] += specEntries;
     else if (result.chains.length) { result.chains.pop(); dropped.chains++; }
     else if (result.relatedTests.length) { dropped.tests += result.relatedTests.length; result.relatedTests = []; }
     else if (result.search.hits.length > 1) { result.search = { ...result.search, hits: result.search.hits.slice(0, -1) }; dropped.hits++; }
-    else break;
+    else {
+      result.cut = [describe(), 'the end of the text'].filter(Boolean).join(', ');
+      break;
+    }
     result.cut = describe();
   }
   result.estimatedTokens = estimateTokens(renderInvestigate(result));
@@ -324,22 +331,37 @@ function fitToBudget(result: InvestigateResult, skipped: { chains: number; excer
 }
 
 /**
- * Drops one spec line, the least specific first. The answer to a query that is only an ID keeps its first spec line,
- * because it has nothing else to show.
+ * Drops one part of the spec section, the least needed first, and returns how many entries that left out (0 when only
+ * the first spec line, or the only note, remains). A list longer than its shown part is cut below that part at once.
  */
-function dropSpecPart(result: InvestigateResult): boolean {
+function dropSpecPart(result: InvestigateResult): number {
   if (result.specLines?.length) {
     result.specLines = result.specLines.length > 1 ? result.specLines.slice(0, -1) : undefined;
-    return true;
+    return 1;
   }
   const { specs } = result;
-  if (!specs) return false;
-  const { matches, unlinked } = specs;
-  if (unlinked.length) result.specs = { ...specs, unlinked: unlinked.slice(0, -1) };
-  else if (matches.length > 1) result.specs = { ...specs, matches: matches.slice(0, -1) };
-  else if (matches[0]?.tests.length) result.specs = { ...specs, matches: [{ ...matches[0], tests: matches[0].tests.slice(0, -1) }] };
-  else return false;
-  return true;
+  if (!specs) return 0;
+  const shorter = <T>(list: T[], shown: number): T[] => list.slice(0, Math.min(list.length, shown) - 1);
+  const { matches, unlinked, notes } = specs;
+  if (unlinked.length) {
+    result.specs = { ...specs, unlinked: shorter(unlinked, SHOWN.links) };
+    return unlinked.length - result.specs.unlinked.length;
+  }
+  if (matches.length > 1) {
+    result.specs = { ...specs, matches: shorter(matches, SHOWN.matches) };
+    return matches.length - result.specs.matches.length;
+  }
+  if (notes.length > 1) {
+    result.specs = { ...specs, notes: notes.slice(0, -1) };
+    return 1;
+  }
+  const [match] = matches;
+  if (!match) return 0;
+  const part = match.places.length > 1 ? 'places' : match.files.length > match.tests.length ? 'files' : 'tests';
+  if (!match[part].length) return 0;
+  const left = { ...match, [part]: shorter<unknown>(match[part], part === 'places' ? SHOWN.places : SHOWN.links) } as SpecMatch;
+  result.specs = { ...specs, matches: [left] };
+  return match[part].length - left[part].length;
 }
 
 function renderUnclamped(result: InvestigateResult): string {

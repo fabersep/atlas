@@ -31,7 +31,7 @@ Atlas runs as a local stdio MCP server (`faber-atlas mcp`) exposing 9 read-only 
 | `investigate` | One-call structural entry: matching symbols + key call/event/job links |
 | `search` | Symbols, files, HTTP routes, events, and jobs with line numbers and signatures; a spec ID such as `05 AC-07` gives its spec line, files and tests |
 | `map` | Layered zoom map (`zoom=0` folders & roles, `zoom=1` files & top-level symbols, `zoom=2` methods) |
-| `brief` | Declaration skeletons (without bodies) folded JSON/YAML shapes, or Markdown heading outlines for named files |
+| `brief` | Declaration skeletons (without bodies), folded JSON/YAML shapes, or Markdown heading outlines for named files |
 | `neighborhood` | Surrounding importers and imports within a token budget |
 | `flow` | Downstream call, `implements`, event, job, and MediatR execution tree |
 | `impact` | Upstream callers, entrypoints, and tests reaching a symbol |

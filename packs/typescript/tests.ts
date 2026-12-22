@@ -18,6 +18,8 @@ export function typeScriptTests(root: Node, query: Query): TestName[] {
     const called = (callee.type === 'call_expression' ? callee.childForFieldName('function') ?? callee : callee).text;
     const group = GROUP.test(called);
     if (!group && !TEST.test(called)) return [];
+    // A name with an interpolation is built at run time.
+    if (node('name').namedChildren.some((c) => c?.type === 'template_substitution')) return [];
     const call = node('call');
     return testNames(node('name').text.slice(1, -1), call.startPosition.row + 1, call.endPosition.row + 1, group);
   });

@@ -7,8 +7,12 @@ import { oneLine } from '../tokens.js';
  */
 
 const ID = /(?<![A-Za-z0-9_-])[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-\d+(?![A-Za-z0-9_]|[-.]\w)/g;
-/** Names of common standards that only look like an ID. */
-const STANDARDS = /^(?:AES|CP|CVE|GPT|H|HTTP|IEEE|ISO|MD|RFC|RSA|SHA|TLS|UTF|WCAG)-/;
+/** Names of common standards that only look like an ID; whole names, so `H-01` or `MD-01` stay IDs. */
+const STANDARDS = /^(?:UTF-(?:7|8|16|32)|SHA-(?:1|2|3|224|256|384|512)|AES-(?:128|192|256)|(?:ISO|IEEE|RFC|CVE)-\d{3,}|MD-5|H-26\d|CP-125\d|HTTP-[123]|TLS-1|RSA-\d{4}|GPT-\d|WCAG-[23])$/;
+/** What joins the IDs of one list. */
+const JOIN = '(?:,\\s*and\\b|and\\b|[,&+/])';
+const JOINED = new RegExp(`^\\s*${JOIN}\\s*$`);
+const LIST_START = new RegExp(`^\\s*${JOIN}\\s*`);
 const MAX_NAME = 300;
 /** How much text before an ID is read for its feature; no folder path is longer. */
 const MAX_FEATURE = 260;
@@ -26,9 +30,10 @@ export interface SpecRef {
 function featureBefore(between: string, first: boolean): string | undefined {
   const near = between.slice(-MAX_FEATURE);
   const text = near.trimEnd();
-  if (text.endsWith('/')) return /[\w./-]+$/.exec(text.slice(0, -1))?.[0];
+  // A slash can also join two references: `04/AC-02/05/AC-03`.
+  if (text.endsWith('/')) return /[\w./-]+$/.exec(text.slice(0, -1))?.[0].replace(/^\/+/, '') || undefined;
   if (text === near || near.length < between.length) return undefined;
-  return /^\d{1,4}$/.exec(first ? text.trimStart() : text.replace(/^\s*(?:,|&|\+|and )\s*/, ''))?.[0];
+  return /^\d{1,4}$/.exec(first ? text.trimStart() : text.replace(LIST_START, ''))?.[0];
 }
 
 /** Every ID in a text. A feature number also holds for the IDs that follow it in the same list. */
@@ -40,7 +45,7 @@ export function specRefs(text: string): SpecRef[] {
     if (STANDARDS.test(match[0])) continue;
     const between = text.slice(end, match.index);
     const written = featureBefore(between, refs.length === 0);
-    const inList = refs.length > 0 && /^(?:,|&|\+|\/|and|, and)$/.test(between.trim());
+    const inList = refs.length > 0 && JOINED.test(between);
     carried = written ?? (inList ? carried : undefined);
     const start = written ? end + between.lastIndexOf(written) : match.index;
     end = match.index + match[0].length;

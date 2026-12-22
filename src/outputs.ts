@@ -65,13 +65,14 @@ export const readCodeMap = (out: string): CodeMap => readJson<CodeMap>(out, OUTP
 export const readTopology = (out: string): Topology => readJson<Topology>(out, OUTPUT_FILES.topology);
 
 const isList = (value: unknown, isEntry: (entry: any) => boolean): boolean => value === undefined || (Array.isArray(value) && value.every((e) => e && isEntry(e)));
-const hasRange = (entry: any): boolean => Number.isInteger(entry.lineStart) && Number.isInteger(entry.lineEnd);
+const isLine = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 1;
+const hasRange = (entry: any): boolean => isLine(entry.lineStart) && isLine(entry.lineEnd);
 
 /** Whether the spec declarations and test names of a stored entry, when present, can be read by the queries. */
 function hasSpecParts(record: Partial<FileRecord>): boolean {
-  const isPath = (p: any) => typeof p.path === 'string' && Number.isInteger(p.line);
-  const isSpec = (s: any) => typeof s.id === 'string' && typeof s.text === 'string' && hasRange(s) && Array.isArray(s.paths) && isList(s.paths, isPath);
-  return isList(record.specs, isSpec) && isList(record.tests, (t) => typeof t.name === 'string' && hasRange(t));
+  const isPath = (p: any) => typeof p.path === 'string' && isLine(p.line);
+  const isSpec = (s: any) => typeof s.id === 'string' && ['heading', 'row', 'item'].includes(s.kind) && typeof s.text === 'string' && hasRange(s) && Array.isArray(s.paths) && isList(s.paths, isPath);
+  return isList(record.specs, isSpec) && isList(record.tests, (t) => typeof t.name === 'string' && hasRange(t) && ['undefined', 'boolean'].includes(typeof t.group));
 }
 
 /** Whether a stored file entry has the parts a rescan reads; a damaged index can be valid JSON. */

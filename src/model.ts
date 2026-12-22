@@ -135,6 +135,8 @@ export interface FileRecord {
   declares?: DeclaredDependency[];
   /** Closed-vocabulary structural roles inferred for this file. */
   roles?: RoleTag[];
+  /** The file is prose, not code or data. */
+  document?: boolean;
   /** Rule and scenario IDs this document declares. */
   specs?: SpecEntry[];
   /** Tests of this file whose name holds a rule or scenario ID. */
