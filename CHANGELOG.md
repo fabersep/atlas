@@ -2,6 +2,35 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0](https://github.com/fabersep/atlas/compare/v0.2.0...v0.3.0) (2026-12-22)
+
+
+### Features
+
+* enrich shell searches with Atlas matches and set up Codex ([3cc72ae](https://github.com/fabersep/atlas/commit/3cc72aed4927703398d9bd0b5e37d4289ee854ef))
+* enrich shell searches with Atlas matches and set up Codex ([c50ae8b](https://github.com/fabersep/atlas/commit/c50ae8b06ebe99e15e9d31a90b5f8268abb7cdff))
+* **hygiene:** add Antigravity PreToolUse hook and turn-start reminders ([705f32b](https://github.com/fabersep/atlas/commit/705f32b8f10c03121c58e88c9115f3e31e883fdf))
+* **hygiene:** add Antigravity PreToolUse hook and turn-start reminders ([5ecf0a5](https://github.com/fabersep/atlas/commit/5ecf0a5564978cbbc81930a0fb437223089219b1))
+* link specs to code and tests in search and investigate ([4826f1b](https://github.com/fabersep/atlas/commit/4826f1bfdf3618b0d449174281dfec974e35bc79))
+* link specs to code and tests in search and investigate ([1305cfa](https://github.com/fabersep/atlas/commit/1305cfaadc0e6e50759313c2007fca80d0e5da58))
+* **pack:** add the Python pack ([7d198b0](https://github.com/fabersep/atlas/commit/7d198b06813c942d22235ee4515a2c4709da1728))
+* **pack:** add the Python pack ([52e8646](https://github.com/fabersep/atlas/commit/52e864689b70ededef2030928a23a05bbe77a017))
+
+
+### Bug Fixes
+
+* announce every cut and missing file, and harden index recovery ([da2b260](https://github.com/fabersep/atlas/commit/da2b26077332dd4f3ee320ed64fd47e4effa0668))
+* count excerpts past the budget without reading their files ([1341b7a](https://github.com/fabersep/atlas/commit/1341b7a292d389af0fd62c43dcae55a179036abd))
+* **hooks:** keep first scans and full rescans out of the prompt and search hooks ([d49f94e](https://github.com/fabersep/atlas/commit/d49f94e198bc6d983822ad3b9759b4ed9186446e))
+* **init:** keep Codex config untouched and start the search hook only for searches ([a70475b](https://github.com/fabersep/atlas/commit/a70475be8d7e81ddedf45ca1a2554e58436f78f9))
+* **init:** keep edited Scouts, rules files and Antigravity hooks safe ([81b98cb](https://github.com/fabersep/atlas/commit/81b98cb8e6b91a679c049aed2db0a0caf68af6b9))
+* **init:** make setup and undo safe for the user's own files ([111852e](https://github.com/fabersep/atlas/commit/111852e4b0990142f40be5fed36605172610d824))
+* **init:** make setup and undo safe for the user's own files ([13091b1](https://github.com/fabersep/atlas/commit/13091b14fa7973dd0cf6ee94f8e80b9807cf7a9e))
+* keep answers within budget and recover from broken files and indexes ([3e5446f](https://github.com/fabersep/atlas/commit/3e5446fec0d3168f0664c58cbe4615af5f861869))
+* keep answers within budget and recover from broken files and indexes ([e354401](https://github.com/fabersep/atlas/commit/e35440127b8b070463e4fcce509e4d96d1cf50e3))
+* **pack:** correct wrong and missing links in the Python pack ([4ca5ea2](https://github.com/fabersep/atlas/commit/4ca5ea298e53383b3f2843c452061b389ff77a43))
+* read spec references and paths more exactly ([b12a34f](https://github.com/fabersep/atlas/commit/b12a34f48ce944cc19de4b7be1d5e3d88953b3c3))
+
 ## [0.2.0](https://github.com/fabersep/atlas/compare/v0.1.1...v0.2.0) (2026-12-15)
 
 
