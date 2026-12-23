@@ -15,7 +15,11 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Whether a hook command runs `faber-atlas <sub>`: bare, as a quoted or absolute path, or the older `npx -y @fabersep/atlas <sub>`. */
 export function isAtlasCommand(command: string, sub: string): boolean {
   const words = sub.split(' ').map(escape).join('\\s+');
-  return new RegExp(`(?:^|[\\s/\\\\"'])(?:${ATLAS_BIN}(?:\\.cmd|\\.exe)?|@fabersep/atlas)["']?\\s+${words}(?:\\s|$)`).test(command);
+  // Anchored at the start: a user's command that merely mentions Atlas (`echo faber-atlas pre-grep`) is not Atlas's.
+  const program = (name: string) => `(?:"[^"]*[/\\\\]${name}(?:\\.cmd|\\.exe)?"|'[^']*[/\\\\]${name}(?:\\.cmd|\\.exe)?'|(?:\\S*[/\\\\])?${name}(?:\\.cmd|\\.exe)?)`;
+  const bare = `^\\s*${program(ATLAS_BIN)}\\s+${words}(?:\\s|$)`;
+  const viaNpx = `^\\s*${program('npx')}\\s+(?:-\\S+\\s+)*@fabersep/atlas\\s+${words}(?:\\s|$)`;
+  return new RegExp(bare).test(command) || new RegExp(viaNpx).test(command);
 }
 
 /** The program a command line starts: its first word, or the quoted path it begins with. */

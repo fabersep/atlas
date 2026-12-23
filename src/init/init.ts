@@ -244,7 +244,7 @@ function editAntigravityHooks(before: string | null, obj: JsonObject, undo: bool
   const want = { type: 'command', command: hookCommand(PRE_INVOKE_HOOK_MARK, program), timeout: 15 };
   if (undo) {
     if (others.length === handlers.length || before === null) return before ?? '';
-  } else if (before !== null && handlers.some((h) => JSON.stringify(h) === JSON.stringify(want))) {
+  } else if (before !== null && handlers.length - others.length === 1 && handlers.some((h) => JSON.stringify(h) === JSON.stringify(want))) {
     return before;
   }
   setNamedHookEvent(obj, 'faber-atlas', 'PreInvocation', undo ? others : [...others, want]);

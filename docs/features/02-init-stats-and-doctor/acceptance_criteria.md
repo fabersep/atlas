@@ -2,7 +2,7 @@
 id: atlas.feature.02_init_stats_and_doctor.bdd
 type: acceptance_criteria
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # Feature 02: Acceptance Criteria (BDD)

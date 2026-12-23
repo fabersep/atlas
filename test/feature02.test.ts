@@ -16,6 +16,7 @@ import { appendMetric, metricsPath, readMetrics } from '../src/metrics/log.js';
 import { computeStats, formatShareCard } from '../src/metrics/stats.js';
 import { scan } from '../src/scan/scan.js';
 import { PACKS } from '../packs/index.js';
+import { startCommandCheck } from '../src/init/startCheck.js';
 import { FAKE_BIN, REPO, tempDir, writeFiles } from './helpers.js';
 
 interface ClaudeJson {
@@ -857,6 +858,8 @@ test('02/AC-37: without the global command, setup stops and changes nothing', ()
 test('02/AC-38: running init on 0.3.0 entries replaces them without duplicates and keeps the user\'s own hooks', () => {
   const home = oldSetup();
   const options = { userHome: home, engines: ['claude-code', 'antigravity', 'cursor'] as Array<'claude-code' | 'antigravity' | 'cursor'> };
+  const before = planOrApplyInit({ ...options, preview: true });
+  assert.ok(formatInitPlan(before, { details: true }).includes('~ hooks.PreToolUse: faber-atlas pre-grep'), 'an upgraded hook shows as updated');
   planOrApplyInit(options);
   const mine = { type: 'command', command: 'my-own-hook' };
   const settings = readJson(path.join(home, '.claude', 'settings.json'));
@@ -903,7 +906,7 @@ test('02/AC-38: a user\'s own command that only looks like Atlas\'s is not taken
   for (const command of ['faber-atlas pre-grep', 'npx -y @fabersep/atlas pre-grep', '/opt/x/bin/faber-atlas pre-grep', '"/a b/faber-atlas" pre-grep', 'faber-atlas pre-grep --x']) {
     assert.equal(isAtlasCommand(command, 'pre-grep'), true, command);
   }
-  for (const command of ['my-faber-atlas pre-grep', 'faber-atlas pre-grepper', 'echo faber-atlas-pre-grep', 'my-hook --atlas pre-grep', 'faber-atlas pre-prompt']) {
+  for (const command of ['my-faber-atlas pre-grep', 'echo faber-atlas pre-grep', 'my-hook /x/faber-atlas pre-grep', 'faber-atlas pre-grepper', 'echo faber-atlas-pre-grep', 'my-hook --atlas pre-grep', 'faber-atlas pre-prompt']) {
     assert.equal(isAtlasCommand(command, 'pre-grep'), false, command);
   }
 });
@@ -926,6 +929,15 @@ test('02/AC-39: doctor reports an npx entry, a missing absolute path and a comma
   } finally {
     fs.writeFileSync(GLOBAL, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   }
+  // A bare command that is not on this PATH is a warning; an absolute path with spaces that exists is fine.
+  assert.equal(startCommandCheck(home, tempDir()).status, 'WARN');
+  const spaced = path.join(tempDir(), 'my tools');
+  fs.mkdirSync(spaced);
+  fs.writeFileSync(path.join(spaced, 'faber-atlas'), '#!/bin/sh\n', { mode: 0o755 });
+  const guiHome = tempDir();
+  fs.mkdirSync(path.join(guiHome, '.cursor'));
+  planOrApplyInit({ userHome: guiHome, engines: ['cursor'], pathEnv: spaced });
+  assert.equal(startCommandCheck(guiHome, tempDir()).status, 'PASS');
   const cursor = path.join(home, '.cursor', 'mcp.json');
   fs.rmSync(cursor);
   assert.equal(runDoctor(tempDir(), undefined, home).checks.find((c) => c.id === 'start-command')?.status, 'PASS');
