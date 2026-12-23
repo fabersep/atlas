@@ -470,6 +470,14 @@ test('05/AC-34: the opt-in hook wraps only plain commands (Claude Code Bash & An
   assert.equal(hygieneHookOutput({ toolCall: { name: 'read_file', args: { Path: '/tmp/a.txt' } } }), '{}');
 });
 
+test('05/AC-45: the Antigravity hook rewrites only commands on the given check-command list and never approves', () => {
+  const agy = (cmd: string, list?: readonly string[]) =>
+    hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } }, list);
+  assert.deepEqual(JSON.parse(agy('make verify', ['make verify'])), { overwrite: { CommandLine: 'faber-atlas hygiene run -- make verify' } });
+  assert.equal(agy('npm test', ['make verify']), '{}');
+  assert.equal(agy('make verify'), '{}', 'a command outside the built-in list is left alone');
+});
+
 test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine without the hook, and undo removes everything', () => {
   const home = tempDir();
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
