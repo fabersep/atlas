@@ -78,6 +78,12 @@ last_updated: 2026-12-24
 | `AC-56` | `FR-07` | Error Handling | A schema changes only with a new version or a reviewed lock update | `Verified` | `test/schemas.test.ts`, `CIN-06: a schema changes` |
 | `AC-57` | `FR-07` | Happy Path | Every pack has fixtures and its outputs equal the golden files | `Verified` | `test/packs.test.ts`, `CIN-10` |
 | `AC-58` | `FR-07` | Happy Path | A new language is added through the pack contract | `Verified` | `test/packs.test.ts`, `CIN-11` |
+| `AC-59` | `FR-04` | Edge Case | Two imported modules define the same name; a call goes to the module it names | `Pending` | `—` |
+| `AC-60` | `FR-04` | Edge Case | A function imported from an external package links to no project function of that name | `Pending` | `—` |
+| `AC-61` | `FR-04` | Edge Case | A class imported from an external package links to no project class of that name | `Pending` | `—` |
+| `AC-62` | `FR-04` | Edge Case | The same three collisions in TypeScript | `Pending` | `—` |
+| `AC-63` | `FR-04` | Edge Case | A name the imported file does not define, and a call without `via`, keep the old lookup | `Pending` | `—` |
+| `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional `via` and its lock is updated | `Pending` | `—` |
 
 ---
 
@@ -386,3 +392,35 @@ last_updated: 2026-12-24
 - **GIVEN:** A pack defined outside the core for `.ini` files
 - **WHEN:** A scan runs without it, then with it added to the list
 - **THEN:** Without it `.ini` is unsupported; with it the file has language `ini` and its sections as symbols, and `unsupported` is empty
+
+### Group K: FR-04 Module-aware call targets
+
+#### Scenario AC-59: Two imported modules define the same name; a call goes to the module it names
+- **GIVEN:** A Python project where `a.py` and `b.py` both define `create`, and `use.py` imports both modules and calls `a.create()` and, through `from b import create as make`, `make()`
+- **WHEN:** `flow` runs on the caller and `impact` on each `create`
+- **THEN:** The caller reaches `a.py#create` for the first call and `b.py#create` for the second; neither `create` shows the other call's edge; the output is the same after a rescan
+
+#### Scenario AC-60: A function imported from an external package links to no project function of that name
+- **GIVEN:** A Python file with `from vendor import render` calling `render()` where `vendor` is not a project module, and a project function `render` in another file
+- **WHEN:** `flow` runs on the caller and `impact` on the project `render`
+- **THEN:** The caller has no edge to the project `render`; `impact` of it does not list the caller
+
+#### Scenario AC-61: A class imported from an external package links to no project class of that name
+- **GIVEN:** A Python file with `from vendor import Client` calling `Client()`, and a project class `Client` with an `__init__`
+- **WHEN:** `flow` runs on the caller and `impact` on `Client.__init__`
+- **THEN:** The caller has no edge to the project class
+
+#### Scenario AC-62: The same three collisions in TypeScript
+- **GIVEN:** TypeScript files with two modules that define `create` imported as `import * as a` and `import { create } from './b'`, a call of a function named like a project function imported from an npm package, and a class imported from an npm package named like a project class
+- **WHEN:** `flow` and `impact` run
+- **THEN:** Each call links only to the module it goes through; the two external calls link to no project symbol
+
+#### Scenario AC-63: A name the imported file does not define, and a call without `via`, keep the old lookup
+- **GIVEN:** A package whose `__init__` re-exports a function defined in a submodule, imported and called by a user file; and a call from a pack that sets no `via`
+- **WHEN:** `flow` runs
+- **THEN:** The re-exported call still links to the function; the call without `via` links as before this change
+
+#### Scenario AC-64: The call-site schema accepts the optional `via` and its lock is updated
+- **GIVEN:** A map whose call sites carry `via`
+- **WHEN:** The map is validated against `schema/ast_code_map.schema.json`
+- **THEN:** It is valid; `via` is not required and `SCHEMA_VERSION` is unchanged; `schema/schema-lock.json` holds the new hash
