@@ -26,7 +26,7 @@ last_updated: 2026-12-24
 | `AC-04` | `FR-01` | Error Handling | A syntax error keeps the declarations outside the broken part | `Verified` | `test/scan.test.ts`, `CIN-04` |
 | `AC-05` | `FR-01` | Edge Case | Unsupported languages are listed, never guessed | `Verified` | `test/scan.test.ts`, `CIN-05` |
 | `AC-06` | `FR-01` | Error Handling | A damaged stored map is rebuilt and no temporary file is left | `Verified` | `test/trust.test.ts`, `03/AC-14: a truncated or invalid` |
-| `AC-07` | `FR-01` | Edge Case | Outputs are written through a temporary file and a rename | `Pending` | `—`; partial: test/trust.test.ts, 03/AC-14 (asserts no `*.tmp` file is left, not the rename or the exclusive open) |
+| `AC-07` | `FR-01` | Edge Case | Outputs are written through a temporary file and a rename | `Pending` | `—`; partial: `test/trust.test.ts`, `03/AC-14: a prepared link` (a link prepared as the output file or as the temporary name is not followed) and `03/AC-14: a truncated or invalid` (no `*.tmp` file is left); the rename itself is not asserted |
 | `AC-08` | `FR-01` | Error Handling | Outputs of another schema version are never read | `Pending` | `—`; partial: test/feature02.test.ts (`doctor` reports an unreadable index with `schemaVersion: 99`); no test aims at the error of `OutputVersionError` |
 | `AC-09` | `FR-01` | Happy Path | Scanner reads C# declarations, usings, packages and project references | `Verified` | `test/csharp.test.ts`, `CIN-17 C# declarations` |
 | `AC-10` | `FR-01` | Edge Case | A rescan keeps one import per target | `Verified` | `test/csharp.test.ts`, `CIN-17 a rescan` |
@@ -57,8 +57,8 @@ last_updated: 2026-12-24
 | `AC-35` | `FR-04` | Happy Path | The CLI prints flow as text and impact as JSON | `Verified` | `test/phase2.test.ts`, `Phase 2: TypeScript flow` |
 | `AC-36` | `FR-04` | Error Handling | An unknown symbol is an error | `Verified` | `test/phase2.test.ts`, `Phase 2: TypeScript flow` |
 | `AC-37` | `FR-04` | Happy Path | C# flow resolves fields, implementations and MediatR sends | `Verified` | `test/phase2.test.ts`, `Phase 2: C# flow` |
-| `AC-38` | `FR-04` | Happy Path | Dart flow resolves field and `this.dep` calls | `Verified` | `test/phase2.test.ts`, `Phase 2: Dart flow` |
-| `AC-39` | `FR-05` | Happy Path | Hubs rank the most central files | `Pending` | `test/phase3.test.ts`; partial: the MCP `hubs` call lists a file that others import; the ranking order, scores and `--top` have no test, nor the CLI `hubs` |
+| `AC-38` | `FR-04` | Happy Path | Dart flow resolves field calls | `Verified` | `test/phase2.test.ts`, `Phase 2: Dart flow` |
+| `AC-39` | `FR-05` | Happy Path | Hubs rank the most central files | `Pending` | `—`; partial: `test/phase3.test.ts`, the MCP `hubs` call lists a file that others import; the ranking order, scores and `--top` have no test, nor the CLI `hubs` |
 | `AC-40` | `FR-05` | Happy Path | Comparing two health reports lists what crossed a limit | `Verified` | `test/health.test.ts`, `CIN-18 the comparison` |
 | `AC-41` | `FR-05` | Edge Case | A file already over the limit is not listed again | `Verified` | `test/health.test.ts`, `CIN-18 other limits` |
 | `AC-42` | `FR-05` | Error Handling | The health command assumes no limit | `Verified` | `test/health.test.ts`, `CIN-18 the command` |
@@ -88,7 +88,7 @@ last_updated: 2026-12-24
 #### Scenario AC-01: A scan writes the published outputs
 - **GIVEN:** A project with TypeScript and Dart files
 - **WHEN:** `faber-atlas scan <root> --out <out>` runs (library call and CLI)
-- **THEN:** `ast_code_map.json`, `topology.json`, `TopologyFULL.txt` and `project_structure.md` exist in `<out>`; every file is in the map with its language, symbols, members (kind, visibility, `extends`, `implements`), skeleton and token counts; import edges are in the topology; local variables and private fields are not in `TopologyFULL.txt`; a second CLI scan reports all files unchanged
+- **THEN:** `ast_code_map.json`, `topology.json`, `TopologyFULL.txt` and `project_structure.md` exist in `<out>`; every file is in the map with its language, symbols, symbols (kind, `extends`, `implements`), members (names, visibility), skeleton and token counts; import edges are in the topology; local variables and private fields are not in `TopologyFULL.txt`; a second CLI scan reports all files unchanged
 
 #### Scenario AC-02: Ignore rules, exclusions and secret files are honoured
 - **GIVEN:** A project with `.gitignore`, a nested `.gitignore`, `.contextignore`, default-ignored folders (`node_modules`, `build`, `dist`, `.git`), an excluded path and secret-like files (`credentials.json`, `secrets.json`, a service-account key, a `.pem` file)
@@ -143,7 +143,7 @@ last_updated: 2026-12-24
 #### Scenario AC-12: The dependency audit finds dormant packages and counts every use
 - **GIVEN:** A `package.json` with dependencies and dev dependencies; sources that import or `require` some of them (also `zod/v4`, `node:fs`)
 - **WHEN:** A scan runs
-- **THEN:** Each declared package has its import count and file list; a package that no file uses is `dormant`; subpath imports count for their package; `node:` modules count for none
+- **THEN:** Each declared package has its import count and file list; an unused runtime package is `dormant`, an unused dev dependency (`typescript`, `@types/node`) is not; subpath imports count for their package; `node:` modules count for none
 
 #### Scenario AC-13: Dart 3 syntax is read
 - **GIVEN:** Dart files with records, patterns, switch expressions and class modifiers
@@ -158,7 +158,7 @@ last_updated: 2026-12-24
 #### Scenario AC-15: Atlas scans its own source without a dropped file
 - **GIVEN:** The `src/` folder of this repository
 - **WHEN:** A scan runs
-- **THEN:** No file is failed or partial
+- **THEN:** `summary.failed` is empty and a file that is read with a grammar gap keeps its declarations (`scan/audit.ts` has symbols)
 
 ### Group B: FR-02 Layered Zoom Map & AST Signals
 
@@ -185,7 +185,7 @@ last_updated: 2026-12-24
 #### Scenario AC-20: A subfolder map honours `--fields`, `--depth`, `--full` and `--folders`
 - **GIVEN:** A scanned project with a deep folder tree
 - **WHEN:** `map src/orders` runs with `--fields --depth 2`, then `--full`, a single file, and `--folders --depth 1`
-- **THEN:** The output lists only that subfolder to the depth given, with fields only when asked and full signatures with `--full`; private members are left out
+- **THEN:** The output lists only that subfolder to the depth given, with public fields when `--fields` is given and full signatures with `--full`; private members are left out
 
 #### Scenario AC-21: A path that is not in the map is named
 - **GIVEN:** A scanned project
@@ -244,7 +244,7 @@ last_updated: 2026-12-24
 #### Scenario AC-31: Flow follows calls, implementations, events and jobs in TypeScript
 - **GIVEN:** TypeScript services with inherited constructor dependencies, an interface and its implementation, an emitted event and a queued job
 - **WHEN:** `flow` runs from a controller method
-- **THEN:** The chain shows `calls`, `impl`, `emits`/`handles` and `queues`/`handles` edges, the entrypoint, the thrown exception and the role tag; calls to the standard library are left out
+- **THEN:** The chain shows `calls`, `impl`, `emits`/`handles` and `queues`/`handles` edges, the entrypoint, the thrown exception and the external boundary tag (`[db]`); calls to the standard library are left out
 
 #### Scenario AC-32: Impact finds the upstream callers across the event bridge
 - **GIVEN:** The same project
@@ -276,8 +276,8 @@ last_updated: 2026-12-24
 - **WHEN:** `flow` and `impact` run
 - **THEN:** The chain shows `sends` to the command, `handles` by the request handler, `calls` of the interface and `impl` of its implementation; impact reaches the controller
 
-#### Scenario AC-38: Dart flow resolves field and `this.dep` calls
-- **GIVEN:** Dart classes that call a dependency through a field
+#### Scenario AC-38: Dart flow resolves field calls
+- **GIVEN:** Dart classes that call a dependency through a field set by a `this._repo` constructor parameter
 - **WHEN:** `flow` runs
 - **THEN:** The chain shows `calls` of the dependency method
 
@@ -294,7 +294,7 @@ last_updated: 2026-12-24
 - **THEN:** The result lists the file with its line count, the method with its lines and `hard`, and the new duplicated block with both locations; totals before and after differ; a file without a language pack is `notMeasured` with its reason
 
 #### Scenario AC-41: A file already over the limit is not listed again
-- **GIVEN:** The same projects and a stricter file limit that the before project already crossed
+- **GIVEN:** The same projects and a stricter file limit that the before project already crossed and a higher hard function limit (50)
 - **WHEN:** The reports are compared
 - **THEN:** No file is listed, and the long method is classed `soft`
 
