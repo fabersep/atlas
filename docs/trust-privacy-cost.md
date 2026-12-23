@@ -1,0 +1,134 @@
+# Trust, privacy and cost
+
+Read this before you install FaberSEP Atlas or use it on a private repository. It answers seven questions: who can see your code, what Atlas stores, what changes on your machine, what it costs, and what stays behind. It describes version 0.3.0.
+
+**Short answer.** Atlas reads your code on your machine and sends it nowhere: no telemetry, no server, no account, no model calls. Your AI assistant still sends what it reads to its own provider, and that includes Atlas's answers. The setup starts Atlas through `npx`, which asks the npm registry for the current version. Atlas keeps an index and saved command logs inside each project, in a folder that git ignores. Setup changes the settings of the AI tools you select, for every project.
+
+## The parts at a glance
+
+| What you do | Who reads your work | What it writes | What stays afterwards |
+| :--- | :--- | :--- | :--- |
+| **Install the package** (`npm install -g`) | npm downloads the package; none of your project is sent | The global `faber-atlas` command | The global npm package |
+| **Set up your tools** (`faber-atlas init`) | Runs only on your machine | Settings of the selected AI tools, in your home folder | Everything until `faber-atlas init --undo` |
+| **Code Discovery** (MCP tools, search hooks) | Atlas on your machine; your assistant's provider receives the answers | The index in `<project>/.faber-atlas/` | The index, until you delete the folder |
+| **Scout** (`atlas-scout`, `atlas-log-scout`) | A smaller model, run by your assistant on the same account | Nothing itself | Your assistant's own history |
+| **Output Hygiene** (`faber-atlas hygiene run`) | Atlas on your machine; your assistant's provider receives the short result and any log lines it opens | Large outputs in `<project>/.faber-atlas/logs/` | The newest logs (by default up to 20 files and 20 MB) |
+| **Local statistics** (`faber-atlas stats`) | Only you | Counters in `<project>/.faber-atlas/metrics.jsonl` | Up to 90 days or 10 MB |
+
+## 1. Does my code leave my machine?
+
+**Not through Atlas.** It has no code that opens a network connection. `faber-atlas scout --discover` runs the `agy models` command of Antigravity, only when you ask for it.
+
+**Through your assistant, as before.** An Atlas answer becomes part of the conversation, and your assistant sends the conversation to its provider. `investigate` includes excerpts of your source, comments and literal values included. The other tools return names, signatures and line numbers. If a repository must stay in an approved environment, use Atlas only with an assistant that is approved for it.
+
+**npm sees that you start Atlas.** `init` configures the tools to run `npx -y @fabersep/atlas ...`, for the MCP server and for the hooks. We recorded the requests with npm 11.2 (December 2026):
+
+- Each start asks the npm registry which version is current, also when Atlas is installed globally. The request names the package and your npm, Node.js and system version, and contains nothing about your project.
+- When a newer version is published, the next start downloads and runs it **without asking**.
+- When the registry cannot be reached, the version in the npm cache runs.
+
+The command `faber-atlas` from a global install makes no request and changes version only when you update it. If you need a fixed version or no registry requests, skip `init` and add the MCP server by hand with the command `faber-atlas` and the argument `mcp` (see [manual setup](cli-reference.md#manual-mcp-setup-snippets)). You then have no hooks or rules.
+
+## 2. What does the index store?
+
+A scan reads the source, JSON, YAML and Markdown files of the project and writes `<project>/.faber-atlas/`. The index is not encrypted, and it uses your system's default file permissions.
+
+| Stored | Not stored |
+| :--- | :--- |
+| File paths, sizes and change times | Function bodies and comments |
+| Names and signatures of classes, functions and fields | Values assigned to constants and fields |
+| **Default parameter values, enum values and literal types**, because they are part of a signature | Values in JSON and YAML files (only key names and types) |
+| Imports, calls, routes, event and job names | Plain Markdown text |
+| Dependency names and versions, as written in `package.json`, `pubspec.yaml` or .NET project files | |
+| Markdown headings, and lines that declare a rule or scenario ID | |
+| Test names that contain such an ID | |
+| For a file that cannot be parsed: the parser's message, which can quote a few characters of the file | |
+
+So a password written as a default parameter value, or a token inside a dependency URL, ends up in the index. **Secrets are masked only in Output Hygiene, never in the index or in Atlas's answers.**
+
+A scan leaves out dot files such as `.env`, common secret files (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa`, `id_ed25519`, `credentials.json`, `secrets.json`, service account keys), dependency and build folders, and everything in `.gitignore`. Add a `.contextignore` file, with the same syntax, to leave out more. Symbolic links are not followed.
+
+Atlas never maps your home folder or the file system root. Any other folder can be mapped: a tool call may name another project with `root`, and Atlas then reads that project and writes an index there.
+
+## 3. What do saved logs contain?
+
+`faber-atlas hygiene run -- <command>` runs the command you give it, with your permissions. Output of at most 40 lines and 4 KB is printed and not saved. Larger output is saved, and your assistant gets one line or a short preview.
+
+Before anything is printed or saved, known secret patterns are masked: common API keys and tokens, bearer tokens, private key blocks, passwords in URLs, and lines such as `API_TOKEN=...`. **This is a pattern scan and can miss values.** It does not mask personal data, customer records or internal names. Binary output is saved as it is. `--no-redact`, or `"redact_secrets": false` in a config file, turns masking off.
+
+Log files are readable only by you (`0600`). The oldest are deleted when there are more than 20 files or 20 MB; both limits [can be changed](output-hygiene-guide.md#configuration).
+
+## 4. Which settings change on my computer?
+
+`faber-atlas init` runs once per computer. It writes to the AI tools you select, and to no project unless you add `--agents-md`.
+
+| Tool | What changes |
+| :--- | :--- |
+| **Claude Code** | The MCP server in `~/.claude.json`; two marked blocks in `~/.claude/CLAUDE.md`; a permission and hooks in `~/.claude/settings.json`; two agents and one skill under `~/.claude/` |
+| **Antigravity** | The MCP server and a hook in `~/.gemini/config/`; two marked blocks in `~/.gemini/GEMINI.md` |
+| **Cursor** | The MCP server in `~/.cursor/mcp.json` |
+| **Claude Desktop** | The MCP server in `claude_desktop_config.json`, for one project folder |
+| **Codex** | Nothing. `init` prints what to add by hand |
+
+These changes apply to **every project** you open in those tools. Three of them affect what runs without a question:
+
+- **Atlas's MCP tools** are allowed in Claude Code without a prompt. They cannot change your source files or run commands. `--no-allow` leaves this out.
+- **The search hook** in Claude Code adds Atlas matches to searches. When it has a match for the built-in `Grep` tool, it also answers "allow", so that search runs without a prompt. It never approves shell commands. `--no-hooks` leaves out all default hooks.
+- **The output hook** is off unless you add `--output-hook`. It rewrites single shell commands so that they run through Output Hygiene. In Antigravity it also answers "allow" for each command it rewrites. **Do not turn it on there if you rely on Antigravity asking before commands.**
+
+Before you set up:
+
+- `faber-atlas init --preview --details` shows every change and writes nothing.
+- An existing file gets a backup next to it, `<file>.faber-atlas.bak`, with the same permissions. The backup holds whatever the original held, including any keys.
+- A settings file with comments or broken JSON is left alone, and `init` prints what to add by hand.
+
+Exact paths and flags are in the [CLI reference](cli-reference.md#where-init-writes).
+
+## 5. What does it cost?
+
+Atlas is free and calls no model. It does add text to your conversations, and the Scout uses tokens on your account.
+
+**Added text.** These are estimates for a default setup of 0.3.0: characters divided by four. The real count depends on the model.
+
+| Text | When | Estimated tokens |
+| :--- | :--- | ---: |
+| Rules in `~/.claude/CLAUDE.md` | Every Claude Code session | 670 |
+| Rules in `~/.gemini/GEMINI.md` | Every Antigravity session | 1,010 |
+| Descriptions of the 9 MCP tools, with the server's instructions | Every session, in tools that load all descriptions at the start | 1,870 |
+| Matches from the hooks | On a prompt (up to 6 matches) or a search (up to 4 matches) | Varies |
+
+**The Scout.** It uses a cheaper model (`haiku` in Claude Code, `flash` in Antigravity) and is billed like your other usage. In our Claude Code test, total cost with the Scout was 37% lower and the work took about twice as long. In another test, with an already cheap main model, total tokens went up. Both were measured with earlier versions; see [Benchmarks](benchmarks.md). `--no-scout` leaves it out.
+
+Whether Atlas saves you anything depends on your projects. Small repositories and single-file edits gain little. `faber-atlas stats` shows local counts for your own project: sizes and numbers, not your bill.
+
+**Disk and time.** An index is rebuilt only for changed files. On an 848-file app, the first scan took 1.3 seconds and an update 55 milliseconds.
+
+## 6. What remains after removal?
+
+Run `faber-atlas init --undo` **first**, then `npm uninstall -g @fabersep/atlas`.
+
+| Item | After `faber-atlas init --undo` |
+| :--- | :--- |
+| MCP entries, rule blocks, permission, hooks, agents and skill | Removed. Your own entries stay. A file you wrote yourself is kept and named in the output |
+| Settings files that `init` created | Stay, empty or with an empty list |
+| Backups of settings files (`*.faber-atlas.bak`) | Stay. Delete them when you no longer need them |
+| What you added by hand for Codex or Cursor | Stays. For Codex, run `codex mcp remove faber-atlas` |
+| The block from `--agents-md` | Stays. Run `faber-atlas init --undo --agents-md` in that project |
+| `.faber-atlas/` in each project (index, logs, counters) | Stays. Delete the folder; Atlas rebuilds the index if you use it again |
+| `.faber-atlas.json` in a project and `~/.faber/atlas/config.json` | Stay, if you created them |
+| The `faber-atlas` command and npm's cache | Stay, until you remove them with npm |
+| History at your AI provider | Governed by that provider and your account |
+
+Do not delete the whole `~/.faber/` folder: other FaberSEP tools may keep their data there.
+
+## 7. What do teammates get?
+
+Nothing changes for them. The index, the logs and the counters stay on your machine, because `.faber-atlas/` ignores itself in git, and your tool settings are your own. Each person who wants Atlas installs it.
+
+Two things are shared, and only if you commit them: `.faber-atlas.json` (Output Hygiene settings) and the short navigation block that `--agents-md` adds to `AGENTS.md`.
+
+`faber-atlas stats --share` prints a card for you to post. It holds numbers and language names, without paths, names or code. Atlas does not send it anywhere.
+
+## Reporting a problem
+
+Open a [public issue](https://github.com/fabersep/atlas/issues) for ordinary bugs. Use a small made-up example; [Contributing](../CONTRIBUTING.md#report-a-bug) has a short template. Never post index files or saved logs. Report security problems and anything sensitive [privately](https://github.com/fabersep/atlas/security/advisories/new); see the [security policy](../SECURITY.md).

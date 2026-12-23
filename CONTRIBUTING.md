@@ -2,6 +2,24 @@
 
 Improvements to a language pack and new packs are the most welcome contributions.
 
+## Report a bug
+
+Issues are public. Before you post, remove secrets, private code, real file paths, and user and account names. Reproduce the problem with a small made-up example where you can.
+
+[Open an issue](https://github.com/fabersep/atlas/issues) with:
+
+```text
+Version:        (output of `faber-atlas --version`)
+AI tool and OS: (for example: Claude Code on macOS 15, Node.js 22)
+What I ran:     (the command or prompt, with private details replaced)
+Expected:
+What happened:  (the relevant lines only, with paths and names replaced)
+```
+
+Paste only the lines of `faber-atlas doctor` that show the problem. Do not attach files from `.faber-atlas/`: the index holds names and signatures from your code, and saved logs can hold anything a command printed.
+
+**Security problems and anything sensitive:** do not post them in a public issue. [Report them privately](https://github.com/fabersep/atlas/security/advisories/new) instead; see the [security policy](SECURITY.md).
+
 ## A language pack
 
 A pack is one folder, `packs/<id>/`, and one entry in `packs/index.ts`. Nothing else changes.
@@ -26,6 +44,17 @@ A pack is accepted only with fixtures. CI scans each pack's fixture project and 
 npm install
 npm test
 ```
+
+## Try setup safely
+
+`faber-atlas init` changes the settings of your real AI tools, for all projects. Run a local build against a throwaway home folder instead:
+
+```bash
+npm run build
+FABER_USER_HOME="$(mktemp -d)" node dist/src/bin.js init --engine claude-code
+```
+
+The settings it writes start the published package through `npx`, not your checkout.
 
 ## Sign your commits (DCO)
 
