@@ -81,9 +81,11 @@ last_updated: 2026-12-24
 | `AC-59` | `FR-04` | Edge Case | Two imported modules define the same name; a call goes to the module it names | `Pending` | `—` |
 | `AC-60` | `FR-04` | Edge Case | A function imported from an external package links to no project function of that name | `Pending` | `—` |
 | `AC-61` | `FR-04` | Edge Case | A class imported from an external package links to no project class of that name | `Pending` | `—` |
-| `AC-62` | `FR-04` | Edge Case | The same three collisions in TypeScript | `Pending` | `—` |
-| `AC-63` | `FR-04` | Edge Case | A name the imported file does not define, and a call without `via`, keep the old lookup | `Pending` | `—` |
-| `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional `via` and its lock is updated | `Pending` | `—` |
+| `AC-62` | `FR-04` | Edge Case | The same collisions in TypeScript, for a namespace call, a named import and a static class call | `Pending` | `—` |
+| `AC-63` | `FR-04` | Edge Case | A name no imported file defines, and a call without `via`, keep the old lookup | `Pending` | `—` |
+| `AC-65` | `FR-04` | Edge Case | A call through an external or built-in import keeps its boundary node | `Pending` | `—` |
+| `AC-66` | `FR-04` | Edge Case | An unresolved import links to nothing; a found class without the method gives no link; one name in several imported files gives no link | `Pending` | `—` |
+| `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated and the golden files change only by `via` | `Pending` | `—` |
 
 ---
 
@@ -398,7 +400,7 @@ last_updated: 2026-12-24
 #### Scenario AC-59: Two imported modules define the same name; a call goes to the module it names
 - **GIVEN:** A Python project where `a.py` and `b.py` both define `create`, and `use.py` imports both modules and calls `a.create()` and, through `from b import create as make`, `make()`
 - **WHEN:** `flow` runs on the caller and `impact` on each `create`
-- **THEN:** The caller reaches `a.py#create` for the first call and `b.py#create` for the second; neither `create` shows the other call's edge; the output is the same after a rescan
+- **THEN:** The caller reaches `a.py#create` for the first call and `b.py#create` for the second; neither `create` shows the other call's edge; the output is the same after a rescan. The two modules are imported in separate statements (see `AC-66` for one statement)
 
 #### Scenario AC-60: A function imported from an external package links to no project function of that name
 - **GIVEN:** A Python file with `from vendor import render` calling `render()` where `vendor` is not a project module, and a project function `render` in another file
@@ -406,21 +408,31 @@ last_updated: 2026-12-24
 - **THEN:** The caller has no edge to the project `render`; `impact` of it does not list the caller
 
 #### Scenario AC-61: A class imported from an external package links to no project class of that name
-- **GIVEN:** A Python file with `from vendor import Client` calling `Client()`, and a project class `Client` with an `__init__`
-- **WHEN:** `flow` runs on the caller and `impact` on `Client.__init__`
-- **THEN:** The caller has no edge to the project class
+- **GIVEN:** A Python file with `from vendor import Client` calling `Client()` and `Client.connect()`, and a project class `Client` with `__init__` and `connect`
+- **WHEN:** `flow` runs on the caller and `impact` on `Client.__init__` and `Client.connect`
+- **THEN:** The caller has no edge to the project class or its methods
 
 #### Scenario AC-62: The same three collisions in TypeScript
-- **GIVEN:** TypeScript files with two modules that define `create` imported as `import * as a` and `import { create } from './b'`, a call of a function named like a project function imported from an npm package, and a class imported from an npm package named like a project class
+- **GIVEN:** TypeScript files with two modules that define `create` imported as `import * as a` and `import { create } from './b'`, a call of a function named like a project function imported from an npm package, and a static call `Client.connect()` on a class imported from an npm package and named like a project class; and a static call on a class imported from a project file when another project file has a class of that name
 - **WHEN:** `flow` and `impact` run
-- **THEN:** Each call links only to the module it goes through; the two external calls link to no project symbol
+- **THEN:** Each call links only to the module or class it goes through; the external calls link to no project symbol
 
 #### Scenario AC-63: A name the imported file does not define, and a call without `via`, keep the old lookup
-- **GIVEN:** A package whose `__init__` re-exports a function defined in a submodule, imported and called by a user file; and a call from a pack that sets no `via`
+- **GIVEN:** A package whose `__init__` re-exports a function defined in a submodule, imported and called by a user file; and a call from a map without `via`
 - **WHEN:** `flow` runs
 - **THEN:** The re-exported call still links to the function; the call without `via` links as before this change
 
 #### Scenario AC-64: The call-site schema accepts the optional `via` and its lock is updated
 - **GIVEN:** A map whose call sites carry `via`
 - **WHEN:** The map is validated against `schema/ast_code_map.schema.json`
-- **THEN:** It is valid; `via` is not required and `SCHEMA_VERSION` is unchanged; `schema/schema-lock.json` holds the new hash
+- **THEN:** It is valid; an empty `via` is not; `via` is not required and `SCHEMA_VERSION` is unchanged; `schema/schema-lock.json` holds the new hash; the Python and TypeScript golden files differ from before only by `via` fields
+
+#### Scenario AC-65: A call through an external or built-in import keeps its boundary node
+- **GIVEN:** A Python file that calls a function of an imported external package that crosses a boundary, and a project function of the same name
+- **WHEN:** `flow` runs on the caller
+- **THEN:** The caller shows the external boundary node (for example `[http]`) and no edge to the project function
+
+#### Scenario AC-66: An unresolved import links to nothing; a found class without the method gives no link; one name in several imported files gives no link
+- **GIVEN:** (a) a call of a function imported from a module that exists nowhere, and a project function of that name; (b) a call on a class imported from `a.py` whose `Client` lacks the method, while `b.py` has a `Client` with it; (c) `from pkg import a, b` where both modules define `create`, then `a.create()`
+- **WHEN:** `flow` runs on each caller
+- **THEN:** None of the three callers has an edge to the project symbol

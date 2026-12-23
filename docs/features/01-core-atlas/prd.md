@@ -1,7 +1,7 @@
 ---
 id: atlas.feature.01_core_atlas
 type: feature_prd
-status: draft
+status: approved
 last_updated: 2026-12-24
 ---
 
@@ -16,10 +16,11 @@ Provides incremental Tree-sitter repository scanning across 6 language packs (`t
 - **FR-02 (Layered Zoom Map & AST Signals):** Render compact maps at `--zoom 0` (folders + counts + role tags), `--zoom 1` (files + top-level symbols, tests excluded by default), and `--zoom 2` (method-level map with optional `--fields`, `--full`, `--depth`, `--folders`), extracting deterministic entrypoints, thrown exceptions, and closed-vocabulary roles (`http`, `event`, `job`, `db`, `auth`, `ui`, `io`).
 - **FR-03 (Briefs & Token-Budgeted Neighborhoods):** Produce bounded declaration skeletons and folded data shapes (`brief`), and return target files plus surrounding importers/imports within an optional token budget (`neighborhood`).
 - **FR-04 (Execution Flow & Impact):** Trace downstream call, implementation, event, job, and MediatR chains (`flow`) and upstream callers/entrypoints (`impact`) with cycle guards and depth limits. A call site may name the import it goes through (`via`, the specifier of that import as the file states it; a language pack sets it, and only when the file shows the call reaches that import). The graph uses it before any name lookup:
-  - **Project file:** when the import resolves to one or more project files, the function or class is looked up in those files first. A name that collides with the same name in another file never wins over the imported file. If those files do not define the name (for example a package that re-exports it), the lookup goes on as before.
+  - **Project file:** when the import resolves to one or more project files, the function or class is looked up in those files first (a call through a module or namespace looks for a top-level function of the module; a call on a class, or a construction, looks for the class and then its method, also inherited). A name that collides with the same name in another file never wins over the imported file. Only when no file defines the function or the class (for example a package that re-exports it) does the lookup go on as before; a class found in the imported file that lacks the method gives no link. When the import resolves to several files (`from pkg import a, b`) and more than one of them defines the name, the call links to none of them rather than guessing.
   - **External package or built-in:** when the import resolves only to packages or built-ins, the call links to no project function or class, whatever the project defines under that name. A call that crosses a boundary (`[db]`, `[http]`, `[queue]`, `[fs]`) still shows as an external node.
-  - **No `via`, or an import that stays unresolved:** the lookup is unchanged (calling file, imported files, then a project-unique name), so maps from earlier scans and packs that do not set `via` behave as before.
-  - The Python pack sets `via` for a bare call of an imported function, for the construction of an imported class and for a call through an imported module; the TypeScript pack for a bare call of a named import, a call through a namespace import (`import * as m`) and a static call on an imported class. Other packs are unchanged.
+  - **Import that stays unresolved:** when the import resolves to no file, no package and no built-in, the call links to nothing in the project. When it resolves to project files and also to an unresolved target, the project files are used as above.
+  - **No `via`:** the lookup is unchanged (calling file, imported files, then a project-unique name), so maps from earlier scans and packs that do not set `via` behave as before.
+  - The Python pack sets `via` for a bare call of an imported function, for the construction of an imported class, for a static or class method call on an imported class and for a call through an imported module (`import a.b` matches only a call written `a.b.f()`); it keeps its existing rules for what is not a call into the project, so a call that a local function of the same name shadows, or into the standard library, carries no `via`; the TypeScript pack for a bare call of a named import, a call through a namespace import (`import * as m`) and a static call on an imported class. Other packs are unchanged. The scenarios of the Python pack that describe the old name lookup (feature 07, GAP-01 and GAP-02) are updated in the same change.
 - **FR-05 (Hubs & Code Health):** Rank most central files (`hubs`) and evaluate explicit file/function length, nesting depth, duplicate blocks, and import cycles (`health`, `health-compare`).
 - **FR-06 (Stdio MCP Server & Auto-Freshness):** Expose `map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, and `health` over stdio JSON-RPC (`faber-atlas mcp`) with automatic incremental scan before queries (disableable via `--no-fresh`; also available on CLI via `--fresh`).
 - **FR-07 (Versioned Schemas & Pack Contract):** Validate JSON outputs against versioned schemas and allow adding new language packs with golden fixtures without changing core modules.
@@ -32,6 +33,8 @@ All requirements in Feature 01 are verified by the 37 automated tests in `test/`
 - **NG-02:** Following re-exports (`__init__.py`, `export * from`) to the file that defines the name. A name the imported file does not define falls back to the old lookup.
 - **NG-03:** `via` for aliased imports in TypeScript (`import { a as b }`) and for default imports. They keep the old lookup.
 - **NG-04:** Other packs (C#, Dart) are unchanged.
+- **NG-05:** TypeScript shadowing by a local variable or parameter of an imported name. Such a call keeps `via` and links as the name lookup did before.
+- **NG-06:** Telling the names of one `from pkg import a, b` apart; a name defined by more than one of those files links to none.
 
 ## 5. Edge Cases & Failure Modes
 
@@ -40,7 +43,10 @@ All requirements in Feature 01 are verified by the 37 automated tests in `test/`
 | **Two imported modules both define `create`** | `a.create()` links to the `create` of `a` only |
 | **Imported function exists only in an external package; the project has one function of that name** | No link to the project function |
 | **Imported class from an external package; the project has a class of that name** | No link to the project class |
-| **Import resolves to files and an unresolved target** | The file lookup runs first; the old lookup is the fallback |
+| **Import resolves to files and an unresolved target** | The file lookup runs first; the old lookup is the fallback only when no file defines the name |
+| **Imported file defines the class but not the method** | No link; the old lookup does not run |
+| **Imported module is a built-in or standard library module, call crosses a boundary** | No project link; the boundary node stays |
+| **Import resolves to no target** | No project link |
 | **A map written before `via` existed** | Read as before; calls link by the old rules |
 
 ## 6. Decisions & Rejected Alternatives
@@ -48,7 +54,7 @@ All requirements in Feature 01 are verified by the 37 automated tests in `test/`
 | Decision | Rejected option(s) | Reason | Link |
 | :--- | :--- | :--- | :--- |
 | The pack names the import (`via`); the graph resolves it with the file's resolved imports | The pack names the target file itself | Resolution of imports already happens once per scan for every file, also for reused ones, so the target stays right when files are added or removed | `private` |
-| An imported file that lacks the name falls back to the old lookup | No link at all | Re-exports are common; a missing link is a regression, and this case cannot link to a colliding name in another imported file first | `private` |
+| An imported file that lacks the name falls back to the old lookup | No link at all | Re-exports are common and a missing link would be a regression; the old lookup then runs, as it did before this change | `private` |
 
 ## 7. Open Questions & Dependencies
 
@@ -62,3 +68,5 @@ All requirements in Feature 01 are verified by the 37 automated tests in `test/`
 
 | Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | discussion | whole spec | claude-sonnet-5-5 | gemini-4-neon-medium | done | `private` |
+| 2026-12-24 | approval | FR-04 and AC-59 to AC-66 | — | — | approved by the two-model discussion; the owner decides at the pull request | `private` |
