@@ -4,6 +4,8 @@
  * Antigravity (`run_command`).
  */
 
+import { DEFAULT_CHECK_COMMANDS, isCheckCommand } from './config.js';
+
 export const HYGIENE_HOOK_MARK = '@fabersep/atlas hygiene hook';
 export const HYGIENE_HOOK_COMMAND = `npx -y ${HYGIENE_HOOK_MARK}`;
 export const ANTIGRAVITY_HYGIENE_HOOK_KEY = 'faber-atlas-hygiene';
@@ -41,8 +43,13 @@ export interface AntigravityHookInput {
 
 export type HygieneHookInput = BashHookInput & AntigravityHookInput;
 
-/** The hook's stdout: rewritten command payload for Claude Code or Antigravity, or pass-through when untouched. */
-export function hygieneHookOutput(input: HygieneHookInput): string {
+/**
+ * The hook's stdout: rewritten command payload for Claude Code or Antigravity, or pass-through when untouched.
+ * It never answers "allow": Claude Code gets `updatedInput` only, Antigravity gets `overwrite` only. Because it is
+ * not documented that Antigravity still asks before running an overwritten command, Antigravity commands are
+ * rewritten only when they are on the check-command list; everything else is left untouched.
+ */
+export function hygieneHookOutput(input: HygieneHookInput, checkCommands: readonly string[] = DEFAULT_CHECK_COMMANDS): string {
   if (input.tool_name === 'Bash') {
     const command = input.tool_input?.command;
     if (typeof command !== 'string' || !shouldWrap(command)) return '';
@@ -59,12 +66,12 @@ export function hygieneHookOutput(input: HygieneHookInput): string {
       input.toolCall.name !== 'run_command' ||
       input.toolCall.args?.IsDaemon === true ||
       typeof commandLine !== 'string' ||
-      !shouldWrap(commandLine)
+      !shouldWrap(commandLine) ||
+      !isCheckCommand(commandLine.trim().split(/\s+/), checkCommands)
     ) {
       return '{}';
     }
     return JSON.stringify({
-      decision: 'allow',
       overwrite: { CommandLine: `${WRAP_PREFIX}${commandLine.trim()}` },
     });
   }

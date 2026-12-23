@@ -144,7 +144,7 @@ npm install -g @fabersep/atlas
 faber-atlas init --output-hook
 ```
 
-The hook (`faber-atlas hygiene hook`) only wraps a single plain command; it leaves commands containing environment prefixes, `cd ... && ...` chains, pipes, redirects, subshells, interactive tools (`vim`, `ssh`, `less`, etc.), daemon processes (`IsDaemon: true`), or an existing wrapper untouched.
+The hook (`faber-atlas hygiene hook`) only wraps a single plain command; it never approves a command (it only rewrites it), and for Antigravity rewrites only the known check commands (`npm test`, `pytest`, `cargo test`, ...). It leaves commands containing environment prefixes, `cd ... && ...` chains, pipes, redirects, subshells, interactive tools (`vim`, `ssh`, `less`, etc.), daemon processes (`IsDaemon: true`), or an existing wrapper untouched.
 
 ### Manual Setup Snippet (Codex & Cursor)
 
