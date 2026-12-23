@@ -34,3 +34,11 @@ export function stableTopology(topology: Topology): unknown {
 
 export const read = (file: string) => fs.readFileSync(file, 'utf8');
 export const readJson = <T>(file: string): T => JSON.parse(read(file)) as T;
+
+/**
+ * A stand-in for the global `faber-atlas` command that init needs on the PATH (02/AC-36). It lives in a temporary
+ * folder at the front of this process's PATH, so tests that run init, or the CLI, find it.
+ */
+export const FAKE_BIN = fs.mkdtempSync(path.join(os.tmpdir(), 'faber-atlas-bin-'));
+fs.writeFileSync(path.join(FAKE_BIN, 'faber-atlas'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+process.env.PATH = `${FAKE_BIN}${path.delimiter}${process.env.PATH ?? ''}`;

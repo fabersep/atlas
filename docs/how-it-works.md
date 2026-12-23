@@ -93,7 +93,7 @@ See the [Output Hygiene Guide](output-hygiene-guide.md) for examples, configurat
 
 ## Privacy, backups, and undo
 
-- **Atlas sends your code nowhere.** No account, no remote server, no telemetry, and no LLM calls inside Atlas. Your assistant sends Atlas's answers to its own provider, and `npx` asks npm for the current version at each start. See [Trust, privacy and cost](trust-privacy-cost.md).
+- **Atlas sends your code nowhere.** No account, no remote server, no telemetry, and no LLM calls inside Atlas. Your assistant sends Atlas's answers to its own provider. Starting Atlas makes no request: the tools run the global `faber-atlas` command. See [Trust, privacy and cost](trust-privacy-cost.md).
 - **Zero PII in stats:** `faber-atlas stats` and `faber-atlas stats --share` read only numeric/enum counters from `metrics.jsonl` — never file paths, symbol names, code snippets, or command arguments.
 - **Safe setup & clean removal:** every config file `init` edits gets a `<file>.faber-atlas.bak` backup on first write. Files with comments or invalid JSON are never overwritten. `faber-atlas init --undo` removes only what Atlas added.
 
@@ -110,8 +110,8 @@ Atlas's MCP tool descriptions and instructions add an estimated 1,870 tokens to 
 **I work on several projects. Do I run `init` in each one?**
 No. One `faber-atlas init` covers every project on your machine. Each time you open a project, Atlas detects the workspace (via MCP `roots/list`, git root, or the per-call `root` argument) and stores that project's map and logs inside its own `.faber-atlas/` folder. (Claude Desktop has no project folder, so pass `--engine claude-desktop --root <folder>`.)
 
-**Can I run Atlas without installing it globally?**
-Yes. `npx @fabersep/atlas <command>` works for one-off runs, though global installation (`npm install -g @fabersep/atlas`) is recommended so `faber-atlas` is always fast on `PATH` (and required for the opt-in `init --output-hook`).
+**Can I set up Atlas without installing it globally?**
+`faber-atlas init` needs the global command (`npm install -g @fabersep/atlas`): the entries and hooks it writes run `faber-atlas`, never `npx`, which would ask the npm registry for the current version at each start. If the command is missing, init changes nothing and tells you to install it. (`npx @fabersep/atlas <command>` still works for a one-off run of any other command.) Desktop apps such as Cursor, Antigravity and Claude Desktop can have a different `PATH`, so their entries hold the command's absolute path; `faber-atlas doctor` tells you when that path no longer exists, for example after you switch Node versions. Run `faber-atlas init` again to write the new one.
 
 **How do I see what Atlas saves me?**
 Run `faber-atlas stats` inside a project. Add `--share` for an anonymized Markdown card with numbers only.

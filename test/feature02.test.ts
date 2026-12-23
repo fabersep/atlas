@@ -16,7 +16,7 @@ import { appendMetric, metricsPath, readMetrics } from '../src/metrics/log.js';
 import { computeStats, formatShareCard } from '../src/metrics/stats.js';
 import { scan } from '../src/scan/scan.js';
 import { PACKS } from '../packs/index.js';
-import { REPO, tempDir, writeFiles } from './helpers.js';
+import { FAKE_BIN, REPO, tempDir, writeFiles } from './helpers.js';
 
 interface ClaudeJson {
   mcpServers: Record<string, unknown>;
@@ -53,7 +53,7 @@ test('02/AC-02: init applies once for every project, with backup, other servers 
   assert.ok(fs.existsSync(`${claudeCfg}${BACKUP_SUFFIX}`));
   const parsed = JSON.parse(fs.readFileSync(claudeCfg, 'utf8')) as ClaudeJson;
   assert.ok(parsed.mcpServers['faber-memory']);
-  assert.deepEqual(parsed.mcpServers['faber-atlas'], { type: 'stdio', command: 'npx', args: ['-y', '@fabersep/atlas', 'mcp'] });
+  assert.deepEqual(parsed.mcpServers['faber-atlas'], { type: 'stdio', command: 'faber-atlas', args: ['mcp'] });
 
   // The Scout lives in the user's folder; nothing is written into the project.
   const scoutContent = fs.readFileSync(claudeScoutFilePath(home), 'utf8');
@@ -682,7 +682,7 @@ test('02/AC-29: init output is short by default and lists every Atlas change wit
   assert.match(short, /claude-code: 6 files would change/);
   assert.ok(!short.includes('Route first') && short.includes('--details'), short);
   const details = formatInitPlan(res, { details: true });
-  for (const line of ['+ mcpServers.faber-atlas', '+ permissions.allow: mcp__faber-atlas', '+ hooks.PreToolUse: @fabersep/atlas pre-grep']) assert.ok(details.includes(line), details);
+  for (const line of ['+ mcpServers.faber-atlas', '+ permissions.allow: mcp__faber-atlas', '+ hooks.PreToolUse: faber-atlas pre-grep']) assert.ok(details.includes(line), details);
   const report = initReport(res);
   assert.ok(report.plans.every((p) => !('before' in p) && !('after' in p)));
   assert.deepEqual(report.plans[0].changes, ['+ mcpServers.faber-atlas']);
@@ -702,11 +702,12 @@ test('02/AC-29: --details never prints a line the user added inside an Atlas blo
 
 test('02/AC-27: the Antigravity output hook is added when its command only sits under another matcher', () => {
   const home = tempDir();
-  const group = (matcher: string) => ({ matcher, hooks: [{ type: 'command', command: 'npx -y @fabersep/atlas hygiene hook', timeout: 10 }] });
-  writeFiles(home, { '.gemini/config/hooks.json': JSON.stringify({ 'faber-atlas-hygiene': { PreToolUse: [group('other_tool')] } }) });
+  const group = (matcher: string, command: string) => ({ matcher, hooks: [{ type: 'command', command, timeout: 10 }] });
+  const old = 'npx -y @fabersep/atlas hygiene hook';
+  writeFiles(home, { '.gemini/config/hooks.json': JSON.stringify({ 'faber-atlas-hygiene': { PreToolUse: [group('other_tool', old)] } }) });
   planOrApplyInit({ userHome: home, engines: ['antigravity'], outputHook: true });
   const cfg = JSON.parse(fs.readFileSync(path.join(home, '.gemini', 'config', 'hooks.json'), 'utf8')) as Record<string, { PreToolUse: unknown[] }>;
-  assert.deepEqual(cfg['faber-atlas-hygiene'].PreToolUse, [group('other_tool'), group('run_command')]);
+  assert.deepEqual(cfg['faber-atlas-hygiene'].PreToolUse, [group('other_tool', old), group('run_command', `${path.join(FAKE_BIN, 'faber-atlas')} hygiene hook`)]);
 });
 
 test('02/AC-30: --help and options Atlas does not know write nothing', () => {
@@ -739,4 +740,212 @@ test('02/AC-31: the tool picker starts with every detected tool and toggles with
   assert.equal((pressKey(start, { name: 'up' }) as PickerState).cursor, 1);
   assert.equal(pressKey(start, { name: 'return' }), 'confirm');
   for (const key of [{ name: 'q' }, { name: 'escape' }, { name: 'c', ctrl: true }]) assert.equal(pressKey(start, key), 'cancel');
+});
+
+// --- Start through the global command (02/AC-36 to 02/AC-39) ---
+
+const GLOBAL = path.join(FAKE_BIN, 'faber-atlas');
+const NPX_HOOKS = {
+  'pre-grep': 'npx -y @fabersep/atlas pre-grep',
+  'pre-prompt': 'npx -y @fabersep/atlas pre-prompt',
+  'pre-invoke': 'npx -y @fabersep/atlas pre-invoke',
+  'hygiene hook': 'npx -y @fabersep/atlas hygiene hook',
+};
+const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, any>;
+
+/** The home folder an 0.3.0 setup left: every tool starts Atlas through npx, next to the user's own entries and hooks. */
+function oldSetup(): string {
+  const home = tempDir();
+  const npxServer = { command: 'npx', args: ['-y', '@fabersep/atlas', 'mcp'] };
+  const mine = { type: 'command', command: 'my-own-hook' };
+  writeFiles(home, {
+    '.claude.json': JSON.stringify({ mcpServers: { other: { command: 'x' }, 'faber-atlas': { type: 'stdio', ...npxServer } } }),
+    '.gemini/config/mcp_config.json': JSON.stringify({ mcpServers: { 'faber-atlas': npxServer } }),
+    '.cursor/mcp.json': JSON.stringify({ mcpServers: { 'faber-atlas': npxServer } }),
+    '.claude/settings.json': JSON.stringify({
+      permissions: { allow: [CLAUDE_ALLOW_RULE] },
+      hooks: {
+        PreToolUse: [
+          { matcher: 'Grep', hooks: [{ type: 'command', command: NPX_HOOKS['pre-grep'], timeout: 15 }, mine] },
+          { matcher: 'Bash', hooks: [{ type: 'command', command: NPX_HOOKS['hygiene hook'], timeout: 10 }] },
+        ],
+        UserPromptSubmit: [{ hooks: [mine] }, { hooks: [{ type: 'command', command: NPX_HOOKS['pre-prompt'], timeout: 15 }] }],
+      },
+    }),
+    '.gemini/config/hooks.json': JSON.stringify({
+      'faber-atlas': { PreInvocation: [mine, { type: 'command', command: NPX_HOOKS['pre-invoke'], timeout: 15 }] },
+      'faber-atlas-hygiene': { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: NPX_HOOKS['hygiene hook'], timeout: 10 }] }] },
+    }),
+  });
+  return home;
+}
+
+test('02/AC-36: a fresh setup starts Atlas through the global command, never npx', () => {
+  const home = tempDir();
+  for (const dir of ['.claude', '.gemini', '.cursor']) fs.mkdirSync(path.join(home, dir));
+  planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity', 'cursor'], outputHook: true });
+
+  // A terminal tool finds the command on its PATH; a desktop app gets the absolute path, whatever its PATH is.
+  assert.deepEqual(readJson(path.join(home, '.claude.json')).mcpServers['faber-atlas'], { type: 'stdio', command: 'faber-atlas', args: ['mcp'] });
+  for (const file of ['.gemini/config/mcp_config.json', '.cursor/mcp.json']) {
+    assert.deepEqual(readJson(path.join(home, file)).mcpServers['faber-atlas'], { command: GLOBAL, args: ['mcp'] });
+  }
+  const settings = readJson(path.join(home, '.claude', 'settings.json'));
+  const commands = JSON.stringify(settings.hooks);
+  for (const sub of ['pre-grep', 'pre-prompt', 'hygiene hook']) assert.ok(commands.includes(`"faber-atlas ${sub}"`), sub);
+  const agy = readJson(path.join(home, '.gemini', 'config', 'hooks.json'));
+  assert.equal(agy['faber-atlas'].PreInvocation[0].command, `${GLOBAL} pre-invoke`);
+  assert.equal(agy['faber-atlas-hygiene'].PreToolUse[0].hooks[0].command, `${GLOBAL} hygiene hook`);
+
+  for (const file of ['.claude.json', '.gemini/config/mcp_config.json', '.cursor/mcp.json', '.claude/settings.json', '.gemini/config/hooks.json', '.claude/CLAUDE.md', '.gemini/GEMINI.md']) {
+    assert.ok(!/npx/.test(fs.readFileSync(path.join(home, file), 'utf8')), `${file} mentions npx`);
+  }
+  // The Desktop entry keeps --root after the program.
+  const desktop = tempDir();
+  fs.mkdirSync(path.dirname(desktopConfig(desktop)), { recursive: true });
+  planOrApplyInit({ userHome: desktop, engines: ['claude-desktop'], root: tempDir() });
+  const entry = readJson(desktopConfig(desktop)).mcpServers['faber-atlas'];
+  assert.equal(entry.command, GLOBAL);
+  assert.equal(entry.args[0], 'mcp');
+  assert.equal(entry.args[1], '--root');
+
+  // A second setup changes nothing.
+  assert.ok(planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity', 'cursor'], outputHook: true }).plans.every((p) => !p.changed));
+});
+
+test('02/AC-36: a command path with spaces is quoted in hooks and still recognised as Atlas\'s', () => {
+  const spaced = path.join(tempDir(), 'my tools');
+  fs.mkdirSync(spaced);
+  fs.writeFileSync(path.join(spaced, 'faber-atlas'), '#!/bin/sh\n', { mode: 0o755 });
+  const home = tempDir();
+  fs.mkdirSync(path.join(home, '.gemini'));
+  planOrApplyInit({ userHome: home, engines: ['antigravity'], pathEnv: spaced });
+  const hooks = path.join(home, '.gemini', 'config', 'hooks.json');
+  assert.equal(readJson(hooks)['faber-atlas'].PreInvocation[0].command, `"${path.join(spaced, 'faber-atlas')}" pre-invoke`);
+  planOrApplyInit({ userHome: home, engines: ['antigravity'], pathEnv: spaced });
+  assert.equal(readJson(hooks)['faber-atlas'].PreInvocation.length, 1);
+  planOrApplyInit({ userHome: home, engines: ['antigravity'], undo: true });
+  assert.equal(readJson(hooks)['faber-atlas'], undefined);
+});
+
+test('02/AC-37: without the global command, setup stops and changes nothing', () => {
+  const home = oldSetup();
+  const before = snapshot(home);
+  const npxCache = path.join(tempDir(), '_npx', 'abc', 'node_modules', '.bin');
+  fs.mkdirSync(npxCache, { recursive: true });
+  fs.writeFileSync(path.join(npxCache, 'faber-atlas'), '#!/bin/sh\n', { mode: 0o755 });
+  const pathEnv = `${tempDir()}${path.delimiter}${npxCache}`;
+
+  const res = planOrApplyInit({ userHome: home, engines: ['claude-code', 'cursor'], pathEnv });
+  assert.equal(res.missingCommand, true);
+  assert.equal(res.applied, false);
+  assert.deepEqual(res.plans, []);
+  assert.match(res.notes[0], /npm install -g @fabersep\/atlas/);
+  assert.deepEqual(snapshot(home), before);
+
+  const cli = spawnSync(process.execPath, [CLI, 'init', '--engine', 'claude-code'], { cwd: home, encoding: 'utf8', env: { ...process.env, PATH: pathEnv, HOME: home, FABER_USER_HOME: home } });
+  assert.equal(cli.status, 1);
+  assert.match(cli.stderr, /npm install -g @fabersep\/atlas/);
+  assert.deepEqual(snapshot(home), before);
+
+  // Undo only removes entries, so it works without the command.
+  const undo = planOrApplyInit({ userHome: home, engines: ['claude-code'], undo: true, pathEnv });
+  assert.equal(undo.missingCommand, undefined);
+  assert.equal(readJson(path.join(home, '.claude.json')).mcpServers['faber-atlas'], undefined);
+});
+
+test('02/AC-38: running init on 0.3.0 entries replaces them without duplicates and keeps the user\'s own hooks', () => {
+  const home = oldSetup();
+  const options = { userHome: home, engines: ['claude-code', 'antigravity', 'cursor'] as Array<'claude-code' | 'antigravity' | 'cursor'> };
+  planOrApplyInit(options);
+  const mine = { type: 'command', command: 'my-own-hook' };
+  const settings = readJson(path.join(home, '.claude', 'settings.json'));
+  const text = JSON.stringify(settings);
+  assert.ok(!text.includes('npx'));
+  assert.equal(text.split('faber-atlas pre-grep').length - 1, 5, 'one Grep handler and four shell-search handlers');
+  assert.equal(text.split('faber-atlas pre-prompt').length - 1, 1);
+  assert.equal(text.split('faber-atlas hygiene hook').length - 1, 1, 'an installed output hook is upgraded, not dropped');
+  assert.deepEqual(settings.hooks.PreToolUse.filter((g: any) => g.matcher === 'Grep').map((g: any) => g.hooks), [[mine], [{ type: 'command', command: 'faber-atlas pre-grep', timeout: 15 }]]);
+  assert.deepEqual(settings.hooks.UserPromptSubmit[0], { hooks: [mine] });
+  const agy = readJson(path.join(home, '.gemini', 'config', 'hooks.json'));
+  assert.deepEqual(agy['faber-atlas'].PreInvocation, [mine, { type: 'command', command: `${GLOBAL} pre-invoke`, timeout: 15 }]);
+  assert.equal(agy['faber-atlas-hygiene'].PreToolUse.length, 1);
+  assert.equal(readJson(path.join(home, '.claude.json')).mcpServers['faber-atlas'].command, 'faber-atlas');
+  assert.equal(readJson(path.join(home, '.cursor', 'mcp.json')).mcpServers['faber-atlas'].command, GLOBAL);
+  // The details line shows an upgraded hook as updated, not as added.
+  const preview = planOrApplyInit({ ...options, preview: true });
+  assert.ok(preview.plans.every((p) => !p.changed), 'a second run changes nothing');
+
+  planOrApplyInit({ ...options, undo: true });
+  const after = readJson(path.join(home, '.claude', 'settings.json'));
+  assert.ok(!JSON.stringify(after).includes('atlas pre-') && !JSON.stringify(after).includes('hygiene hook'));
+  assert.deepEqual(after.hooks.UserPromptSubmit, [{ hooks: [mine] }]);
+  assert.deepEqual(after.hooks.PreToolUse[0].hooks, [mine]);
+  assert.deepEqual(readJson(path.join(home, '.gemini', 'config', 'hooks.json')), { 'faber-atlas': { PreInvocation: [mine] } });
+});
+
+test('02/AC-38: undo removes the 0.3.0 npx entries and hooks too', () => {
+  const home = oldSetup();
+  const mine = { type: 'command', command: 'my-own-hook' };
+  planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity', 'cursor'], undo: true });
+  assert.equal(readJson(path.join(home, '.claude.json')).mcpServers['faber-atlas'], undefined);
+  assert.ok(readJson(path.join(home, '.claude.json')).mcpServers.other);
+  assert.equal(readJson(path.join(home, '.cursor', 'mcp.json')).mcpServers['faber-atlas'], undefined);
+  const settings = readJson(path.join(home, '.claude', 'settings.json'));
+  assert.ok(!JSON.stringify(settings).includes('@fabersep/atlas'));
+  assert.deepEqual(settings.hooks.PreToolUse[0].hooks, [mine]);
+  assert.deepEqual(settings.hooks.UserPromptSubmit, [{ hooks: [mine] }]);
+  assert.deepEqual(readJson(path.join(home, '.gemini', 'config', 'hooks.json')), { 'faber-atlas': { PreInvocation: [mine] } });
+});
+
+test('02/AC-38: a user\'s own command that only looks like Atlas\'s is not taken for it', async () => {
+  const { isAtlasCommand } = await import('../src/init/command.js');
+  for (const command of ['faber-atlas pre-grep', 'npx -y @fabersep/atlas pre-grep', '/opt/x/bin/faber-atlas pre-grep', '"/a b/faber-atlas" pre-grep', 'faber-atlas pre-grep --x']) {
+    assert.equal(isAtlasCommand(command, 'pre-grep'), true, command);
+  }
+  for (const command of ['my-faber-atlas pre-grep', 'faber-atlas pre-grepper', 'echo faber-atlas-pre-grep', 'my-hook --atlas pre-grep', 'faber-atlas pre-prompt']) {
+    assert.equal(isAtlasCommand(command, 'pre-grep'), false, command);
+  }
+});
+
+test('02/AC-39: doctor reports an npx entry, a missing absolute path and a command that is not on the PATH', () => {
+  const check = (home: string) => runDoctor(tempDir(), undefined, home).checks.find((c) => c.id === 'start-command')!;
+  const old = oldSetup();
+  assert.equal(check(old).status, 'WARN');
+  assert.match(check(old).message, /npx/);
+
+  const home = tempDir();
+  fs.mkdirSync(path.join(home, '.cursor'));
+  planOrApplyInit({ userHome: home, engines: ['cursor', 'claude-code'] });
+  assert.equal(check(home).status, 'PASS');
+  fs.rmSync(GLOBAL);
+  try {
+    // The Cursor entry holds the absolute path, which is gone now.
+    assert.equal(check(home).status, 'FAIL');
+    assert.match(check(home).message, /no longer exists/);
+  } finally {
+    fs.writeFileSync(GLOBAL, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  }
+  const cursor = path.join(home, '.cursor', 'mcp.json');
+  fs.rmSync(cursor);
+  assert.equal(runDoctor(tempDir(), undefined, home).checks.find((c) => c.id === 'start-command')?.status, 'PASS');
+});
+
+test('02/AC-36: starting the server makes no request to the npm registry', async () => {
+  const { createServer } = await import('node:http');
+  let requests = 0;
+  const server = createServer((_req, res) => { requests++; res.statusCode = 500; res.end(); });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  try {
+    const home = tempDir();
+    const run = spawnSync('node', [CLI, 'mcp', '--root', home], {
+      cwd: home, input: '', encoding: 'utf8', timeout: 20000,
+      env: { ...process.env, HOME: home, FABER_USER_HOME: home, npm_config_registry: url, NPM_CONFIG_REGISTRY: url, HTTP_PROXY: url, HTTPS_PROXY: url },
+    });
+    assert.notEqual(run.status, null);
+    assert.equal(requests, 0);
+  } finally {
+    server.close();
+  }
 });

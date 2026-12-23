@@ -112,7 +112,7 @@ Restart your AI tool or open a new chat so it picks up the updated MCP server, h
 
 ## Why you can trust it
 
-- **100% local, zero LLM calls.** No account, no telemetry, and Atlas itself makes no network calls; the `npx` command that starts it asks npm for the current version ([details](docs/trust-privacy-cost.md#1-does-my-code-leave-my-machine)). Same code always produces the same map.
+- **100% local, zero LLM calls.** No account, no telemetry, and Atlas itself makes no network calls, and starting it makes no request: the AI tools run the global `faber-atlas` command, not `npx` ([details](docs/trust-privacy-cost.md#1-does-my-code-leave-my-machine)). Same code always produces the same map.
 - **Zero data loss & streaming secret redaction.** Offloaded logs stay in full on disk (up to 10 MB per run), with known secret patterns redacted in flight before write.
 - **Clean repositories & safe undo.** Only `.faber-atlas/` (self-gitignored) is created per project; every edited user config gets a `.bak` backup and `faber-atlas init --undo` removes only what Atlas added.
 - **Languages:** TypeScript, JavaScript (including React), Dart/Flutter, C#/.NET (`.csproj`, `.sln`), Python (including FastAPI, Flask and Celery), JSON, and YAML, plus the rule and scenario IDs in Markdown specs. Adding a language is one folder — see [Contributing](CONTRIBUTING.md).

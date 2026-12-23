@@ -2,7 +2,7 @@
 
 Read this before you install FaberSEP Atlas or use it on a private repository. It answers seven questions: who can see your code, what Atlas stores, what changes on your machine, what it costs, and what stays behind. It describes version 0.3.0.
 
-**Short answer.** Atlas reads your code on your machine and sends it nowhere: no telemetry, no server, no account, no model calls. Your AI assistant still sends what it reads to its own provider, and that includes Atlas's answers. The setup starts Atlas through `npx`, which asks the npm registry for the current version. Atlas keeps an index and saved command logs inside each project, in a folder that git ignores. Setup changes the settings of the AI tools you select, for every project.
+**Short answer.** Atlas reads your code on your machine and sends it nowhere: no telemetry, no server, no account, no model calls. Your AI assistant still sends what it reads to its own provider, and that includes Atlas's answers. Starting Atlas makes no request: the setup runs the global `faber-atlas` command, not `npx`. Atlas keeps an index and saved command logs inside each project, in a folder that git ignores. Setup changes the settings of the AI tools you select, for every project.
 
 ## The parts at a glance
 
@@ -21,13 +21,7 @@ Read this before you install FaberSEP Atlas or use it on a private repository. I
 
 **Through your assistant, as before.** An Atlas answer becomes part of the conversation, and your assistant sends the conversation to its provider. `investigate` includes excerpts of your source, comments and literal values included. The other tools return names, signatures and line numbers. If a repository must stay in an approved environment, use Atlas only with an assistant that is approved for it.
 
-**npm sees that you start Atlas.** `init` configures the tools to run `npx -y @fabersep/atlas ...`, for the MCP server and for the hooks. We recorded the requests with npm 11.2 (December 2026):
-
-- Each start asks the npm registry which version is current, also when Atlas is installed globally. The request names the package and your npm, Node.js and system version, and contains nothing about your project.
-- When a newer version is published, the next start downloads and runs it **without asking**.
-- When the registry cannot be reached, the version in the npm cache runs.
-
-The command `faber-atlas` from a global install makes no request and changes version only when you update it. If you need a fixed version or no registry requests, skip `init` and add the MCP server by hand with the command `faber-atlas` and the argument `mcp` (see [manual setup](cli-reference.md#manual-mcp-setup-snippets)). You then have no hooks or rules.
+**Starting Atlas makes no request.** `init` configures the tools to run the global `faber-atlas` command, for the MCP server and for the hooks, and stops when that command is missing. A version is only fetched when you install or update the package yourself (`npm install -g @fabersep/atlas`). Earlier versions (0.3.0 and before) wrote `npx -y @fabersep/atlas ...` instead. We recorded the requests of that form with npm 11.2 (December 2026): each start asked the npm registry which version is current, also with a global install, and a newer published version ran **without asking**. Run `faber-atlas init` again to replace those entries; `faber-atlas doctor` warns while one is left. The version you run now changes only when you update it.
 
 ## 2. What does the index store?
 

@@ -11,13 +11,14 @@ import {
   claudeSettingsPath,
   planOrApplyInit,
   PRE_GREP_HOOK_COMMAND,
-  PRE_INVOKE_HOOK_COMMAND,
+  hookCommand,
+  PRE_INVOKE_HOOK_MARK,
 } from '../src/init/init.js';
 import { antigravityRulesPath, renderAntigravityScoutBlock } from '../src/init/scout.js';
 import { MCP_TOOLS, McpHandler, SERVER_INSTRUCTIONS } from '../src/mcp/server.js';
 import { renderSearch, search } from '../src/queries/search.js';
 import { scan } from '../src/scan/scan.js';
-import { REPO, tempDir, writeFiles } from './helpers.js';
+import { FAKE_BIN, REPO, tempDir, writeFiles } from './helpers.js';
 
 const CLI = path.join(REPO, 'dist', 'src', 'cli.js');
 
@@ -286,7 +287,7 @@ test('02/AC-25: Antigravity pre-invoke enriches once per new prompt and init man
   assert.equal(secondInit.plans.find((p) => p.kind === 'hooks')?.changed, false, 'idempotent');
   const afterInit = JSON.parse(fs.readFileSync(hooksFile, 'utf8')) as Record<string, { PreInvocation?: Array<{ command: string }> }>;
   assert.ok('other-hook' in afterInit);
-  assert.equal(afterInit['faber-atlas']?.PreInvocation?.[0]?.command, PRE_INVOKE_HOOK_COMMAND);
+  assert.equal(afterInit['faber-atlas']?.PreInvocation?.[0]?.command, hookCommand(PRE_INVOKE_HOOK_MARK, path.join(FAKE_BIN, 'faber-atlas')));
 
   planOrApplyInit({ engines: ['antigravity'], userHome: home, undo: true, scout: false });
   const afterUndo = JSON.parse(fs.readFileSync(hooksFile, 'utf8')) as Record<string, unknown>;

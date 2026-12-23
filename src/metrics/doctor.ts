@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { searchHookCheck } from '../context/hook-check.js';
+import { startCommandCheck } from '../init/startCheck.js';
 import { hygieneChecks } from '../hygiene/doctor.js';
 import { OutputMissingError, readCodeMap, readTopology } from '../outputs.js';
 import { walk } from '../walk/walk.js';
@@ -149,6 +150,7 @@ export function runDoctor(rootInput: string, outInput?: string, userHome = proce
 
   // 8. Claude Code search hook (Grep and grep/rg shell commands)
   checks.push(searchHookCheck(userHome));
+  checks.push(startCommandCheck(userHome));
 
   return {
     ok: !checks.some((c) => c.status === 'FAIL'),

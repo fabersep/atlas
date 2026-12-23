@@ -54,7 +54,7 @@ npm run build
 FABER_USER_HOME="$(mktemp -d)" node dist/src/bin.js init --engine claude-code
 ```
 
-The settings it writes start the published package through `npx`, not your checkout.
+The settings it writes start the global `faber-atlas` command, so init needs `npm install -g @fabersep/atlas` (or a `faber-atlas` on the `PATH` of your own, for example from `npm link`); they do not start your checkout unless that command points to it.
 
 ## Sign your commits (DCO)
 
