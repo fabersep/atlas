@@ -3,8 +3,8 @@ import type { CallSite } from '../../src/model.js';
 import { dedupeCalls, detectBoundary, isNoiseCall } from '../../src/packs/calls.js';
 import { FUNCTION_KINDS } from '../../src/packs/symbols.js';
 import { basesOf, decoratorsOf, firstParameter, type Found } from './declarations.js';
-import type { Binding } from './imports.js';
-import { isLibraryClass, isProjectImport, knownClass, libraryBoundary, type FileNames } from './names.js';
+import { viaOf, type Binding } from './imports.js';
+import { isLibrary, isLibraryClass, knownClass, libraryBoundary, type FileNames } from './names.js';
 import { isStdlib } from './stdlib.js';
 import { entriesOf, isDottedName, keyword, lastPart, plainString } from './syntax.js';
 import { constructedClass, descendants, localNames, localTypes, ownNodes, type StatedTypes } from './types.js';
@@ -29,7 +29,7 @@ interface Scope {
   isClassMethod: boolean;
 }
 
-const construction = (type: string): Target => ({ receiver: type, receiverType: type, method: '__init__', kind: 'calls' });
+const construction = (type: string, via?: string): Target => ({ receiver: type, receiverType: type, method: '__init__', kind: 'calls', ...(via ? { via } : {}) });
 
 /** A call into a boundary library; `dotted` starts with the library's name. */
 function ofLibrary(dotted: string, method: string): Target | undefined {
@@ -37,17 +37,23 @@ function ofLibrary(dotted: string, method: string): Target | undefined {
   return boundary ? { receiver: dotted.split('.')[0], method, kind: 'calls', boundary } : undefined;
 }
 
-function onType(receiver: string, receiverType: string, method: string): Target {
+function onType(receiver: string, receiverType: string, method: string, via?: string): Target {
   const library = isLibraryClass(receiverType) ? ofLibrary(receiverType, method) : undefined;
   if (library) return library;
   const boundary = detectBoundary('calls', receiver, receiverType, method);
-  return { receiver, receiverType, method, kind: 'calls', ...(boundary ? { boundary } : {}) };
+  return { receiver, receiverType, method, kind: 'calls', ...(boundary ? { boundary } : {}), ...(via ? { via } : {}) };
 }
 
 /** A receiver of unknown type is worth a line only when the call leaves the project. */
 function external(receiver: string, method: string): Target | undefined {
   const boundary = isNoiseCall(receiver, undefined, method, false) ? undefined : detectBoundary('calls', receiver, undefined, method);
   return boundary ? { receiver, method, kind: 'calls', boundary } : undefined;
+}
+
+/** The import a class name stands for, when it is imported rather than defined in the file. */
+function importedVia(name: string, names: FileNames): string | undefined {
+  const binding = names.bindings.get(name);
+  return binding?.name !== undefined && !names.classes.has(name) ? binding.specifier : undefined;
 }
 
 /** `name(...)` */
@@ -59,10 +65,10 @@ function bareCall(name: string, scope: Scope): Target | undefined {
   const library = binding && ofLibrary(binding.module, binding.name ?? name);
   if (library) return library;
   const type = knownClass(name, names);
-  if (type) return construction(type);
+  if (type) return construction(type, importedVia(name, names));
   if (binding) {
     const isElsewhere = !!binding.name && !isStdlib(binding.module) && !names.functions.has(binding.name);
-    return isElsewhere ? { method: binding.name!, kind: 'calls' } : undefined;
+    return isElsewhere ? { method: binding.name!, kind: 'calls', via: binding.specifier } : undefined;
   }
   if (names.functions.has(name)) return { method: name, kind: 'calls' };
   return name === 'open' ? { receiver: 'builtins', method: name, kind: 'calls', boundary: 'fs' } : undefined;
@@ -72,12 +78,14 @@ function bareCall(name: string, scope: Scope): Target | undefined {
 function moduleCall(binding: Binding, receiver: string, method: string, names: FileNames): Target | undefined {
   const library = ofLibrary(binding.module, method);
   if (library) return library;
+  const via = viaOf(binding, receiver);
   const type = knownClass(`${receiver}.${method}`, names);
-  if (type) return construction(type);
+  if (type) return construction(type, via);
   const outside = external(lastPart(receiver), method);
   if (outside) return outside;
-  const isLinkable = isProjectImport(binding, names) && !names.functions.has(method) && !isNoiseCall(receiver, undefined, method, false);
-  return isLinkable ? { method, kind: 'calls' } : undefined;
+  // The flow graph looks in the imported files, and links nothing when the import leads outside the project.
+  const isLinkable = !!via && !isLibrary(binding) && !names.functions.has(method) && !isNoiseCall(receiver, undefined, method, false);
+  return isLinkable ? { method, kind: 'calls', via } : undefined;
 }
 
 /** `variable.method(...)`, `Class.method(...)` or `module.method(...)`. */
@@ -87,7 +95,7 @@ function callOnName(name: string, method: string, scope: Scope): Target | undefi
   if (type) return onType(name, type, method);
   if (scope.locals.has(name)) return external(name, method);
   const known = knownClass(name, scope.names);
-  if (known) return onType(known, known, method);
+  if (known) return onType(known, known, method, importedVia(name, scope.names));
   const binding = scope.names.bindings.get(name);
   return binding ? moduleCall(binding, name, method, scope.names) : external(name, method);
 }
@@ -108,8 +116,8 @@ function callOnAttribute(object: Node, method: string, scope: Scope): Target | u
   const root = object.text.split('.')[0];
   if (scope.locals.has(root)) return external(field, method);
   const type = knownClass(object.text, scope.names);
-  if (type) return onType(type, type, method);
   const binding = scope.names.bindings.get(root);
+  if (type) return onType(type, type, method, binding && viaOf(binding, object.text.split('.').slice(0, -1).join('.')));
   return binding ? moduleCall(binding, object.text, method, scope.names) : external(field, method);
 }
 

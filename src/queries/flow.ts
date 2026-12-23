@@ -261,6 +261,51 @@ class FlowGraph {
     return undefined;
   }
 
+  /** Adds the call edge, and for an interface method the `impl` edges to its implementations. */
+  private linkMethod(from: CallableEntry, container: ContainerEntry, method: CallableEntry, call: CallSite): void {
+    this.addEdge({ from: from.id, to: method.id, kind: 'calls', callLine: call.line, boundary: call.boundary });
+    if (container.symbol.kind !== 'interface') return;
+    for (const impl of this.implsByInterface.get(container.name) ?? []) {
+      const implMethod = this.findMethodOnContainer(impl, call.method);
+      if (implMethod && implMethod.id !== method.id) this.addEdge({ from: method.id, to: implMethod.id, kind: 'impl' });
+    }
+  }
+
+  /** The project files the import named by `via` leads to; `undefined` when the file has no such import (an older map). */
+  private viaFiles(record: FileRecord, via: string): Set<string> | undefined {
+    const refs = record.imports.filter((i) => i.specifier === via);
+    if (!refs.length) return undefined;
+    return new Set(refs.flatMap((i) => (i.kind === 'file' && i.target ? [i.target] : [])));
+  }
+
+  /**
+   * Resolves a call through the import it names. `linked`: an edge was added. `blocked`: the import leads to no project
+   * file, or the imported files do not settle on one target; the call links to no project symbol. `miss`: the imported
+   * files do not define the name, so the name lookup goes on (a re-export).
+   */
+  private resolveVia(from: CallableEntry, call: CallSite, files: Set<string>): 'linked' | 'blocked' | 'miss' {
+    if (files.size === 0) return 'blocked';
+    const className = call.receiverType ?? (call.receiver ? cleanTypeName(call.receiver) : undefined);
+    const containers = className ? [...files].flatMap((f) => this.containersByFileAndName.get(`${f}#${className}`) ?? []) : [];
+    let targets: Array<{ container?: ContainerEntry; method: CallableEntry }>;
+    if (containers.length) {
+      targets = containers.flatMap((container) => {
+        const method = this.findMethodOnContainer(container, call.method);
+        return method ? [{ container, method }] : [];
+      });
+    } else if (call.receiverType) {
+      return 'miss';
+    } else {
+      targets = [...files].flatMap((f) => this.callables.get(`${f}#${call.method}`) ?? []).map((method) => ({ method }));
+      if (!targets.length) return 'miss';
+    }
+    if (targets.length !== 1 || targets[0].method.id === from.id) return 'blocked';
+    const { container, method } = targets[0];
+    if (container) this.linkMethod(from, container, method, call);
+    else this.addEdge({ from: from.id, to: method.id, kind: 'calls', callLine: call.line, boundary: call.boundary });
+    return 'linked';
+  }
+
   private resolveCallSite(from: CallableEntry, call: CallSite): void {
     // 1. Virtual async/indirect bridges: events, jobs, MediatR
     if (call.kind === 'emits' && call.targetKey) {
@@ -288,6 +333,20 @@ class FlowGraph {
       return;
     }
 
+    // 2a. A call through a named import: the imported files first, never a project symbol for an external import
+    const viaFiles = call.via ? this.viaFiles(from.record, call.via) : undefined;
+    if (viaFiles) {
+      const outcome = this.resolveVia(from, call, viaFiles);
+      if (outcome === 'linked') return;
+      if (outcome === 'blocked') {
+        if (call.boundary) {
+          const vid = this.ensureVirtual(`ext:${call.boundary}:${call.callee}`, `${call.callee}()`, call.boundary);
+          this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary });
+        }
+        return;
+      }
+    }
+
     // 2. Direct member call: resolve receiverType (local, inherited field, or static class name)
     if (call.receiver) {
       const ownerContainer = from.owner ? this.containersByFileAndName.get(`${from.file}#${from.owner}`) : undefined;
@@ -302,16 +361,7 @@ class FlowGraph {
         if (targetContainer) {
           const targetMethod = this.findMethodOnContainer(targetContainer, call.method);
           if (targetMethod && targetMethod.id !== from.id) {
-            this.addEdge({ from: from.id, to: targetMethod.id, kind: 'calls', callLine: call.line, boundary: call.boundary });
-            // Follow `implements` edges when calling an interface method
-            if (targetContainer.symbol.kind === 'interface') {
-              for (const impl of this.implsByInterface.get(targetContainer.name) ?? []) {
-                const implMethod = this.findMethodOnContainer(impl, call.method);
-                if (implMethod && implMethod.id !== targetMethod.id) {
-                  this.addEdge({ from: targetMethod.id, to: implMethod.id, kind: 'impl' });
-                }
-              }
-            }
+            this.linkMethod(from, targetContainer, targetMethod, call);
             return;
           }
         }

@@ -3,7 +3,7 @@ id: feature.python_pack.prd
 type: prd
 feature: python_pack
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # Python Language Pack — Product Requirements Document (PRD)
@@ -145,8 +145,8 @@ flowchart TD
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **GAP-01** | The shared flow graph links by name, as for every language, and a pack cannot change that. (a) A function call looks in the calling file, then in all files it imports, then for a project-unique name: with `a` and `b` both imported and both defining `create`, `a.create()` can link to the one in `b`; a function imported from an external package can link to the only project function with that name. (b) A class name is looked up in the calling file, then in imported files, then anywhere: `Client()` from an external package can link to the constructor or method of the only project class named `Client`. (c) Inherited methods are searched depth first. (d) Job names are compared without punctuation, and tasks with the same function name in different modules are all linked. | Wrong extra links in flow and impact when names collide. A module-aware call target in the shared graph would remove them; proposed as separate work | `Open` |
-| **GAP-02** | Calls through an absolute import of a module that lies outside the importing file's own folders (`from shop import services` in a script next to `src/`) produce no link when the function is called through the module. | Missing link, never a wrong one | `Open` |
+| **GAP-01** | The shared flow graph links by name, as for every language, and a pack cannot change that. (a) A function call looks in the calling file, then in all files it imports, then for a project-unique name: with `a` and `b` both imported and both defining `create`, `a.create()` can link to the one in `b`; a function imported from an external package can link to the only project function with that name. (b) A class name is looked up in the calling file, then in imported files, then anywhere: `Client()` from an external package can link to the constructor or method of the only project class named `Client`. (c) Inherited methods are searched depth first. (d) Job names are compared without punctuation, and tasks with the same function name in different modules are all linked. | Wrong extra links in flow and impact when names collide. Parts (a) and (b) are fixed for calls through an import (a call site names its import, see feature 01 FR-04); parts (c) and (d), and a typed receiver of an imported class, still link by name | `Open` |
+| **GAP-02** | Calls through an absolute import of a module that lies outside the importing file's own folders (`from shop import services` in a script next to `src/`) produce no link when the function is called through the module. | Missing link, never a wrong one | `Closed`: the call site names the import (feature 01 FR-04), tested for the `from shop import services` form |
 
 ---
 

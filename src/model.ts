@@ -31,6 +31,8 @@ export interface CallSite {
   targetKey?: string;
   /** External boundary tag if the call hits DB, HTTP, queue, or filesystem. */
   boundary?: ExternalBoundary;
+  /** The specifier of the import statement (`ImportRef.specifier`) this call goes through, set by a pack only when the file shows it. */
+  via?: string;
 }
 
 /** One declaration. Containers (class, interface, enum, mixin, extension) hold their members. */

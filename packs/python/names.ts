@@ -31,12 +31,7 @@ export function libraryBoundary(dotted: string): ExternalBoundary | undefined {
   return Object.hasOwn(LIBRARY_BOUNDARY, library) ? LIBRARY_BOUNDARY[library] : undefined;
 }
 
-const isLibrary = ({ module }: Binding) => !module.startsWith('.') && isStdlib(module);
-
-/** Whether an import certainly names project code: it is relative, or starts with a folder the file sits in. */
-export function isProjectImport(binding: Binding, names: FileNames): boolean {
-  return !isLibrary(binding) && (binding.module.startsWith('.') || names.folders.has(binding.module.split('.')[0]));
-}
+export const isLibrary = ({ module }: Binding) => !module.startsWith('.') && isStdlib(module);
 
 /**
  * The class a name or dotted name stands for, under its original name: defined here, or imported from outside the

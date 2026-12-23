@@ -76,13 +76,15 @@
               "callee": "build_report",
               "line": 10,
               "method": "build_report",
-              "kind": "calls"
+              "kind": "calls",
+              "via": "..missing_reports:build_report"
             },
             {
               "callee": "abort",
               "line": 10,
               "method": "abort",
-              "kind": "calls"
+              "kind": "calls",
+              "via": "flask:Blueprint,abort"
             }
           ],
           "nesting": 0
@@ -146,7 +148,8 @@
               "receiver": "OrderService",
               "receiverType": "OrderService",
               "method": "__init__",
-              "kind": "calls"
+              "kind": "calls",
+              "via": "..services.orders:OrderService"
             },
             {
               "callee": "OrderRepository",
@@ -154,7 +157,8 @@
               "receiver": "OrderRepository",
               "receiverType": "OrderRepository",
               "method": "__init__",
-              "kind": "calls"
+              "kind": "calls",
+              "via": "shop.services.repository:OrderRepository"
             },
             {
               "callee": "service.place",
@@ -357,7 +361,8 @@
               "receiver": "Charge",
               "receiverType": "Charge",
               "method": "create",
-              "kind": "calls"
+              "kind": "calls",
+              "via": "stripe"
             }
           ],
           "nesting": 0
@@ -822,7 +827,8 @@
                   "callee": "pricing.order_total",
                   "line": 18,
                   "method": "order_total",
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": ".:pricing"
                 },
                 {
                   "callee": "queue_receipt.delay",
@@ -997,7 +1003,8 @@
                   "receiver": "Order",
                   "receiverType": "Order",
                   "method": "__init__",
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": "..models:Order"
                 }
               ],
               "nesting": 0
@@ -1029,7 +1036,8 @@
                   "receiver": "OrderNotFound",
                   "receiverType": "OrderNotFound",
                   "method": "__init__",
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": "..errors:OrderNotFound"
                 }
               ],
               "nesting": 1
@@ -1173,6 +1181,15 @@
           "exported": true,
           "lineStart": 4,
           "lineEnd": 5,
+          "calls": [
+            {
+              "callee": "pricing.order_total",
+              "line": 5,
+              "method": "order_total",
+              "kind": "calls",
+              "via": "shop.services:pricing"
+            }
+          ],
           "nesting": 0
         }
       ],
@@ -1231,7 +1248,8 @@
               "callee": "banner",
               "line": 8,
               "method": "banner",
-              "kind": "calls"
+              "kind": "calls",
+              "via": "helpers:banner"
             }
           ],
           "nesting": 0

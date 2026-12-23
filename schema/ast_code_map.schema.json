@@ -146,7 +146,8 @@
         "line": { "type": "integer", "minimum": 1 },
         "kind": { "enum": ["calls", "emits", "queues", "sends"] },
         "targetKey": { "type": "string" },
-        "boundary": { "enum": ["db", "http", "queue", "fs"] }
+        "boundary": { "enum": ["db", "http", "queue", "fs"] },
+        "via": { "type": "string", "minLength": 1 }
       }
     },
     "import": {

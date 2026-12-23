@@ -113,7 +113,8 @@
               "callee": "orderRoutes",
               "method": "orderRoutes",
               "line": 11,
-              "kind": "calls"
+              "kind": "calls",
+              "via": "./routes/orderRoutes"
             }
           ]
         }
@@ -343,7 +344,8 @@
                   "callee": "validateOrder",
                   "method": "validateOrder",
                   "line": 23,
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": "../orders/validation"
                 },
                 {
                   "callee": "this.fail",
@@ -636,7 +638,8 @@
                   "method": "existsSync",
                   "line": 33,
                   "kind": "calls",
-                  "boundary": "fs"
+                  "boundary": "fs",
+                  "via": "node:fs"
                 }
               ]
             }
@@ -732,7 +735,8 @@
               "callee": "createApp",
               "method": "createApp",
               "line": 7,
-              "kind": "calls"
+              "kind": "calls",
+              "via": "./app"
             },
             {
               "callee": "app.listen",
@@ -1077,13 +1081,15 @@
                   "receiver": "Result",
                   "method": "fail",
                   "line": 22,
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": "../shared/result"
                 },
                 {
                   "callee": "randomUUID",
                   "method": "randomUUID",
                   "line": 23,
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": "node:crypto"
                 },
                 {
                   "callee": "this.repository.save",
@@ -1106,7 +1112,8 @@
                   "receiver": "Result",
                   "method": "ok",
                   "line": 26,
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": "../shared/result"
                 }
               ]
             }
@@ -1373,7 +1380,8 @@
               "callee": "Router",
               "method": "Router",
               "line": 6,
-              "kind": "calls"
+              "kind": "calls",
+              "via": "express"
             },
             {
               "callee": "router.get",

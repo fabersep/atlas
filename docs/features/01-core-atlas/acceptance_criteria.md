@@ -78,14 +78,14 @@ last_updated: 2026-12-24
 | `AC-56` | `FR-07` | Error Handling | A schema changes only with a new version or a reviewed lock update | `Verified` | `test/schemas.test.ts`, `CIN-06: a schema changes` |
 | `AC-57` | `FR-07` | Happy Path | Every pack has fixtures and its outputs equal the golden files | `Verified` | `test/packs.test.ts`, `CIN-10` |
 | `AC-58` | `FR-07` | Happy Path | A new language is added through the pack contract | `Verified` | `test/packs.test.ts`, `CIN-11` |
-| `AC-59` | `FR-04` | Edge Case | Two imported modules define the same name; a call goes to the module it names | `Pending` | `—` |
-| `AC-60` | `FR-04` | Edge Case | A function imported from an external package links to no project function of that name | `Pending` | `—` |
-| `AC-61` | `FR-04` | Edge Case | A class imported from an external package links to no project class of that name | `Pending` | `—` |
-| `AC-62` | `FR-04` | Edge Case | The same collisions in TypeScript, for a namespace call, a named import and a static class call | `Pending` | `—` |
-| `AC-63` | `FR-04` | Edge Case | A name no imported file defines, and a call without `via`, keep the old lookup | `Pending` | `—` |
-| `AC-65` | `FR-04` | Edge Case | A call through an external or built-in import keeps its boundary node | `Pending` | `—` |
-| `AC-66` | `FR-04` | Edge Case | An unresolved import links to nothing; a found class without the method gives no link; one name in several imported files gives no link | `Pending` | `—` |
-| `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated and the golden files change only by `via` | `Pending` | `—` |
+| `AC-59` | `FR-04` | Edge Case | Two imported modules define the same name; a call goes to the module it names | `Verified` | `test/via.test.ts`, `01/AC-59` |
+| `AC-60` | `FR-04` | Edge Case | A function imported from an external package links to no project function of that name | `Verified` | `test/via.test.ts`, `01/AC-60, 01/AC-65` |
+| `AC-61` | `FR-04` | Edge Case | A class imported from an external package links to no project class of that name | `Verified` | `test/via.test.ts`, `01/AC-61` |
+| `AC-62` | `FR-04` | Edge Case | The same collisions in TypeScript, for a namespace call, a named import and a static class call | `Verified` | `test/via.test.ts`, `01/AC-62` |
+| `AC-63` | `FR-04` | Edge Case | A name no imported file defines, and a call without `via`, keep the old lookup | `Verified` | `test/via.test.ts`, `01/AC-63` |
+| `AC-65` | `FR-04` | Edge Case | A call through an external or built-in import keeps its boundary node | `Verified` | `test/via.test.ts`, `01/AC-60, 01/AC-65` |
+| `AC-66` | `FR-04` | Edge Case | An unresolved import links to nothing; a found class without the method gives no link; one name in several imported files gives no link | `Verified` | `test/via.test.ts`, `01/AC-66` |
+| `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated and the golden files change only by `via` | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
 
 ---
 
@@ -425,7 +425,7 @@ last_updated: 2026-12-24
 #### Scenario AC-64: The call-site schema accepts the optional `via` and its lock is updated
 - **GIVEN:** A map whose call sites carry `via`
 - **WHEN:** The map is validated against `schema/ast_code_map.schema.json`
-- **THEN:** It is valid; an empty `via` is not; `via` is not required and `SCHEMA_VERSION` is unchanged; `schema/schema-lock.json` holds the new hash; the Python and TypeScript golden files differ from before only by `via` fields
+- **THEN:** It is valid; an empty `via` is not; `via` is not required and `SCHEMA_VERSION` is unchanged; `schema/schema-lock.json` holds the new hash; the Python and TypeScript golden files differ from before only by `via` fields and the calls a `via` now makes visible (a call through an imported module that was dropped before)
 
 #### Scenario AC-65: A call through an external or built-in import keeps its boundary node
 - **GIVEN:** A Python file that calls a function of an imported external package that crosses a boundary, and a project function of the same name
