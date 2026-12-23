@@ -19,12 +19,17 @@ const flowText = (map: CodeMap, symbol: string) => renderFlow(flow(map, symbol))
 const impactText = (map: CodeMap, symbol: string) => renderFlow(impact(map, symbol));
 const reaches = (map: CodeMap, from: string) => flowText(map, from).split('\n').slice(1).join('\n');
 
-test('01/AC-59 a Python call goes to the module it names', async () => {
-  const map = await project({
+test('01/AC-59 a Python call goes to the module it names, also after a rescan', async () => {
+  const root = tempDir();
+  writeFiles(root, {
     'a.py': 'def create(): pass\n',
     'b.py': 'def create(): pass\n',
     'use.py': 'import a\nfrom b import create as make\ndef first():\n    a.create()\ndef second():\n    make()\n',
   });
+  const out = path.join(tempDir(), 'out');
+  const before = flowText((await scan({ root, out, packs: PACKS })).map, 'first');
+  const map = (await scan({ root, out, packs: PACKS })).map;
+  assert.equal(flowText(map, 'first'), before);
   assert.match(reaches(map, 'first'), /create \(a\.py/);
   assert.ok(!reaches(map, 'first').includes('b.py'));
   assert.match(reaches(map, 'second'), /create \(b\.py/);
@@ -36,11 +41,32 @@ test('01/AC-60, 01/AC-65 a Python function imported from a package links to no p
   const map = await project({
     'mine.py': 'def render(): pass\ndef get(): pass\n',
     'use.py': 'from vendor import render\nimport vendor\nfrom vendor import get\ndef run():\n    render()\n    vendor.render()\n',
-    'db.py': 'import psycopg2\nfrom psycopg2 import connect\ndef open_db():\n    connect()\n',
   });
   assert.equal(reaches(map, 'run'), '');
   assert.ok(!impactText(map, 'mine.py#render').includes('run'));
-  assert.match(reaches(map, 'open_db'), /connect\(\) \[db\]/);
+});
+
+test('01/AC-65 a call through a built-in import keeps its boundary and links to no project function', async () => {
+  const map = await project({
+    'mine.ts': 'export function readFile() {}\n',
+    'use.ts': "import * as fs from 'node:fs';\nexport function load() { fs.readFile('x'); }\n",
+  });
+  assert.match(reaches(map, 'load'), /readFile\(\) \[fs\]/);
+  assert.ok(!reaches(map, 'load').includes('mine.ts'));
+});
+
+test('01/AC-62 a named import never links to a top-level function of the module', async () => {
+  const map = await project({ 'b.ts': 'export { Repo } from "./impl";\nexport function lookup() {}\n', 'impl.ts': 'export class Repo {}\n', 'use.ts': "import { Repo } from './b';\nexport function run() { Repo.lookup(); }\n" });
+  assert.equal(reaches(map, 'run'), '');
+});
+
+test('01/AC-60 dotted imports under one package keep their own module', async () => {
+  const map = await project({
+    'pkg/__init__.py': '', 'pkg/a.py': 'def create(): pass\n', 'pkg/b.py': 'def create(): pass\n',
+    'use.py': 'import pkg.a\nimport pkg.b\ndef first():\n    pkg.a.create()\ndef second():\n    pkg.b.create()\n',
+  });
+  assert.match(reaches(map, 'first'), /create \(pkg\/a\.py/);
+  assert.match(reaches(map, 'second'), /create \(pkg\/b\.py/);
 });
 
 test('01/AC-61 a Python class imported from a package links to no project class', async () => {
@@ -97,7 +123,7 @@ test('01/AC-66 an unresolved import, a class without the method and one name in 
     'a.py': 'class Client:\n    def other(self): pass\ndef create(): pass\n',
     'b.py': 'class Client:\n    def connect(self): pass\ndef create(): pass\n',
     'only.py': 'def helper(): pass\n',
-    'use.py': 'from missing import helper\nfrom a import Client\nfrom a import create\n\ndef unresolved():\n    helper()\ndef lacking():\n    Client.connect()\n',
+    'use.py': 'from .missing import helper\nfrom a import Client\nfrom a import create\n\ndef unresolved():\n    helper()\ndef lacking():\n    Client.connect()\n',
     'many.py': 'from . import a, b\ndef both():\n    a.create()\n',
   });
   assert.equal(reaches(map, 'unresolved'), '');

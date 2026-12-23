@@ -1079,6 +1079,7 @@
                 {
                   "callee": "Result.fail",
                   "receiver": "Result",
+                  "receiverType": "Result",
                   "method": "fail",
                   "line": 22,
                   "kind": "calls",
@@ -1110,6 +1111,7 @@
                 {
                   "callee": "Result.ok",
                   "receiver": "Result",
+                  "receiverType": "Result",
                   "method": "ok",
                   "line": 26,
                   "kind": "calls",
