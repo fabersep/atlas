@@ -4,7 +4,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Tests](https://github.com/fabersep/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/fabersep/atlas/actions/workflows/ci.yml)
 
-**Keep your AI coding assistant's context small, fast, and accurate.** FaberSEP Atlas gives it a local structural map of your codebase (**Code Discovery**) and keeps long test, build, and CLI logs out of the chat (**Output Hygiene**) — with zero network calls and zero LLM calls.
+**Keep your AI coding assistant's context small, fast, and accurate.** FaberSEP Atlas gives it a local structural map of your codebase (**Code Discovery**) and keeps long test, build, and CLI logs out of the chat (**Output Hygiene**) — it runs on your machine, sends your code nowhere and calls no model.
 
 <p align="center">
   <img src="docs/assets/how-it-works.svg" alt="Without Atlas an assistant needs many search and read steps to answer a code question; with Atlas one call returns the whole call chain." width="920">
@@ -58,6 +58,8 @@ See the [Output Hygiene guide](docs/output-hygiene-guide.md) for Preview Card fo
 
 ## Get started
 
+**Before you install:** `init` changes the settings of the AI tools you select, for all your projects, and Atlas keeps an index of your code inside each project. [Trust, privacy and cost](docs/trust-privacy-cost.md) explains who can read what, what it costs and what stays after removal.
+
 You need **Node.js 20+**.
 
 ```bash
@@ -110,8 +112,8 @@ Restart your AI tool or open a new chat so it picks up the updated MCP server, h
 
 ## Why you can trust it
 
-- **100% local, zero LLM calls.** No account, no telemetry, no network calls. Same code always produces the same map.
-- **Zero data loss & streaming secret redaction.** Offloaded logs stay in full on disk with secrets redacted in flight before write.
+- **100% local, zero LLM calls.** No account, no telemetry, and Atlas itself makes no network calls; the `npx` command that starts it asks npm for the current version ([details](docs/trust-privacy-cost.md#1-does-my-code-leave-my-machine)). Same code always produces the same map.
+- **Zero data loss & streaming secret redaction.** Offloaded logs stay in full on disk (up to 10 MB per run), with known secret patterns redacted in flight before write.
 - **Clean repositories & safe undo.** Only `.faber-atlas/` (self-gitignored) is created per project; every edited user config gets a `.bak` backup and `faber-atlas init --undo` removes only what Atlas added.
 - **Languages:** TypeScript, JavaScript (including React), Dart/Flutter, C#/.NET (`.csproj`, `.sln`), Python (including FastAPI, Flask and Celery), JSON, and YAML, plus the rule and scenario IDs in Markdown specs. Adding a language is one folder — see [Contributing](CONTRIBUTING.md).
 - **Works with:** Claude Code, Antigravity, Cursor, Codex, and Claude Desktop.
@@ -121,6 +123,7 @@ Restart your AI tool or open a new chat so it picks up the updated MCP server, h
 ## Learn more
 
 - **[How it works](docs/how-it-works.md):** step-by-step walkthrough of Code Discovery, Output Hygiene, file locations, privacy, and common questions.
+- **[Trust, privacy and cost](docs/trust-privacy-cost.md):** what Atlas stores, who can read it, what it costs, and what stays after removal.
 - **[Output Hygiene guide](docs/output-hygiene-guide.md):** 3-layer workflow, Preview Cards, `.faber-atlas.json` config, and opt-in auto-wrap hook.
 - **[Scout guide](docs/scout-guide.md):** choosing Scout models and effort tiers, and when to use or skip Scout.
 - **[Benchmarks](docs/benchmarks.md):** full tables, methodology, and raw result links across Claude Code and Antigravity.

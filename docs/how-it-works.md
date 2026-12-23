@@ -93,7 +93,7 @@ See the [Output Hygiene Guide](output-hygiene-guide.md) for examples, configurat
 
 ## Privacy, backups, and undo
 
-- **Nothing leaves your machine.** No account, no remote server, no telemetry, and no LLM calls inside Atlas.
+- **Atlas sends your code nowhere.** No account, no remote server, no telemetry, and no LLM calls inside Atlas. Your assistant sends Atlas's answers to its own provider, and `npx` asks npm for the current version at each start. See [Trust, privacy and cost](trust-privacy-cost.md).
 - **Zero PII in stats:** `faber-atlas stats` and `faber-atlas stats --share` read only numeric/enum counters from `metrics.jsonl` — never file paths, symbol names, code snippets, or command arguments.
 - **Safe setup & clean removal:** every config file `init` edits gets a `<file>.faber-atlas.bak` backup on first write. Files with comments or invalid JSON are never overwritten. `faber-atlas init --undo` removes only what Atlas added.
 
@@ -105,7 +105,7 @@ See the [Output Hygiene Guide](output-hygiene-guide.md) for examples, configurat
 In Claude Code, no: `init` adds Atlas's read-only MCP tools to `permissions.allow` (`--no-allow` skips this). In Antigravity, choose "Always allow" the first time it asks.
 
 **How much context overhead does Atlas add?**
-Atlas's MCP tool descriptions add about 1,200 tokens to a chat. Output Hygiene is CLI-only and adds zero MCP tool definitions.
+Atlas's MCP tool descriptions and instructions add an estimated 1,870 tokens to a chat, in tools that load them all at the start; the rules `init` installs come on top ([details](trust-privacy-cost.md#5-what-does-it-cost)). Output Hygiene is CLI-only and adds zero MCP tool definitions.
 
 **I work on several projects. Do I run `init` in each one?**
 No. One `faber-atlas init` covers every project on your machine. Each time you open a project, Atlas detects the workspace (via MCP `roots/list`, git root, or the per-call `root` argument) and stores that project's map and logs inside its own `.faber-atlas/` folder. (Claude Desktop has no project folder, so pass `--engine claude-desktop --root <folder>`.)
