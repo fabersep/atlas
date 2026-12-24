@@ -138,7 +138,7 @@ test('02/AC-32 & 02/AC-27: setup upgrades an older Grep-only hook once, undo kee
     assert.equal(warn?.status, 'WARN');
 
     const preview = planOrApplyInit({ userHome: home, engines: ['claude-code'], scout: false, preview: true });
-    assert.ok(formatInitPlan(preview, { details: true }).includes('~ hooks.PreToolUse: @fabersep/atlas pre-grep'));
+    assert.ok(formatInitPlan(preview, { details: true }).includes('~ hooks.PreToolUse: faber-atlas pre-grep'));
 
     for (let i = 0; i < 2; i++) planOrApplyInit({ userHome: home, engines: ['claude-code'], scout: false });
     const groups = (JSON.parse(fs.readFileSync(settings, 'utf8')) as { hooks: { PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }> } }).hooks.PreToolUse;
@@ -170,7 +170,7 @@ test('02/AC-34: Codex config is never touched; setup and undo print the exact co
   for (const undo of [false, true]) {
     const res = planOrApplyInit({ userHome: home, engines: ['codex'], undo });
     const shown = `${formatInitPlan(res, { details: true })}${JSON.stringify(initReport(res))}`;
-    assert.ok(shown.includes(undo ? 'codex mcp remove faber-atlas' : 'codex mcp add faber-atlas -- npx -y @fabersep/atlas mcp'), shown);
+    assert.ok(shown.includes(undo ? 'codex mcp remove faber-atlas' : 'codex mcp add faber-atlas -- faber-atlas mcp'), shown);
     assert.ok(undo || shown.includes('[mcp_servers.faber-atlas]'), shown);
     assert.ok(!shown.includes('synthetic-token-value'));
   }

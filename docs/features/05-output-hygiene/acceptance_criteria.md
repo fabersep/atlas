@@ -3,7 +3,7 @@ id: feature.output_hygiene.acceptance_criteria
 type: acceptance_criteria
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # Output Hygiene — Acceptance Criteria (BDD)
@@ -59,6 +59,7 @@ last_updated: 2026-12-22
 | `AC-41` | `FR-04` | Error Handling | Explicit `max_capture_mb > max_total_mb` fails fast naming both keys without running the command | `Passing` |
 | `AC-42` | `FR-04` | Happy Path | Built-in multi-token `check_commands` defaults match `cargo test` and colon-suffixed `npm run test:unit` | `Passing` |
 | `AC-43` | `FR-01` | Edge Case | Running in the home directory with no Git repo prints in-memory Preview Card + warning and creates no `~/.faber-atlas/` | `Passing` |
+| `AC-46` | `FR-07` | Edge Case | The opt-in hook and the Codex/Cursor rules text start Atlas through the global command only; an installed hook with the `npx` form is upgraded, and undo removes both forms | `Passing` |
 
 ---
 
@@ -267,11 +268,23 @@ last_updated: 2026-12-22
 - **GIVEN:** Claude Code or Antigravity initialized with `faber-atlas init --output-hook`
 - **WHEN:** The hook inspects `npm test`, `faber-atlas hygiene run -- npm test`, `FOO=1 npm test`, `cd apps/web && npm test`, `cat a.txt | grep foo > out.txt`, and (for Antigravity) a `run_command` with `IsDaemon: true`
 - **THEN:** Only `npm test` is wrapped as `faber-atlas hygiene run -- npm test` (`updatedInput.command` for Claude Code `Bash`, `overwrite.CommandLine` for Antigravity `run_command`); all other commands pass through untouched
+- **AND:** The hook output never contains a `decision` or `permissionDecision` (see `AC-45`)
+
+#### Scenario AC-45: The opt-in hook never approves a command, and Antigravity rewrites only check commands
+- **GIVEN:** The opt-in hook is installed for Claude Code or Antigravity
+- **WHEN:** The hook inspects `npm test` and `rm -rf build` as an Antigravity `run_command`, and `npm test` as a Claude Code `Bash` call
+- **THEN:** `npm test` is rewritten (`overwrite.CommandLine` or `updatedInput.command`) with no `decision` and no `permissionDecision`; `rm -rf build` and every other command that is not on the check-command list (`isCheckCommand`, including entries from the user's config) is answered `{}` for Antigravity, so the tool asks about it as it would without the hook
 
 #### Scenario AC-44: Turn-start hooks inject a fresh hygiene reminder when hygiene rules are installed
 - **GIVEN:** `~/.gemini/GEMINI.md` or `~/.claude/CLAUDE.md` contains the `faber-atlas-hygiene` managed block
 - **WHEN:** `faber-atlas pre-invoke` (Antigravity) or `faber-atlas pre-prompt` (Claude Code) runs on a new user turn
 - **THEN:** The injected context includes a single-sentence reminder to wrap verbose single commands with `faber-atlas hygiene run -- <cmd>` (staying on one line when Scout routing is active), and omits the reminder when the hygiene block is absent
+
+#### Scenario AC-46: The hook and the rules text use the global command, never `npx`
+- **GIVEN:** A Claude Code or Antigravity setup whose opt-in hook runs `npx -y @fabersep/atlas hygiene hook` (0.3.0), and the global `faber-atlas` command on the `PATH`
+- **WHEN:** The user runs `faber-atlas init`, then `faber-atlas init --undo`
+- **THEN:** The hook becomes `faber-atlas hygiene hook` (Claude Code) or the absolute start paths (`02/AC-40`) followed by `hygiene hook` (Antigravity), also without `--output-hook` (an installed hook is only brought up to date, never added), exactly once; a user's command under another matcher stays as it is; undo removes the hook in either form and keeps the user's own commands
+- **AND:** The Output Hygiene rules text printed for Codex and Cursor names only `faber-atlas hygiene run -- <command>`, with no `npx` fallback
 
 ---
 

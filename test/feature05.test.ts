@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { preInvokeEnrich } from '../src/context/pre-invoke.js';
 import { prePromptEnrich } from '../src/context/pre-prompt.js';
-import { HYGIENE_HOOK_REMINDER } from '../src/hygiene/assets.js';
+import { HYGIENE_HOOK_REMINDER, manualHygieneNote } from '../src/hygiene/assets.js';
 import { HygieneConfigError, loadHygieneConfig } from '../src/hygiene/config.js';
 import { ANTIGRAVITY_HYGIENE_HOOK_KEY, hygieneHookOutput, shouldWrap } from '../src/hygiene/hook.js';
 import { logScoutPath, quietTestsSkillPath } from '../src/hygiene/initPlans.js';
@@ -459,10 +459,23 @@ test('05/AC-34: the opt-in hook wraps only plain commands (Claude Code Bash & An
   const out = JSON.parse(hygieneHookOutput({ tool_name: 'Bash', tool_input: { command: 'npm test', description: 'run tests' } }));
   assert.deepEqual(out.hookSpecificOutput.updatedInput, { command: 'faber-atlas hygiene run -- npm test', description: 'run tests' });
 
-  const agy = JSON.parse(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: 'npm --prefix /repo test', WaitMsBeforeAsync: 10000 } } }));
-  assert.deepEqual(agy, { decision: 'allow', overwrite: { CommandLine: 'faber-atlas hygiene run -- npm --prefix /repo test' } });
+  const agy = JSON.parse(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test', WaitMsBeforeAsync: 10000 } } }));
+  assert.deepEqual(agy, { overwrite: { CommandLine: 'faber-atlas hygiene run -- npm test' } }, 'no decision: the tool still decides whether to ask');
+  // Antigravity: a plain command off the check list is left untouched and never approved.
+  for (const cmd of ['rm -rf build', 'npm --prefix /repo test', 'curl https://example.com']) {
+    assert.equal(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } }), '{}', cmd);
+  }
+  assert.equal(JSON.stringify(JSON.parse(hygieneHookOutput({ tool_name: 'Bash', tool_input: { command: 'npm test' } }))).includes('allow'), false);
   assert.equal(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: 'npm run dev', IsDaemon: true } } }), '{}');
   assert.equal(hygieneHookOutput({ toolCall: { name: 'read_file', args: { Path: '/tmp/a.txt' } } }), '{}');
+});
+
+test('05/AC-45: the Antigravity hook rewrites only commands on the given check-command list and never approves', () => {
+  const agy = (cmd: string, list?: readonly string[]) =>
+    hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } }, list);
+  assert.deepEqual(JSON.parse(agy('make verify', ['make verify'])), { overwrite: { CommandLine: 'faber-atlas hygiene run -- make verify' } });
+  assert.equal(agy('npm test', ['make verify']), '{}');
+  assert.equal(agy('make verify'), '{}', 'a command outside the built-in list is left alone');
 });
 
 test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine without the hook, and undo removes everything', () => {
@@ -502,7 +515,7 @@ test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine with
   assert.match(skill, /Detect.*Propose.*wait for the user's yes before editing/s);
 
   planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity'], outputHook: true });
-  assert.ok(fs.readFileSync(settings, 'utf8').includes('@fabersep/atlas hygiene hook'));
+  assert.ok(fs.readFileSync(settings, 'utf8').includes('faber-atlas hygiene hook'));
   const agyWithHook = JSON.parse(fs.readFileSync(agyHooks, 'utf8'));
   assert.ok(agyWithHook['faber-atlas']?.PreInvocation);
   assert.equal(agyWithHook[ANTIGRAVITY_HYGIENE_HOOK_KEY]?.PreToolUse?.[0]?.matcher, 'run_command');
@@ -753,4 +766,10 @@ test('05/init: F-7, F-8, OQ-1 undo restores backups, and preserves unmanaged fil
   assert.deepEqual(after.hooks.PreToolUse, [
     { matcher: 'Bash', hooks: [{ type: 'command', command: 'my-user-bash-guard' }] },
   ]);
+});
+
+test('05/AC-46: the rules text for Codex and Cursor names no npx fallback', () => {
+  assert.ok(!manualHygieneNote('codex').includes('npx'));
+  assert.ok(!manualHygieneNote('cursor').includes('npx'));
+  assert.ok(manualHygieneNote('codex').includes('faber-atlas hygiene run --'));
 });

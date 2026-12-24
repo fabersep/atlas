@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { isAtlasCommand } from './command.js';
 
 /**
  * What init owns in the user's folders, shared by every setup feature: whole files carry a marker, hook commands
@@ -70,18 +71,32 @@ export function managedFileEdit(filePath: string, before: string | null, content
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-const isMarkedHook = (h: unknown, mark: string): boolean => isObject(h) && typeof h.command === 'string' && h.command.includes(mark);
+/** `mark` is the Atlas command a hook runs (`pre-grep`, `hygiene hook`); its older `npx` form counts as well. */
+export const isMarkedHook = (h: unknown, mark: string): boolean => isObject(h) && typeof h.command === 'string' && isAtlasCommand(h.command, mark);
 
 export const hasHook = (groups: unknown[], mark: string): boolean =>
   groups.some((g) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some((h) => isMarkedHook(h, mark)));
 
 /** Atlas's own handlers in the groups, with what decides when each runs: the group's matcher and the handler's `if`. */
-export function markedHooks(groups: unknown[], mark: string): Array<{ matcher: string; condition: string }> {
+export function markedHooks(groups: unknown[], mark: string): Array<{ matcher: string; condition: string; command: string }> {
   return groups.flatMap((g) => {
     if (!isObject(g) || !Array.isArray(g.hooks)) return [];
     const matcher = String(g.matcher ?? '');
-    return g.hooks.filter((h) => isMarkedHook(h, mark)).map((h: Record<string, unknown>) => ({ matcher, condition: String(h.if ?? '') }));
+    return g.hooks.filter((h) => isMarkedHook(h, mark)).map((h: Record<string, unknown>) => ({ matcher, condition: String(h.if ?? ''), command: String(h.command) }));
   });
+}
+
+/** Whether every Atlas handler for `mark` in the groups is `command`, and there is exactly one: nothing outdated or doubled. */
+export function hasExactHook(groups: unknown[], mark: string, command: string): boolean {
+  const found = markedHooks(groups, mark);
+  return found.length === 1 && found[0].command === command;
+}
+
+/** Whether any string inside a parsed config is a command that runs `faber-atlas <sub>`. */
+export function anyAtlasCommand(value: unknown, sub: string): boolean {
+  if (typeof value === 'string') return isAtlasCommand(value, sub);
+  if (Array.isArray(value)) return value.some((v) => anyAtlasCommand(v, sub));
+  return isObject(value) && Object.values(value).some((v) => anyAtlasCommand(v, sub));
 }
 
 /** Hook groups without Atlas's own command; other commands in the same group stay, a group left empty goes. */

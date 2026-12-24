@@ -83,7 +83,7 @@ const USAGE = `Usage: faber-atlas <command> [options]   (--version prints the ve
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
   init [--engine <name>]... [--scout-model <m>] [--scout-effort <low|medium|high>] [--no-scout] [--no-rules] [--no-allow] [--no-hooks] [--output-hook] [--agents-md] [--root <folder>] [--preview | --undo] [--details] [--yes] [--json]
-        One-time setup for every project: the MCP server and a read-only Scout for the AI tools found on
+        One-time setup (needs the global command: npm install -g @fabersep/atlas) for every project: the MCP server and a read-only Scout for the AI tools found on
         this machine (or each --engine). Claude Desktop maps one project folder: --root, else the current one.
         In a terminal you pick the tools first (--yes skips that). Applies directly (with .faber-atlas.bak
         backups); --preview writes nothing, --undo removes what Atlas added, --details lists every change.
@@ -408,6 +408,10 @@ async function main(argv: string[]): Promise<number> {
         preview,
         undo,
       });
+      if (result.missingCommand) {
+        console.error(`init: ${result.notes[0]}`);
+        return 1;
+      }
       if (args.flags.has('json')) console.log(JSON.stringify(initReport(result), null, 2));
       else console.log(formatInitPlan(result, { details: args.flags.has('details') }));
       return 0;

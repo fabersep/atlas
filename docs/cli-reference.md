@@ -109,7 +109,7 @@ Every edited file gets a `<file>.faber-atlas.bak` copy the first time (same perm
 
 ## Manual MCP Setup Snippets
 
-If you prefer configuring MCP manually instead of running `faber-atlas init` (assumes `npm install -g @fabersep/atlas`; replace `faber-atlas` with `npx -y @fabersep/atlas` if not installed globally):
+If you prefer configuring MCP manually instead of running `faber-atlas init` (assumes `npm install -g @fabersep/atlas`; `init` itself needs that global command and stops with a clear message when it is missing):
 
 **Claude Code**
 ```bash
