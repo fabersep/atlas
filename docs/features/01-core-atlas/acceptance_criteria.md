@@ -83,9 +83,14 @@ last_updated: 2026-12-24
 | `AC-61` | `FR-04` | Edge Case | A class imported from an external package links to no project class of that name | `Verified` | `test/via.test.ts`, `01/AC-61` |
 | `AC-62` | `FR-04` | Edge Case | The same collisions in TypeScript, for a namespace call, a named import and a static class call | `Verified` | `test/via.test.ts`, `01/AC-62` |
 | `AC-63` | `FR-04` | Edge Case | A name no imported file defines, and a call without `via`, keep the old lookup | `Verified` | `test/via.test.ts`, `01/AC-63` |
-| `AC-65` | `FR-04` | Edge Case | A call through an external or built-in import keeps its boundary node | `Verified` | `test/via.test.ts`, `01/AC-60` and `01/AC-65` |
+| `AC-65` | `FR-04` | Edge Case | A call through an external or built-in import keeps its boundary node | `Verified` | `test/via.test.ts`, `01/AC-65` |
 | `AC-66` | `FR-04` | Edge Case | An unresolved import links to nothing; a found class without the method gives no link; one name in several imported files gives no link | `Verified` | `test/via.test.ts`, `01/AC-66` |
-| `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated and the golden files change only by `via` | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
+| `AC-67` | `FR-04` | Edge Case | An import inside a Python function counts only in that function | `Verified` | `test/via.test.ts`, `01/AC-67` |
+| `AC-68` | `FR-04` | Edge Case | A method of an imported Python object links to no function; a function of an imported submodule does | `Verified` | `test/via.test.ts`, `01/AC-68` |
+| `AC-69` | `FR-04` | Edge Case | A TypeScript call through a package of the project itself keeps the name lookup; an external package links to nothing | `Verified` | `test/via.test.ts`, `01/AC-69` |
+| `AC-70` | `FR-04` | Edge Case | An alias of the nearest `tsconfig.json` leads to its file, also through a relative `extends` | `Verified` | `test/via.test.ts`, `01/AC-70` |
+| `AC-71` | `FR-04` | Edge Case | A Python import of a sibling package of the project keeps the name lookup | `Verified` | `test/via.test.ts`, `01/AC-71` |
+| `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated; the golden files change only by `via`, `binds`, the `receiverType` of a static call on a named import and calls that `via` makes visible | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
 
 ---
 
@@ -425,7 +430,7 @@ last_updated: 2026-12-24
 #### Scenario AC-64: The call-site schema accepts the optional `via` and its lock is updated
 - **GIVEN:** A map whose call sites carry `via`
 - **WHEN:** The map is validated against `schema/ast_code_map.schema.json`
-- **THEN:** It is valid; an empty `via` is not; `via` is not required and `SCHEMA_VERSION` is unchanged; `schema/schema-lock.json` holds the new hash; the Python and TypeScript golden files differ from before only by `via` fields and the calls a `via` now makes visible (a call through an imported module that was dropped before)
+- **THEN:** It is valid; an empty `via` is not; `via` is not required and `SCHEMA_VERSION` is unchanged; `schema/schema-lock.json` holds the new hash; the Python and TypeScript golden files differ from before only by `via` and `binds` fields, the `receiverType` of a static call on a named import (`Result.ok()`), and the calls a `via` now makes visible (a call through an imported module that was dropped before)
 
 #### Scenario AC-65: A call through an external or built-in import keeps its boundary node
 - **GIVEN:** A Python file that calls a function of an imported external package that crosses a boundary, and a project function of the same name
@@ -436,3 +441,28 @@ last_updated: 2026-12-24
 - **GIVEN:** (a) a call of a function imported from a module that exists nowhere, and a project function of that name; (b) a call on a class imported from `a.py` whose `Client` lacks the method, while `b.py` has a `Client` with it; (c) `from pkg import a, b` where both modules define `create`, then `a.create()`
 - **WHEN:** `flow` runs on each caller
 - **THEN:** None of the three callers has an edge to the project symbol
+
+#### Scenario AC-67: An import inside a Python function counts only in that function
+- **GIVEN:** A Python file with `from a import create` at module level, a function that imports `create` from `b`, a function that imports it from an external package, a nested function inside one that imports it from `b`, and a constructor that imports and constructs a class of `a` for a field
+- **WHEN:** `flow` runs on each function
+- **THEN:** The function without an own import reaches `a.py#create`; the function that imports from `b` and the nested one reach `b.py#create`; the one with the external import reaches nothing; a call on the field reaches the method of the class in `a.py`
+
+#### Scenario AC-68: A method of an imported Python object links to no function; a function of an imported submodule does
+- **GIVEN:** `client`, a variable of `app/services.py` and of `app/client.py`; functions `render` and `send` in those files and `refresh` in another one; callers inside and outside the package that import `client` and call `client.render()`, `client.refresh()` or `client.send()`; a caller with `from app import tools` and `tools.refresh()`; a caller that imports `client` and `render` in one statement; and a caller that gets `tools` through `app/services.py`
+- **WHEN:** `flow` runs on each caller
+- **THEN:** No call on `client` links to a function; `tools.refresh()` links to `app/tools.py#refresh`, also when `app/services.py` passes the module on; the plain call `render()` links to its function
+
+#### Scenario AC-69: A TypeScript call through a package of the project itself keeps the name lookup
+- **GIVEN:** A repository with the packages `@org/shared` and `@org/api`; a file of `@org/api` that imports a function and a class from `@org/shared` and a function from the npm package `vendor`; and a project function with the name of that external function
+- **WHEN:** `impact` runs on the function and on the static method of `@org/shared`, and `flow` on the caller of the external function
+- **THEN:** `impact` lists the caller in `@org/api` for both; the external call links to nothing; the import of `@org/shared` is a package marked `own`, the one of `vendor` is not
+
+#### Scenario AC-70: An alias of the nearest `tsconfig.json` leads to its file
+- **GIVEN:** Two packages that both use `@/util`, one with `paths` in its own `tsconfig.json`, one that gets them through a chain of relative `extends`; a third package without a config below a root `tsconfig.json` with an alias; `paths` entries `*` and one into `node_modules`; an exact entry next to longer specifiers, two patterns that both match, folders with a broken or an odd `tsconfig.json`, and a manifest that can no longer be read at a rescan
+- **WHEN:** A scan and `flow` run
+- **THEN:** Each call reaches the function of its own package, the third one the file of the root alias; an alias without a file is unresolved; packages that only match `*` or `node_modules` stay packages; the exact entry matches only its own specifier and the more specific pattern wins; the scan does not stop at a broken or unreadable file
+
+#### Scenario AC-71: A Python import of a sibling package keeps the name lookup
+- **GIVEN:** A package `shared` in another folder of the repository that is not above the importing file, a caller that imports a function and an object from it, and a file `stripe.py` inside a package next to a caller that imports the external `stripe`
+- **WHEN:** `impact` runs on the function and `flow` on the callers
+- **THEN:** `impact` lists the caller of the function; the method call on the object and the call of the external `stripe` link to nothing

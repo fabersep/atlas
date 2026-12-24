@@ -1,4 +1,4 @@
-import type { CallKind, CallSite, CodeMap, ExternalBoundary, FileRecord, SymbolNode } from '../model.js';
+import type { CallKind, CallSite, CodeMap, ExternalBoundary, FileRecord, ImportRef, SymbolNode } from '../model.js';
 import { cleanTypeName, fieldTypeMap } from '../packs/calls.js';
 import { CONTAINER_KINDS, FUNCTION_KINDS } from '../packs/symbols.js';
 import { coverageNote } from './coverage.js';
@@ -271,11 +271,20 @@ class FlowGraph {
     }
   }
 
-  /** The project files the import named by `via` leads to; `undefined` when the file has no such import (an older map). */
-  private viaFiles(record: FileRecord, via: string): Set<string> | undefined {
+  /**
+   * The project files the import named by `via` leads to; `undefined` when the name lookup has to answer: the file has no
+   * such import (an older map), or the import names a package of the project itself.
+   * A file imported for the names it binds counts only for a call of such a name: `client.render()` after
+   * `from services import client` is a call on an object, not of a function `render` in `services`.
+   */
+  private viaFiles(record: FileRecord, via: string, call: CallSite): Set<string> | undefined {
     const refs = record.imports.filter((i) => i.specifier === via);
-    if (!refs.length) return undefined;
-    return new Set(refs.flatMap((i) => (i.kind === 'file' && i.target ? [i.target] : [])));
+    // A dotted call without a receiver goes through a module or an object, and by name alone nobody can tell which.
+    const isByName = !!call.receiver || !call.callee.includes('.');
+    if (!refs.length || (isByName && refs.some((i) => i.own))) return undefined;
+    const called = call.receiverType ?? call.method;
+    const counts = ({ binds }: ImportRef) => !binds || (isByName && binds.includes(called));
+    return new Set(refs.flatMap((i) => (i.kind === 'file' && i.target && counts(i) ? [i.target] : [])));
   }
 
   /**
@@ -285,7 +294,7 @@ class FlowGraph {
    */
   private resolveVia(from: CallableEntry, call: CallSite, files: Set<string>): 'linked' | 'blocked' | 'miss' {
     if (files.size === 0) return 'blocked';
-    const className = call.receiverType ?? (call.receiver ? cleanTypeName(call.receiver) : undefined);
+    const className = call.receiverType;
     const containers = className ? [...files].flatMap((f) => this.containersByFileAndName.get(`${f}#${className}`) ?? []) : [];
     let targets: Array<{ container?: ContainerEntry; method: CallableEntry }>;
     if (containers.length) {
@@ -334,7 +343,7 @@ class FlowGraph {
     }
 
     // 2a. A call through a named import: the imported files first, never a project symbol for an external import
-    const viaFiles = call.via ? this.viaFiles(from.record, call.via) : undefined;
+    const viaFiles = call.via ? this.viaFiles(from.record, call.via, call) : undefined;
     if (viaFiles) {
       const outcome = this.resolveVia(from, call, viaFiles);
       if (outcome === 'linked') return;

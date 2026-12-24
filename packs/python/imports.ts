@@ -60,9 +60,9 @@ export function rawImportsOf(statement: Node): RawImport[] {
   return [{ specifier: `${module}:${isStar ? '*' : names.join(',')}`, ...rest }];
 }
 
-/** The names the file's import statements bind; `import a.b` binds `a`. */
-export function bindingsOf(statements: Node[]): Map<string, Binding> {
-  const bindings = new Map<string, Binding>();
+/** The names import statements bind, added to those of the scope around them; `import a.b` binds `a`. */
+export function bindingsOf(statements: Node[], outer?: Map<string, Binding>): Map<string, Binding> {
+  const bindings = new Map(outer);
   for (const statement of statements) {
     const [first] = rawImportsOf(statement);
     for (const { name, alias } of importedNames(statement)) {

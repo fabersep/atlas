@@ -4,7 +4,7 @@ import { dedupeCalls, detectBoundary, isNoiseCall } from '../../src/packs/calls.
 import { FUNCTION_KINDS } from '../../src/packs/symbols.js';
 import { basesOf, decoratorsOf, firstParameter, type Found } from './declarations.js';
 import { viaOf, type Binding } from './imports.js';
-import { isLibrary, isLibraryClass, knownClass, libraryBoundary, type FileNames } from './names.js';
+import { isLibrary, isLibraryClass, knownClass, libraryBoundary, namesIn, type FileNames } from './names.js';
 import { isStdlib } from './stdlib.js';
 import { entriesOf, isDottedName, keyword, lastPart, plainString } from './syntax.js';
 import { constructedClass, descendants, localNames, localTypes, ownNodes, type StatedTypes } from './types.js';
@@ -159,7 +159,8 @@ function targetOf(call: Node, scope: Scope): Target | undefined {
   return object.type === 'call' ? callOnCall(object, method, scope) : undefined;
 }
 
-function scopeFor({ node, owner }: Found, names: FileNames, fields: Map<number, StatedTypes>): Scope {
+function scopeFor({ node, owner }: Found, fileNames: FileNames, fields: Map<number, StatedTypes>): Scope {
+  const names = namesIn(node, fileNames);
   const decorators = decoratorsOf(node).map((d) => d.text);
   const ownFields = owner && fields.get(owner.id);
   return {
@@ -173,9 +174,11 @@ function scopeFor({ node, owner }: Found, names: FileNames, fields: Map<number, 
 /** The scope of a nested function: its own names hide those around it. */
 function nestedScope(fn: Node, outer: Scope): Scope {
   const own = localNames(fn);
-  const types = localTypes(fn, outer.names);
+  const names = namesIn(fn, outer.names);
+  const types = localTypes(fn, names);
   return {
     ...outer,
+    names,
     locals: new Set([...outer.locals, ...own]),
     types: { get: (name) => (own.has(name) ? types : outer.types).get(name) },
     ...(outer.self && own.has(outer.self) ? { self: undefined } : {}),

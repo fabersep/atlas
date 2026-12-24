@@ -74,8 +74,12 @@ export interface ImportRef {
   kind: ImportKind;
   /** The project file it resolves to (`kind: file`). */
   target?: string;
+  /** The imported names the target file binds itself, when the import takes those names and not the whole file. */
+  binds?: string[];
   /** The package name (`kind: package`), for the dependency audit. */
   package?: string;
+  /** The package is the project's own (`kind: package`): the scan holds its code, but the import names no file of it. */
+  own?: true;
 }
 
 export interface DeclaredDependency {

@@ -1,7 +1,7 @@
 ---
 id: atlas.feature.01_core_atlas
 type: feature_prd
-status: approved
+status: in_review
 last_updated: 2026-12-24
 ---
 
@@ -18,9 +18,10 @@ Provides incremental Tree-sitter repository scanning across 6 language packs (`t
 - **FR-04 (Execution Flow & Impact):** Trace downstream call, implementation, event, job, and MediatR chains (`flow`) and upstream callers/entrypoints (`impact`) with cycle guards and depth limits. A call site may name the import it goes through (`via`, the specifier of that import as the file states it; a language pack sets it, and only when the file shows the call reaches that import). The graph uses it before any name lookup:
   - **Project file:** when the import resolves to one or more project files, the function or class is looked up in those files first (a call through a module or namespace looks for a top-level function of the module; a call on a class, or a construction, looks for the class and then its method, also inherited). A name that collides with the same name in another file never wins over the imported file. Only when no file defines the function or the class (for example a package that re-exports it) does the lookup go on as before; a class found in the imported file that lacks the method gives no link. When the import resolves to several files (`from pkg import a, b`) and more than one of them defines the name, the call links to none of them rather than guessing.
   - **External package or built-in:** when the import resolves only to packages or built-ins, the call links to no project function or class, whatever the project defines under that name. A call that crosses a boundary (`[db]`, `[http]`, `[queue]`, `[fs]`) still shows as an external node.
+  - **The project's own code behind a package name:** an import that resolves to no file is external only when nothing in the scan shows otherwise. When it names a package that a scanned `package.json` declares as its own name, or a Python module or package that exists elsewhere in the scan, the call keeps the old name lookup (the resolved import is marked `own`). The TypeScript pack reads `paths` and `baseUrl` from the nearest `tsconfig.json` or `jsconfig.json` above the importing file, also through a relative `extends`, so an alias leads to its file. An entry without `*` stands for exactly that specifier; among patterns the one with the longest text before the `*` counts.
   - **Import that stays unresolved:** when the import resolves to no file, no package and no built-in, the call links to nothing in the project. When it resolves to project files and also to an unresolved target, the project files are used as above.
   - **No `via`:** the lookup is unchanged (calling file, imported files, then a project-unique name), so maps from earlier scans and packs that do not set `via` behave as before.
-  - The Python pack sets `via` for a bare call of an imported function, for the construction of an imported class, for a static or class method call on an imported class and for a call through an imported module (`import a.b` matches only a call written `a.b.f()`); it keeps its existing rules for what is not a call into the project, so a call that a local function of the same name shadows, or into the standard library, carries no `via`; the TypeScript pack for a bare call of a named import, a call through a namespace import (`import * as m`) and a static call on an imported class. Other packs are unchanged. The scenarios of the Python pack that describe the old name lookup (feature 07, GAP-01 and GAP-02) are updated in the same change.
+  - The Python pack sets `via` for a bare call of an imported function, for the construction of an imported class, for a static or class method call on an imported class and for a call through an imported module (`import a.b` matches only a call written `a.b.f()`); it keeps its existing rules for what is not a call into the project, so a call that a local function of the same name shadows, or into the standard library, carries no `via`. An import inside a function counts only in that function and hides the module's import of the same name there. A name that the imported file binds itself (`from services import client`, where `client` is a variable of `services`) is no module: a method call on it links to no function, while a module that the file only passes on (`from . import tools`) still counts as that module. The resolved import lists the names the file binds (`binds`). The TypeScript pack sets `via` for a bare call of a named import, a call through a namespace import (`import * as m`) and a static call on an imported class. Other packs are unchanged. The scenarios of the Python pack that describe the old name lookup (feature 07, GAP-01 and GAP-02) are updated in the same change.
 - **FR-05 (Hubs & Code Health):** Rank most central files (`hubs`) and evaluate explicit file/function length, nesting depth, duplicate blocks, and import cycles (`health`, `health-compare`).
 - **FR-06 (Stdio MCP Server & Auto-Freshness):** Expose `map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, and `health` over stdio JSON-RPC (`faber-atlas mcp`) with automatic incremental scan before queries (disableable via `--no-fresh`; also available on CLI via `--fresh`).
 - **FR-07 (Versioned Schemas & Pack Contract):** Validate JSON outputs against versioned schemas and allow adding new language packs with golden fixtures without changing core modules.
@@ -46,7 +47,10 @@ All requirements in Feature 01 are verified by the 37 automated tests in `test/`
 | **Import resolves to files and an unresolved target** | The file lookup runs first; the old lookup is the fallback only when no file defines the name |
 | **Imported file defines the class but not the method** | No link; the old lookup does not run |
 | **Imported module is a built-in or standard library module, call crosses a boundary** | No project link; the boundary node stays |
+| **Import of a workspace package of the same repository** | The old name lookup; equal names in several packages can still give a wrong or a missing link |
 | **Import resolves to no target** | No project link |
+| **The same name imported at module level and inside a function** | The function uses its own import, every other function the one of the module |
+| **Method call on an imported Python object** | No link to a function, whatever function has that name |
 | **A map written before `via` existed** | Read as before; calls link by the old rules |
 
 ## 6. Decisions & Rejected Alternatives
@@ -60,6 +64,7 @@ All requirements in Feature 01 are verified by the 37 automated tests in `test/`
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
+| **OQ-02** | A `tsconfig.json` that extends a config of a package, or that only lists `references` to the configs with the aliases, gives no alias. Default: later work | Such aliases still count as external | `Open` |
 | **OQ-01** | Should typed receivers (an annotation naming an imported class) also carry `via`? Default: no, later work | Fewer wrong links for typed receivers | `Open` |
 
 ## 8. Review & Approval Record
@@ -70,3 +75,4 @@ All requirements in Feature 01 are verified by the 37 automated tests in `test/`
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-24 | discussion | whole spec | claude-sonnet-5-5 | gemini-4-neon-medium | done | `private` |
 | 2026-12-24 | approval | FR-04 and AC-59 to AC-66 | — | — | approved by the two-model discussion; the owner decides at the pull request | `private` |
+| 2026-12-24 | approval | FR-04, the project's own code behind a package name (AC-69 to AC-71) | — | — | approved by the owner | `private` |

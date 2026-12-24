@@ -35,7 +35,11 @@
           "specifier": ".models:Order,OrderStatus",
           "line": 2,
           "kind": "file",
-          "target": "src/shop/models.py"
+          "target": "src/shop/models.py",
+          "binds": [
+            "Order",
+            "OrderStatus"
+          ]
         }
       ],
       "skeleton": "\"\"\"A small shop.\"\"\"\nfrom .models import Order, OrderStatus\n\n__all__ = [\"Order\", \"OrderStatus\"]\n",
@@ -207,13 +211,19 @@
           "specifier": "..services.orders:OrderService",
           "line": 3,
           "kind": "file",
-          "target": "src/shop/services/orders.py"
+          "target": "src/shop/services/orders.py",
+          "binds": [
+            "OrderService"
+          ]
         },
         {
           "specifier": "shop.services.repository:OrderRepository",
           "line": 4,
           "kind": "file",
-          "target": "src/shop/services/repository.py"
+          "target": "src/shop/services/repository.py",
+          "binds": [
+            "OrderRepository"
+          ]
         }
       ],
       "skeleton": "async def place_order(order_id: str) -> float; // [POST /{order_id}/place]\n\nasync def live(socket: WebSocket) -> None; // [route:/live]",
@@ -866,14 +876,20 @@
           "specifier": "..tasks:send_receipt",
           "line": 6,
           "kind": "file",
-          "target": "src/shop/tasks.py"
+          "target": "src/shop/tasks.py",
+          "binds": [
+            "send_receipt"
+          ]
         },
         {
           "specifier": ".repository:OrderRepository",
           "line": 9,
           "typeOnly": true,
           "kind": "file",
-          "target": "src/shop/services/repository.py"
+          "target": "src/shop/services/repository.py",
+          "binds": [
+            "OrderRepository"
+          ]
         }
       ],
       "skeleton": "class OrderService {\n  def __init__(self, repository: OrderRepository) -> None;\n  repository: OrderRepository;\n  async def place(self, order_id: str) -> float;\n}",
@@ -1060,13 +1076,19 @@
           "specifier": "..errors:OrderNotFound",
           "line": 4,
           "kind": "file",
-          "target": "src/shop/errors.py"
+          "target": "src/shop/errors.py",
+          "binds": [
+            "OrderNotFound"
+          ]
         },
         {
           "specifier": "..models:Order",
           "line": 5,
           "kind": "file",
-          "target": "src/shop/models.py"
+          "target": "src/shop/models.py",
+          "binds": [
+            "Order"
+          ]
         }
       ],
       "skeleton": "class OrderRepository {\n  def __init__(self, path: str) -> None;\n  connection;\n  def find(self, order_id: str) -> Optional[Order];\n  def get(self, order_id: str) -> Order; // throws: OrderNotFound\n}",
@@ -1271,7 +1293,10 @@
           "specifier": "helpers:banner",
           "line": 4,
           "kind": "file",
-          "target": "tools/helpers.py"
+          "target": "tools/helpers.py",
+          "binds": [
+            "banner"
+          ]
         }
       ],
       "skeleton": "def main() -> None;",
