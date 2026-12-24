@@ -192,7 +192,7 @@ export function formatStats(stats: AtlasStats): string {
     `  Zoom 2 map:       ${fmtNum(idx.zoom2Tokens)} tokens`,
     `  AST signals:      ${fmtNum(idx.entrypoints)} entrypoints, ${fmtNum(idx.thrownExceptions)} throws, ${fmtNum(idx.roleTaggedFiles)} role-tagged files`,
     `  Import cycles:    ${idx.importCycles}`,
-    `  MCP schema cost:  ~${fmtNum(idx.mcpSchemaTokens)} tokens (7 tools)`,
+    `  MCP schema cost:  ~${fmtNum(idx.mcpSchemaTokens)} tokens (${MCP_TOOLS.length} tools)`,
     '',
     `Runtime Activity (${stats.windowDays}d):`,
     `  Scans recorded:   ${rt.scansTotal}` +
@@ -242,7 +242,7 @@ export function formatShareCard(stats: AtlasStats): string {
     `| Raw Source → Skeleton | ${fmtNum(idx.rawTokens)} → ${fmtNum(idx.skeletonTokens)} tokens (**-${idx.skeletonReductionPct}%**) |`,
     `| Layered Map (\`zoom 0\` / \`zoom 1\` / \`zoom 2\`) | ${fmtNum(idx.zoom0Tokens)} / ${fmtNum(idx.zoom1Tokens)} / ${fmtNum(idx.zoom2Tokens)} tokens |`,
     `| AST Signals | ${fmtNum(idx.entrypoints)} entrypoints, ${fmtNum(idx.thrownExceptions)} throws, ${fmtNum(idx.roleTaggedFiles)} role-tagged files |`,
-    `| MCP Schema Footprint | ~${fmtNum(idx.mcpSchemaTokens)} tokens (7 tools) |`,
+    `| MCP Schema Footprint | ~${fmtNum(idx.mcpSchemaTokens)} tokens (${MCP_TOOLS.length} tools) |`,
   ];
 
   if (rt.medianFullScanMs !== null || rt.medianRescanMs !== null) {
