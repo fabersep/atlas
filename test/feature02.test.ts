@@ -903,10 +903,10 @@ test('02/AC-38: undo removes the 0.3.0 npx entries and hooks too', () => {
 
 test('02/AC-38: a user\'s own command that only looks like Atlas\'s is not taken for it', async () => {
   const { isAtlasCommand } = await import('../src/init/command.js');
-  for (const command of ['faber-atlas pre-grep', 'npx -y @fabersep/atlas pre-grep', '/opt/x/bin/faber-atlas pre-grep', '"/a b/faber-atlas" pre-grep', 'faber-atlas pre-grep --x']) {
+  for (const command of ['faber-atlas pre-grep', 'npx -y @fabersep/atlas pre-grep', '/opt/x/bin/faber-atlas pre-grep', '"/a b/faber-atlas" pre-grep', '/x/node /x/faber-atlas pre-grep', '"/a b/node" "/a b/faber-atlas" pre-grep', 'faber-atlas pre-grep --x']) {
     assert.equal(isAtlasCommand(command, 'pre-grep'), true, command);
   }
-  for (const command of ['my-faber-atlas pre-grep', 'echo faber-atlas pre-grep', 'my-hook /x/faber-atlas pre-grep', 'faber-atlas pre-grepper', 'echo faber-atlas-pre-grep', 'my-hook --atlas pre-grep', 'faber-atlas pre-prompt']) {
+  for (const command of ['my-faber-atlas pre-grep', 'echo faber-atlas pre-grep', 'my-hook /x/faber-atlas pre-grep', 'node my-hook.js faber-atlas pre-grep', 'faber-atlas pre-grepper', 'echo faber-atlas-pre-grep', 'my-hook --atlas pre-grep', 'faber-atlas pre-prompt']) {
     assert.equal(isAtlasCommand(command, 'pre-grep'), false, command);
   }
 });
@@ -941,6 +941,59 @@ test('02/AC-39: doctor reports an npx entry, a missing absolute path and a comma
   const cursor = path.join(home, '.cursor', 'mcp.json');
   fs.rmSync(cursor);
   assert.equal(runDoctor(tempDir(), undefined, home).checks.find((c) => c.id === 'start-command')?.status, 'PASS');
+});
+
+test('02/AC-40: a desktop app starts Atlas without Node on its PATH', () => {
+  // The command as npm installs it: a link to a Node script, here in a folder with a space.
+  const bin = path.join(tempDir(), 'my tools');
+  fs.mkdirSync(bin);
+  const command = path.join(bin, 'faber-atlas');
+  fs.symlinkSync(path.join(path.dirname(CLI), 'bin.js'), command);
+  const node = path.join(bin, 'node');
+  fs.symlinkSync(process.execPath, node);
+  const home = tempDir();
+  for (const dir of ['.gemini', '.cursor', path.dirname(path.relative(home, desktopConfig(home)))]) fs.mkdirSync(path.join(home, dir), { recursive: true });
+  const cursor = path.join(home, '.cursor', 'mcp.json');
+  const hooks = path.join(home, '.gemini', 'config', 'hooks.json');
+  // An entry and a hook that hold only the command's path are replaced, not doubled.
+  writeFiles(home, {
+    '.cursor/mcp.json': JSON.stringify({ mcpServers: { 'faber-atlas': { command, args: ['mcp'] } } }),
+    '.gemini/config/hooks.json': JSON.stringify({ 'faber-atlas': { PreInvocation: [{ type: 'command', command: `"${command}" pre-invoke`, timeout: 15 }] } }),
+  });
+  const options = { userHome: home, engines: ['antigravity', 'cursor', 'claude-desktop'] as Array<'antigravity' | 'cursor' | 'claude-desktop'>, root: tempDir(), outputHook: true, pathEnv: bin };
+  planOrApplyInit(options);
+
+  assert.deepEqual(readJson(cursor).mcpServers['faber-atlas'], { command: node, args: [command, 'mcp'] });
+  const desktop = readJson(desktopConfig(home)).mcpServers['faber-atlas'];
+  assert.deepEqual([desktop.command, ...desktop.args.slice(0, 3)], [node, command, 'mcp', '--root']);
+  const agy = readJson(hooks);
+  assert.deepEqual(agy['faber-atlas'].PreInvocation.map((h: any) => h.command), [`"${node}" "${command}" pre-invoke`]);
+  assert.equal(agy['faber-atlas-hygiene'].PreToolUse[0].hooks[0].command, `"${node}" "${command}" hygiene hook`);
+  assert.ok(planOrApplyInit(options).plans.every((p) => !p.changed), 'a second run changes nothing');
+
+  // Started as the app does it, with no Node on the PATH; the command's path alone fails there.
+  const env = { HOME: home, FABER_USER_HOME: home, PATH: tempDir() };
+  const entry = readJson(cursor).mcpServers['faber-atlas'];
+  const initialize = `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } })}\n`;
+  const started = spawnSync(entry.command, entry.args, { cwd: home, env, input: initialize, encoding: 'utf8', timeout: 20000 });
+  assert.match(started.stdout, /"serverInfo"/, started.stderr);
+  const hook = spawnSync('/bin/sh', ['-c', agy['faber-atlas'].PreInvocation[0].command], { cwd: home, env, input: '{}', encoding: 'utf8', timeout: 20000 });
+  assert.equal(hook.status, 0, hook.stderr);
+
+  // Doctor checks both paths.
+  assert.equal(startCommandCheck(home, '').status, 'PASS');
+  for (const [file, target] of [[node, process.execPath], [command, path.join(path.dirname(CLI), 'bin.js')]]) {
+    fs.rmSync(file);
+    const check = startCommandCheck(home, '');
+    assert.equal(check.status, 'FAIL');
+    assert.ok(check.message.includes(file));
+    fs.symlinkSync(target, file);
+  }
+
+  planOrApplyInit({ ...options, undo: true });
+  assert.equal(readJson(cursor).mcpServers['faber-atlas'], undefined);
+  assert.equal(readJson(hooks)['faber-atlas'], undefined);
+  assert.equal(readJson(hooks)['faber-atlas-hygiene'], undefined);
 });
 
 test('02/AC-36: starting the server makes no request to the npm registry', async () => {

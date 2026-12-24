@@ -236,3 +236,10 @@ last_updated: 2026-12-24
 - **GIVEN** MCP entries and hooks written by init or by an earlier build
 - **WHEN** the user runs `faber-atlas doctor`
 - **THEN** the `start-command` check is `PASS` when the programs the tools start exist, `FAIL` when an absolute path no longer exists (naming it and saying to reinstall and run `init`), and `WARN` when an entry still uses `npx` or the bare command is not on the `PATH`.
+
+### 02/AC-40: A desktop app starts Atlas without Node on its `PATH`
+- **GIVEN** a global `faber-atlas` installed by npm (a script that looks up `node` on the `PATH`), and a desktop app whose `PATH` has no Node or an older one
+- **WHEN** the user runs `faber-atlas init` for Cursor, Antigravity or Claude Desktop, and the app starts the MCP entry or a hook
+- **THEN** the entry runs the absolute path of the Node that ran init with the command's absolute path as its first argument, hook commands start with the same two paths, and Atlas starts
+- **AND** the Node path is the one on the `PATH` when it leads to the same Node, so it survives a Homebrew upgrade
+- **AND** a command that is not a Node script is started by its absolute path alone; an entry with only the command's path is replaced without a duplicate, a second run changes nothing, undo removes the entries and hooks, and doctor reports `FAIL` when the Node path or the command's path no longer exists.

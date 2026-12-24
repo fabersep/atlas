@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { ATLAS_BIN, type StartWords } from '../init/command.js';
 import { antigravityHooksPath, parseConfig, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
 import { hasExactHook, hasHook, managedFileEdit, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook } from '../init/ownership.js';
 import { defaultScoutEffort, defaultScoutModel } from '../init/scout.js';
@@ -25,8 +26,8 @@ export interface HygieneInitOptions {
   scoutModel?: string;
   scoutEffort?: string;
   outputHook: boolean;
-  /** What starts Atlas in this tool: the bare command, or its absolute path for a desktop app. */
-  program: string;
+  /** What starts Atlas in this tool: the bare command, or absolute paths for a desktop app. */
+  program: StartWords;
 }
 
 /** Reads a file as the earlier plans of this run leave it (two plans may edit one file). */
@@ -51,7 +52,7 @@ function blockPlan(filePath: string, engine: EngineName, undo: boolean, block: s
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** The opt-in Bash `PreToolUse` hook in Claude Code's settings: added with `--output-hook`, removed by undo. */
-export function editOutputHook(before: string | null, obj: Json, undo: boolean, program = 'faber-atlas', install = true): string {
+export function editOutputHook(before: string | null, obj: Json, undo: boolean, program: StartWords = [ATLAS_BIN], install = true): string {
   const hooks = isObject(obj.hooks) ? obj.hooks : {};
   const groups = Array.isArray(hooks.PreToolUse) ? (hooks.PreToolUse as unknown[]) : [];
   const has = hasHook(groups, HYGIENE_HOOK_MARK);
@@ -88,7 +89,7 @@ function claudePlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]
 }
 
 /** The opt-in Antigravity `PreToolUse` hook for `run_command` in `~/.gemini/config/hooks.json`. */
-export function editAntigravityOutputHook(before: string | null, obj: Json, undo: boolean, program = 'faber-atlas', install = true): string {
+export function editAntigravityOutputHook(before: string | null, obj: Json, undo: boolean, program: StartWords = [ATLAS_BIN], install = true): string {
   const groups = namedHookEvent(obj, ANTIGRAVITY_HYGIENE_HOOK_KEY, 'PreToolUse');
   // Undo removes the command wherever it is; setup counts it only under the matcher that runs it.
   const present = undo ? groups : groups.filter((g) => isObject(g) && g.matcher === 'run_command');

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { commandProgram, findGlobalAtlas, INSTALL_HINT, isAtlasCommand } from './command.js';
+import { commandWords, findGlobalAtlas, INSTALL_HINT, isAtlasCommand, startPrograms } from './command.js';
 import { ALL_ENGINES, getEngineSpecs, parseConfig } from './init.js';
 import { claudeSettingsFile } from '../hygiene/initPlans.js';
 import type { DoctorCheck } from '../metrics/doctor.js';
@@ -20,16 +20,19 @@ function read(file: string): unknown {
   }
 }
 
-/** The program of every MCP entry and hook command in a parsed config that starts Atlas. */
+/** The programs (Node and the command, or the command alone) of every MCP entry and hook command in a parsed config that starts Atlas. */
 function atlasCommands(doc: unknown, found: string[] = []): string[] {
   if (typeof doc === 'string') {
-    if (HOOK_NAMES.some((n) => isAtlasCommand(doc, n))) found.push(commandProgram(doc));
+    if (HOOK_NAMES.some((n) => isAtlasCommand(doc, n))) found.push(...startPrograms(commandWords(doc)));
   } else if (Array.isArray(doc)) {
     for (const v of doc) atlasCommands(v, found);
   } else if (doc && typeof doc === 'object') {
     const o = doc as Record<string, unknown>;
-    const server = (o.mcpServers as Record<string, { command?: unknown }> | undefined)?.['faber-atlas'];
-    if (server && typeof server.command === 'string') found.push(server.command);
+    const server = (o.mcpServers as Record<string, { command?: unknown; args?: unknown }> | undefined)?.['faber-atlas'];
+    if (server && typeof server.command === 'string') {
+      const args = Array.isArray(server.args) ? server.args.filter((a): a is string => typeof a === 'string') : [];
+      found.push(...startPrograms([server.command, ...args]));
+    }
     for (const [k, v] of Object.entries(o)) if (k !== 'mcpServers') atlasCommands(v, found);
   }
   return found;

@@ -283,7 +283,7 @@ last_updated: 2026-12-22
 #### Scenario AC-46: The hook and the rules text use the global command, never `npx`
 - **GIVEN:** A Claude Code or Antigravity setup whose opt-in hook runs `npx -y @fabersep/atlas hygiene hook` (0.3.0), and the global `faber-atlas` command on the `PATH`
 - **WHEN:** The user runs `faber-atlas init`, then `faber-atlas init --undo`
-- **THEN:** The hook becomes `faber-atlas hygiene hook` (Claude Code) or the command's absolute path followed by `hygiene hook` (Antigravity), also without `--output-hook` (an installed hook is only brought up to date, never added), exactly once; a user's command under another matcher stays as it is; undo removes the hook in either form and keeps the user's own commands
+- **THEN:** The hook becomes `faber-atlas hygiene hook` (Claude Code) or the absolute start paths (`02/AC-40`) followed by `hygiene hook` (Antigravity), also without `--output-hook` (an installed hook is only brought up to date, never added), exactly once; a user's command under another matcher stays as it is; undo removes the hook in either form and keeps the user's own commands
 - **AND:** The Output Hygiene rules text printed for Codex and Cursor names only `faber-atlas hygiene run -- <command>`, with no `npx` fallback
 
 ---
