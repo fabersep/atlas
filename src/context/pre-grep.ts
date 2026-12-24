@@ -61,7 +61,7 @@ function searchOf(input: PreToolUseInput): { pattern: string; nonCode: boolean }
 
 /**
  * Enriches a Claude Code Grep call, or a plain `grep`/`rg` run through Bash, with Atlas structural matches; never
- * throws or blocks. A Grep call is answered with `allow` as before; a Bash command is never allowed, rewritten or
+ * throws or blocks. Neither a Grep call nor a Bash command is ever allowed, rewritten or
  * delayed by this hook, it only gets context, so the optional output hook can still wrap the same command.
  */
 export async function preGrepEnrich(input: PreToolUseInput, userHome = os.homedir()): Promise<string> {
@@ -90,7 +90,6 @@ export async function preGrepEnrich(input: PreToolUseInput, userHome = os.homedi
     return JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
-        ...(input.tool_name === 'Grep' ? { permissionDecision: 'allow' } : {}),
         additionalContext,
       },
     });

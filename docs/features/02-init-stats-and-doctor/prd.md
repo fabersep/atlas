@@ -2,7 +2,7 @@
 id: atlas.feature.02_init_stats_and_doctor
 type: feature_prd
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # Feature 02: Multi-Agent Init, Doctor & Privacy-First Stats/Share
@@ -29,7 +29,7 @@ Developers adopting Atlas need three things beyond the core engine:
   - `--agents-md` (opt-in, per project) upserts a general `<!-- faber-atlas:start -->` navigation block into the current project's `AGENTS.md`; it is the only thing init writes into a project.
   - `--undo` removes only what Atlas wrote: its MCP entry, its hook commands, its managed blocks and the files that carry its marker. A file the user wrote at the same path is restored from its backup or left alone, and other commands in a shared hook group stay (`02/AC-27`).
   - Codex is set up by hand (`02/AC-34`): init prints Codex's own `codex mcp add` command and the matching TOML entry, and never edits `~/.codex/config.toml`. Codex writes servers added later inside a marked block at the end of that file, so an undo of such a block would delete them, and a safe edit would need a TOML parser.
-  - Claude Code's `PreToolUse` search hook runs for the Grep tool and, through `if` conditions (Claude Code 2.1.85 or later), for `grep`, `rg`, `egrep` and `fgrep` shell commands only (`02/AC-24`, `02/AC-32`), so no other command waits for it. These shell searches get the same short Atlas matches as the Grep tool, as context only (never allowed, rewritten or blocked), and nothing when the command is not understood. A new setup run upgrades an older entry. Before answering, the hook refreshes a stale index when that is quick, otherwise it answers from the stored index and says it may be old; like the prompt hook, it never builds a missing index (`02/AC-33`).
+  - Claude Code's `PreToolUse` search hook runs for the Grep tool and, through `if` conditions (Claude Code 2.1.85 or later), for `grep`, `rg`, `egrep` and `fgrep` shell commands only (`02/AC-24`, `02/AC-32`), so no other command waits for it. Both the Grep tool and these shell searches get the short Atlas matches as context only (never allowed, rewritten or blocked, `02/AC-35`), and nothing when the command is not understood. A new setup run upgrades an older entry. Before answering, the hook refreshes a stale index when that is quick, otherwise it answers from the stored index and says it may be old; like the prompt hook, it never builds a missing index (`02/AC-33`).
 - **FR-01b (Dedicated Scout Configuration — `faber-atlas scout`):**
   - Lists current Scout model/effort per supported environment and lets users pick interactively from stable tier aliases (or custom model names) or set directly via `--engine`, `--model`, and `--effort` (`low` default for speed/cost). Supports optional `--discover` to query live `agy models` with graceful offline fallback.
 - **FR-02 (Read-Only Doctor):**
@@ -59,7 +59,7 @@ Developers adopting Atlas need three things beyond the core engine:
 
 | Requirement | Acceptance Criteria |
 | :--- | :--- |
-| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20`, `02/AC-21`, `02/AC-22`, `02/AC-26`, `02/AC-27`, `02/AC-28`, `02/AC-29`, `02/AC-30`, `02/AC-31`, `02/AC-32`, `02/AC-33`, `02/AC-34` |
+| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20`, `02/AC-21`, `02/AC-22`, `02/AC-26`, `02/AC-27`, `02/AC-28`, `02/AC-29`, `02/AC-30`, `02/AC-31`, `02/AC-32`, `02/AC-33`, `02/AC-34`, `02/AC-35` |
 | FR-01b | `02/AC-11` |
 | FR-02 | `02/AC-05`, `02/AC-06`, `02/AC-15` |
 | FR-03 | `02/AC-07`, `02/AC-08`, `02/AC-16` |

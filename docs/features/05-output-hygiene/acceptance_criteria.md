@@ -267,6 +267,12 @@ last_updated: 2026-12-22
 - **GIVEN:** Claude Code or Antigravity initialized with `faber-atlas init --output-hook`
 - **WHEN:** The hook inspects `npm test`, `faber-atlas hygiene run -- npm test`, `FOO=1 npm test`, `cd apps/web && npm test`, `cat a.txt | grep foo > out.txt`, and (for Antigravity) a `run_command` with `IsDaemon: true`
 - **THEN:** Only `npm test` is wrapped as `faber-atlas hygiene run -- npm test` (`updatedInput.command` for Claude Code `Bash`, `overwrite.CommandLine` for Antigravity `run_command`); all other commands pass through untouched
+- **AND:** The hook output never contains a `decision` or `permissionDecision` (see `AC-45`)
+
+#### Scenario AC-45: The opt-in hook never approves a command, and Antigravity rewrites only check commands
+- **GIVEN:** The opt-in hook is installed for Claude Code or Antigravity
+- **WHEN:** The hook inspects `npm test` and `rm -rf build` as an Antigravity `run_command`, and `npm test` as a Claude Code `Bash` call
+- **THEN:** `npm test` is rewritten (`overwrite.CommandLine` or `updatedInput.command`) with no `decision` and no `permissionDecision`; `rm -rf build` and every other command that is not on the check-command list (`isCheckCommand`, including entries from the user's config) is answered `{}` for Antigravity, so the tool asks about it as it would without the hook
 
 #### Scenario AC-44: Turn-start hooks inject a fresh hygiene reminder when hygiene rules are installed
 - **GIVEN:** `~/.gemini/GEMINI.md` or `~/.claude/CLAUDE.md` contains the `faber-atlas-hygiene` managed block

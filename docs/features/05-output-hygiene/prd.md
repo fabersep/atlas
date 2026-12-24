@@ -3,7 +3,7 @@ id: feature.output_hygiene.prd
 type: prd
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # Output Hygiene (Quiet Tests, Lossless Log Wrapper & Log Scout) — Product Requirements Document (PRD)
@@ -130,7 +130,7 @@ Even when code discovery is optimized by Atlas, primary AI models still suffer s
 | **Codex** | Manual setup instructions printed (`AGENTS.md` / rules block) | Manual delegation guidance in instructions | `GAP-03`: manual instructions only (matching Atlas Master PRD `GAP-02`) | Not applicable (rule-based) |
 
 - **`faber-atlas init --preview`:** Lists all planned Output Hygiene file additions, edits, and opt-in hook changes without writing to disk (matching `AGENTS.md` Rule 4).
-- **Opt-in `PreToolUse` hook (`--output-hook`, default off):** Supports both Claude Code (`Bash` in `~/.claude/settings.json`) and Antigravity (`run_command` under `"faber-atlas-hygiene"` in `~/.gemini/config/hooks.json`). Wraps eligible single commands with `faber-atlas hygiene run -- ...` and passes through unmodified any daemon command (`IsDaemon: true`), already-wrapped command, interactive tool, or command containing env-assignment prefixes (`FOO=1 cmd`), directory-change chains (`cd x && ...`), pipes, redirections, or subshells.
+- **Opt-in `PreToolUse` hook (`--output-hook`, default off):** Supports both Claude Code (`Bash` in `~/.claude/settings.json`) and Antigravity (`run_command` under `"faber-atlas-hygiene"` in `~/.gemini/config/hooks.json`). Wraps eligible single commands with `faber-atlas hygiene run -- ...` and never answers `allow` (it returns only the rewritten command, `AC-45`); because Antigravity's documentation does not say that a rewritten command is still confirmed by the user, the Antigravity hook rewrites only commands on the check-command list and passes every other command through untouched. It passes through unmodified any daemon command (`IsDaemon: true`), already-wrapped command, interactive tool, or command containing env-assignment prefixes (`FOO=1 cmd`), directory-change chains (`cd x && ...`), pipes, redirections, or subshells.
 - **Turn-start reminder (`pre-invoke` / `pre-prompt`):** When the Output Hygiene rule block is installed in `~/.gemini/GEMINI.md` or `~/.claude/CLAUDE.md`, `pre-invoke` and `pre-prompt` append a one-sentence hygiene reminder to the injected turn context so models see it fresh on every turn without enabling auto-rewrite.
 - **`faber-atlas init --undo`:** Cleanly removes all Output Hygiene rules, skills, subagent files, and opt-in hooks added by `init` and restores `.faber-atlas.bak` backups.
 - **Privacy-first stats (`faber-atlas stats`):** `faber-atlas hygiene run` appends a closed-enum `hygiene` metric event to `.faber-atlas/metrics.jsonl` containing only anonymized counters (mode, outcome kind, content kind, raw lines/bytes, emitted lines/bytes, redaction count, duration — strictly zero command strings, file paths, or output text). `faber-atlas stats` displays cumulative Output Hygiene savings.

@@ -459,10 +459,23 @@ test('05/AC-34: the opt-in hook wraps only plain commands (Claude Code Bash & An
   const out = JSON.parse(hygieneHookOutput({ tool_name: 'Bash', tool_input: { command: 'npm test', description: 'run tests' } }));
   assert.deepEqual(out.hookSpecificOutput.updatedInput, { command: 'faber-atlas hygiene run -- npm test', description: 'run tests' });
 
-  const agy = JSON.parse(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: 'npm --prefix /repo test', WaitMsBeforeAsync: 10000 } } }));
-  assert.deepEqual(agy, { decision: 'allow', overwrite: { CommandLine: 'faber-atlas hygiene run -- npm --prefix /repo test' } });
+  const agy = JSON.parse(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test', WaitMsBeforeAsync: 10000 } } }));
+  assert.deepEqual(agy, { overwrite: { CommandLine: 'faber-atlas hygiene run -- npm test' } }, 'no decision: the tool still decides whether to ask');
+  // Antigravity: a plain command off the check list is left untouched and never approved.
+  for (const cmd of ['rm -rf build', 'npm --prefix /repo test', 'curl https://example.com']) {
+    assert.equal(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } }), '{}', cmd);
+  }
+  assert.equal(JSON.stringify(JSON.parse(hygieneHookOutput({ tool_name: 'Bash', tool_input: { command: 'npm test' } }))).includes('allow'), false);
   assert.equal(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: 'npm run dev', IsDaemon: true } } }), '{}');
   assert.equal(hygieneHookOutput({ toolCall: { name: 'read_file', args: { Path: '/tmp/a.txt' } } }), '{}');
+});
+
+test('05/AC-45: the Antigravity hook rewrites only commands on the given check-command list and never approves', () => {
+  const agy = (cmd: string, list?: readonly string[]) =>
+    hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } }, list);
+  assert.deepEqual(JSON.parse(agy('make verify', ['make verify'])), { overwrite: { CommandLine: 'faber-atlas hygiene run -- make verify' } });
+  assert.equal(agy('npm test', ['make verify']), '{}');
+  assert.equal(agy('make verify'), '{}', 'a command outside the built-in list is left alone');
 });
 
 test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine without the hook, and undo removes everything', () => {

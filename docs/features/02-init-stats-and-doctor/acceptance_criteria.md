@@ -140,7 +140,7 @@ last_updated: 2026-12-22
 > Installation and the shell-command case are extended by `02/AC-32`; the hook also runs for `grep`/`rg` shell commands.
 - **GIVEN** a scanned git project and a Claude Code `PreToolUse` hook payload for `Grep`
 - **WHEN** `faber-atlas pre-grep` runs on a code search pattern matching symbols in the index
-- **THEN** it returns `permissionDecision: "allow"` with `additionalContext` listing matching Atlas symbols and a `flow`/`impact` hint; non-code files, other tools (except the shell searches of `02/AC-32`), misses, and folders outside a project return `{}` without throwing
+- **THEN** it returns `additionalContext` only (no `permissionDecision`, so Claude Code still asks as it would without the hook) listing matching Atlas symbols and a `flow`/`impact` hint; non-code files, other tools (except the shell searches of `02/AC-32`), misses, and folders outside a project return `{}` without throwing
 - **AND** `faber-atlas init --engine claude-code` installs the `PreToolUse` hook once in `~/.claude/settings.json` alongside existing hooks, `--no-hooks` skips it, and `init --undo` removes only Atlas's hook.
 
 ### 02/AC-25: Antigravity `PreInvocation` enrich hook injects Atlas matches once per new prompt
@@ -204,3 +204,8 @@ last_updated: 2026-12-22
 - **GIVEN** a `~/.codex/config.toml` with any content
 - **WHEN** the user runs `faber-atlas init --engine codex`, then `--undo`
 - **THEN** the file is not changed, no output shows any value from it, setup prints `codex mcp add faber-atlas -- npx -y @fabersep/atlas mcp` and the same entry as TOML, and undo prints `codex mcp remove faber-atlas`.
+
+### 02/AC-35: The search hook never approves a search
+- **GIVEN** a scanned git project and a `PreToolUse` payload for the `Grep` tool or for a plain `grep`/`rg` shell command, with a pattern that has matches
+- **WHEN** `faber-atlas pre-grep` answers
+- **THEN** the output holds `additionalContext` and no `permissionDecision` and no `updatedInput`, so the AI tool's own permission rules decide whether the search runs.

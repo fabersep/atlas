@@ -75,12 +75,12 @@ test('02/AC-24: pre-grep hook enriches code Grep without blocking and ignores no
   });
   await scan({ root, packs: PACKS });
 
-  // Matching code Grep -> allow + additionalContext
+  // Matching code Grep -> additionalContext only, never a permission decision
   const enriched = JSON.parse(
     await preGrepEnrich({ cwd: root, tool_name: 'Grep', tool_input: { pattern: 'getUploadFolder' } }, home),
-  ) as { hookSpecificOutput?: { hookEventName: string; permissionDecision: string; additionalContext: string } };
+  ) as { hookSpecificOutput?: { hookEventName: string; permissionDecision?: string; additionalContext: string } };
   assert.equal(enriched.hookSpecificOutput?.hookEventName, 'PreToolUse');
-  assert.equal(enriched.hookSpecificOutput?.permissionDecision, 'allow');
+  assert.equal(enriched.hookSpecificOutput?.permissionDecision, undefined, 'a search is never allowed by this hook');
   assert.ok(enriched.hookSpecificOutput?.additionalContext.includes('UploadService.getUploadFolder'));
 
   // Non-code target -> empty {}

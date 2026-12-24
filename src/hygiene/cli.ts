@@ -72,7 +72,13 @@ function runHook(): number {
       return 0;
     }
   }
-  const out = hygieneHookOutput(input);
+  let checkCommands: readonly string[] | undefined;
+  try {
+    checkCommands = loadHygieneConfig(null).check_commands;
+  } catch {
+    // An unreadable config falls back to the built-in check commands.
+  }
+  const out = hygieneHookOutput(input, checkCommands);
   if (out) process.stdout.write(`${out}\n`);
   return 0;
 }
