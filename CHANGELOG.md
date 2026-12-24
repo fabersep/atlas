@@ -2,6 +2,23 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.1](https://github.com/fabersep/atlas/compare/v0.3.0...v0.3.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* keep dotted imports and named imports apart when picking call targets ([0d0b86f](https://github.com/fabersep/atlas/commit/0d0b86f4171b75a64000ec6de4766ec0b792024b))
+* keep links to the project's own packages and imported modules ([0d71e9e](https://github.com/fabersep/atlas/commit/0d71e9eeab2f961a1f7968d6dbeed108afcc5bc8))
+* match Atlas hook commands at the start of the line and fix doctor paths with spaces ([8e58eb1](https://github.com/fabersep/atlas/commit/8e58eb1b2ab3240ecfd5324e41361b031c0e4ad7))
+* resolve aliases to files whose names hold dollar signs ([bf29861](https://github.com/fabersep/atlas/commit/bf29861be128b7e0ca34f483197cd07f5eec5c75))
+* start Atlas in desktop apps without node on their PATH ([ee0fe39](https://github.com/fabersep/atlas/commit/ee0fe39add6ac48dd41785d41a16683f93116850))
+* start Atlas with the global command instead of npx ([94dc179](https://github.com/fabersep/atlas/commit/94dc1796b79f4aeff645c5bed80c3bb6ebc0edb3))
+* start Atlas with the global command instead of npx ([9a47bc0](https://github.com/fabersep/atlas/commit/9a47bc03585feba983dd4aef4c917eb392d4d410))
+* stop hooks from approving commands and searches ([58c6bcc](https://github.com/fabersep/atlas/commit/58c6bccc7c04dce07ca724eaebefcc4908096ea7))
+* stop hooks from approving commands and searches ([7323759](https://github.com/fabersep/atlas/commit/732375963eccd6da32d582512ab1c62558b0d009))
+* use the resolved import to pick call targets ([8ad1fff](https://github.com/fabersep/atlas/commit/8ad1fff601bdb19a325a438b44655d028bc5f63a))
+* use the resolved import to pick call targets ([4652b8b](https://github.com/fabersep/atlas/commit/4652b8b6d83577f1b39fe0fcba3701a32ccf3760))
+
 ## [0.3.0](https://github.com/fabersep/atlas/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 
