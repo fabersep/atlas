@@ -58,7 +58,7 @@ flowchart LR
 ## 4. Core User Journeys
 
 ### Journey 1: Setup & First Value (Onboarding)
-1. **Install / Run:** Developer runs `npx @fabersep/atlas init` in their project root.
+1. **Install / Run:** Developer runs `npm install -g @fabersep/atlas`, then `faber-atlas init` once per computer.
 2. **Apply once:** `init` applies directly (with backups; `--preview` writes nothing) and serves every project from then on; the MCP server finds the project the tool has open.
 3. **First Value:** Next agent session automatically has `faber-atlas` MCP tools (`map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`) and auto-scans on first query; developer can run `faber-atlas stats` to verify token reduction immediately.
 

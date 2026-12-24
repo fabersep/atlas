@@ -5,6 +5,7 @@ import { antigravityHooksPath } from '../init/init.js';
 import type { DoctorCheck } from '../metrics/doctor.js';
 import { formatBytes } from './card.js';
 import { HygieneConfigError, loadHygieneConfig, type HygieneConfig } from './config.js';
+import { anyAtlasCommand } from '../init/ownership.js';
 import { HYGIENE_HOOK_MARK } from './hook.js';
 import { claudeSettingsFile } from './initPlans.js';
 import { isGitIgnoredByAtlas, listLogs } from './logs.js';
@@ -42,7 +43,7 @@ function logsCheck(logs: string, config?: HygieneConfig): DoctorCheck {
 
 function hasHookMark(file: string): boolean | null {
   try {
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').includes(HYGIENE_HOOK_MARK) : false;
+    return fs.existsSync(file) ? anyAtlasCommand(JSON.parse(fs.readFileSync(file, 'utf8')), HYGIENE_HOOK_MARK) : false;
   } catch {
     return null;
   }

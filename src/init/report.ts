@@ -1,3 +1,4 @@
+import { isAtlasCommand } from './command.js';
 import type { FilePlan, InitResult } from './init.js';
 
 /**
@@ -7,7 +8,8 @@ import type { FilePlan, InitResult } from './init.js';
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const ATLAS_COMMAND = '@fabersep/atlas';
+const ATLAS_COMMAND = 'faber-atlas';
+const HOOK_NAMES = ['pre-grep', 'pre-prompt', 'hygiene hook'];
 
 function parse(text: string | null): Json {
   try {
@@ -33,11 +35,11 @@ function atlasEntries(text: string | null): Map<string, string> {
     for (const group of Array.isArray(groups) ? groups : []) {
       for (const hook of isObject(group) && Array.isArray(group.hooks) ? group.hooks : []) {
         const command = isObject(hook) && typeof hook.command === 'string' ? hook.command : '';
-        const name = command.match(/@fabersep\/atlas (pre-grep|pre-prompt|hygiene hook)/)?.[1];
+        const name = HOOK_NAMES.find((n) => isAtlasCommand(command, n));
         if (!name) continue;
         // Matchers and conditions are compared, never printed, so an upgraded entry shows as updated.
         const label = `hooks.${event}: ${ATLAS_COMMAND} ${name}`;
-        found.set(label, `${found.get(label) ?? ''}${JSON.stringify([group.matcher, hook.if])}`);
+        found.set(label, `${found.get(label) ?? ''}${JSON.stringify([group.matcher, hook.if, command])}`);
       }
     }
   }

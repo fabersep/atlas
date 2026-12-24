@@ -2,7 +2,7 @@
 id: atlas.feature.02_init_stats_and_doctor.bdd
 type: acceptance_criteria
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # Feature 02: Acceptance Criteria (BDD)
@@ -17,7 +17,7 @@ last_updated: 2026-12-22
 ### 02/AC-02: Init applies once for every project, with backup, other servers kept, and the default Scout
 - **GIVEN** an agent MCP configuration file that already defines another MCP server
 - **WHEN** the user runs `faber-atlas init --engine claude-code`
-- **THEN** the existing server entry is preserved, a `.faber-atlas.bak` backup is created, one global `faber-atlas` entry is added with no project pinned (`npx -y @fabersep/atlas mcp`), the default read-only Scout is created in `~/.claude/agents/atlas-scout.md` with `haiku` and `low` effort, and nothing is written into the current folder.
+- **THEN** the existing server entry is preserved, a `.faber-atlas.bak` backup is created, one global `faber-atlas` entry is added with no project pinned (`faber-atlas mcp`), the default read-only Scout is created in `~/.claude/agents/atlas-scout.md` with `haiku` and `low` effort, and nothing is written into the current folder.
 
 ### 02/AC-03: Managed blocks are idempotent and preserve custom rules
 - **GIVEN** an Antigravity global rules file (`~/.gemini/GEMINI.md`) and a project `AGENTS.md`, both with custom rules
@@ -203,9 +203,43 @@ last_updated: 2026-12-22
 ### 02/AC-34: Codex setup prints exact steps and never edits its config
 - **GIVEN** a `~/.codex/config.toml` with any content
 - **WHEN** the user runs `faber-atlas init --engine codex`, then `--undo`
-- **THEN** the file is not changed, no output shows any value from it, setup prints `codex mcp add faber-atlas -- npx -y @fabersep/atlas mcp` and the same entry as TOML, and undo prints `codex mcp remove faber-atlas`.
+- **THEN** the file is not changed, no output shows any value from it, setup prints `codex mcp add faber-atlas -- faber-atlas mcp` and the same entry as TOML, and undo prints `codex mcp remove faber-atlas`.
 
 ### 02/AC-35: The search hook never approves a search
 - **GIVEN** a scanned git project and a `PreToolUse` payload for the `Grep` tool or for a plain `grep`/`rg` shell command, with a pattern that has matches
 - **WHEN** `faber-atlas pre-grep` answers
 - **THEN** the output holds `additionalContext` and no `permissionDecision` and no `updatedInput`, so the AI tool's own permission rules decide whether the search runs.
+
+## Start through the global command (FR-01, FR-02)
+
+### 02/AC-36: Every entry and hook starts Atlas through the global command, never `npx`
+- **GIVEN** the global `faber-atlas` command on the `PATH` and a home folder with Claude Code, Antigravity, Cursor and Claude Desktop
+- **WHEN** the user runs `faber-atlas init`, also with `--output-hook`
+- **THEN** the MCP entry of Claude Code runs `faber-atlas` with the argument `mcp`, and so do the hook commands in its settings (`faber-atlas pre-grep`, `faber-atlas pre-prompt`, `faber-atlas hygiene hook`)
+- **AND** the entries and hooks of the desktop apps (Cursor, Antigravity, Claude Desktop) use the absolute path of the command, because such an app can have a different `PATH` (for example with nvm); a path with spaces is quoted in a hook command and still recognised as Atlas's
+- **AND** no file init writes mentions `npx`, a second run changes nothing, and starting the server through a local registry proxy makes no request to it.
+
+### 02/AC-37: Without the global command, setup stops and changes nothing
+- **GIVEN** a `PATH` without `faber-atlas`, or with a copy only inside npx's cache (init started with `npx`)
+- **WHEN** the user runs `faber-atlas init` (also with `--preview`)
+- **THEN** no file changes, the output says to run `npm install -g @fabersep/atlas` first, and the exit code is `1`
+- **AND** `faber-atlas init --undo` still works, because it only removes entries.
+
+### 02/AC-38: Running init again replaces the `npx` entries without duplicates; undo handles both kinds
+- **GIVEN** a home folder set up by 0.3.0, where every MCP entry and hook runs `npx -y @fabersep/atlas ...`, next to the user's own hooks, some in the same group as an Atlas hook
+- **WHEN** the user runs `faber-atlas init`
+- **THEN** each Atlas entry and hook is replaced by the new form, none is doubled, an installed `hygiene hook` stays installed in the new form, the user's own hooks and servers stay, and a second run changes nothing; `init --preview --details` shows an upgraded hook as updated
+- **AND** `faber-atlas init --undo` removes Atlas's entries and hooks of both kinds, on a home folder that was never upgraded as well, and keeps the user's own
+- **AND** a command that only looks like Atlas's (`my-faber-atlas pre-grep`, `faber-atlas pre-grepper`) is never taken for it.
+
+### 02/AC-39: Doctor reports a start command that cannot start
+- **GIVEN** MCP entries and hooks written by init or by an earlier build
+- **WHEN** the user runs `faber-atlas doctor`
+- **THEN** the `start-command` check is `PASS` when the programs the tools start exist, `FAIL` when an absolute path no longer exists (naming it and saying to reinstall and run `init`), and `WARN` when an entry still uses `npx` or the bare command is not on the `PATH`.
+
+### 02/AC-40: A desktop app starts Atlas without Node on its `PATH`
+- **GIVEN** a global `faber-atlas` installed by npm (a script that looks up `node` on the `PATH`), and a desktop app whose `PATH` has no Node or an older one
+- **WHEN** the user runs `faber-atlas init` for Cursor, Antigravity or Claude Desktop, and the app starts the MCP entry or a hook
+- **THEN** the entry runs the absolute path of the Node that ran init with the command's absolute path as its first argument, hook commands start with the same two paths, and Atlas starts
+- **AND** the Node path is the one on the `PATH` when it leads to the same Node, so it survives a Homebrew upgrade
+- **AND** a command that is not a Node script is started by its absolute path alone; an entry with only the command's path is replaced without a duplicate, a second run changes nothing, undo removes the entries and hooks, and doctor reports `FAIL` when the Node path or the command's path no longer exists.

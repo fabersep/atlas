@@ -8,7 +8,7 @@ export const HYGIENE_HOOK_REMINDER =
   'For tests, builds, linters, type checks, or other verbose commands, wrap single commands with `faber-atlas hygiene run -- <cmd>`.';
 
 const RUN_RULE =
-  'Run tests, builds, linters, type checks, CI log fetches and any other command that may print a lot as `faber-atlas hygiene run -- <command> [args...]` (`npx -y @fabersep/atlas hygiene run -- ...` when `faber-atlas` is not installed). Wrap single commands only; run pipes, redirects and `cd x && ...` chains as they are. Small output prints unchanged; a passing check prints one `PASS` line; large output prints a Preview Card and the full output is saved under `.faber-atlas/logs/`. From a Preview Card, grep or read the exact lines you need from the saved file instead of running the command again.';
+  'Run tests, builds, linters, type checks, CI log fetches and any other command that may print a lot as `faber-atlas hygiene run -- <command> [args...]`. Wrap single commands only; run pipes, redirects and `cd x && ...` chains as they are. Small output prints unchanged; a passing check prints one `PASS` line; large output prints a Preview Card and the full output is saved under `.faber-atlas/logs/`. From a Preview Card, grep or read the exact lines you need from the saved file instead of running the command again.';
 
 const QUIET_RULE =
   'To cut noise at the source once per project, follow the `atlas-quiet-tests` steps: detect the test runner, propose minimal-output flags for agent runs (keeping normal output for humans), and edit nothing before the user agrees.';

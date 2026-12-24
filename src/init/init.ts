@@ -12,9 +12,10 @@ import {
   upsertScoutBlock,
   type EffortLevel,
 } from './scout.js';
+import { ATLAS_BIN, desktopStart, findGlobalAtlas, MISSING_COMMAND_MESSAGE, quoteProgram, type StartWords } from './command.js';
 import { hygienePlans } from '../hygiene/initPlans.js';
 import { isHomeOrFsRoot } from '../projectRoot.js';
-import { hasHook, isManagedFile, managedFileEdit, markedHooks, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook, writeBackup } from './ownership.js';
+import { hasExactHook, hasHook, isManagedFile, isMarkedHook, managedFileEdit, markedHooks, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook, writeBackup } from './ownership.js';
 import { WHOLE_FILE_KINDS } from './report.js';
 
 export { BACKUP_SUFFIX } from './ownership.js';
@@ -39,6 +40,11 @@ export interface EngineSpec {
    * project the user has open, and the server finds the project itself (02/AC-18).
    */
   needsRoot?: boolean;
+  /**
+   * A desktop app does not start from the user's shell, so its PATH can lack the folder the global command lives in
+   * and Node itself (a version manager such as nvm, or Homebrew on macOS). Its entries get absolute paths (02/AC-36, 02/AC-40).
+   */
+  gui?: boolean;
 }
 
 export interface FilePlan {
@@ -80,6 +86,8 @@ export interface InitOptions {
   hooks?: boolean;
   /** Install the opt-in Output Hygiene Bash hook in Claude Code (default: false; `--output-hook`). */
   outputHook?: boolean;
+  /** The PATH to look for the global `faber-atlas` command in (default: this process's PATH). */
+  pathEnv?: string;
 }
 
 export interface InitResult {
@@ -90,6 +98,8 @@ export interface InitResult {
   plans: FilePlan[];
   backups: string[];
   notes: string[];
+  /** The global `faber-atlas` command was not found, so setup changed nothing (02/AC-37). */
+  missingCommand?: boolean;
 }
 
 export function getEngineSpecs(): Record<EngineName, EngineSpec> {
@@ -102,6 +112,7 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
     'claude-desktop': {
       name: 'claude-desktop',
       gap: false,
+      gui: true,
       needsRoot: true,
       mcpConfigFile: (home) =>
         process.platform === 'darwin'
@@ -111,11 +122,13 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
     antigravity: {
       name: 'antigravity',
       gap: false,
+      gui: true,
       mcpConfigFile: (home) => path.join(home, '.gemini', 'config', 'mcp_config.json'),
     },
     cursor: {
       name: 'cursor',
       gap: false,
+      gui: true,
       mcpConfigFile: (home) => path.join(home, '.cursor', 'mcp.json'),
     },
     codex: {
@@ -127,9 +140,9 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
 
 /** Codex's config is TOML, which Atlas cannot edit safely without a parser; Codex's own command can (02/AC-34). */
 const CODEX_MANUAL_NOTE =
-  'codex is set up by hand (GAP-02). Run: codex mcp add faber-atlas -- npx -y @fabersep/atlas mcp\n' +
+  'codex is set up by hand (GAP-02). Run: codex mcp add faber-atlas -- faber-atlas mcp\n' +
   '  Or add this to ~/.codex/config.toml, if it has no faber-atlas server yet:\n' +
-  '  [mcp_servers.faber-atlas]\n  command = "npx"\n  args = ["-y", "@fabersep/atlas", "mcp"]';
+  '  [mcp_servers.faber-atlas]\n  command = "faber-atlas"\n  args = ["mcp"]';
 
 export const ALL_ENGINES: EngineName[] = ['claude-code', 'antigravity', 'cursor', 'claude-desktop', 'codex'];
 
@@ -192,38 +205,46 @@ export function upsertBlock(existing: string, block: string, start: string, end:
   return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
 }
 
-export const PRE_GREP_HOOK_MARK = '@fabersep/atlas pre-grep';
-export const PRE_GREP_HOOK_COMMAND = `npx -y ${PRE_GREP_HOOK_MARK}`;
-const preGrepHandler = { type: 'command', command: PRE_GREP_HOOK_COMMAND, timeout: 15 };
-/** Grep calls and plain grep/rg shell commands; `if` keeps every other shell command from starting the hook (02/AC-32). */
-export const PRE_GREP_HOOK_GROUPS = [
-  { matcher: 'Grep', hooks: [preGrepHandler] },
-  { matcher: 'Bash', hooks: ['grep', 'rg', 'egrep', 'fgrep'].map((tool) => ({ ...preGrepHandler, if: `Bash(${tool} *)` })) },
-];
+/** The Atlas commands the hooks run; a mark also finds the `npx` form of earlier builds (see `isAtlasCommand`). */
+export const PRE_GREP_HOOK_MARK = 'pre-grep';
+export const PRE_PROMPT_HOOK_MARK = 'pre-prompt';
+export const PRE_INVOKE_HOOK_MARK = 'pre-invoke';
 
-/** Whether Atlas's search hook is installed exactly as init writes it today: nothing missing, outdated or doubled. */
-export function isPreGrepCurrent(groups: unknown[]): boolean {
-  const key = (list: unknown[]) => markedHooks(list, PRE_GREP_HOOK_MARK).map((h) => `${h.matcher} ${h.condition}`).sort().join('\n');
-  return key(groups) === key(PRE_GREP_HOOK_GROUPS);
+/** The hook command line for one of the marks above, started through `program` (the bare command or absolute paths). */
+export const hookCommand = (mark: string, program: StartWords = [ATLAS_BIN]): string => `${program.map(quoteProgram).join(' ')} ${mark}`;
+export const PRE_GREP_HOOK_COMMAND = hookCommand(PRE_GREP_HOOK_MARK);
+export const PRE_PROMPT_HOOK_COMMAND = hookCommand(PRE_PROMPT_HOOK_MARK);
+export const PRE_INVOKE_HOOK_COMMAND = hookCommand(PRE_INVOKE_HOOK_MARK);
+
+/** Grep calls and plain grep/rg shell commands; `if` keeps every other shell command from starting the hook (02/AC-32). */
+export function preGrepGroups(program: StartWords = [ATLAS_BIN]) {
+  const handler = { type: 'command', command: hookCommand(PRE_GREP_HOOK_MARK, program), timeout: 15 };
+  return [
+    { matcher: 'Grep', hooks: [handler] },
+    { matcher: 'Bash', hooks: ['grep', 'rg', 'egrep', 'fgrep'].map((tool) => ({ ...handler, if: `Bash(${tool} *)` })) },
+  ];
 }
-export const PRE_PROMPT_HOOK_MARK = '@fabersep/atlas pre-prompt';
-export const PRE_PROMPT_HOOK_COMMAND = `npx -y ${PRE_PROMPT_HOOK_MARK}`;
-export const PRE_INVOKE_HOOK_MARK = '@fabersep/atlas pre-invoke';
-export const PRE_INVOKE_HOOK_COMMAND = `npx -y ${PRE_INVOKE_HOOK_MARK}`;
+export const PRE_GREP_HOOK_GROUPS = preGrepGroups();
+
+/** Whether Atlas's search hook is installed exactly as init writes it today: nothing missing, outdated, doubled or started through `npx`. */
+export function isPreGrepCurrent(groups: unknown[], program: StartWords = [ATLAS_BIN]): boolean {
+  const key = (list: unknown[]) => markedHooks(list, PRE_GREP_HOOK_MARK).map((h) => `${h.matcher} ${h.condition} ${h.command}`).sort().join('\n');
+  return key(groups) === key(preGrepGroups(program));
+}
 
 export function antigravityHooksPath(userHome: string): string {
   return path.join(userHome, '.gemini', 'config', 'hooks.json');
 }
 
 /** Antigravity's global hooks.json: one named "faber-atlas" hook with a PreInvocation handler (02/AC-25). */
-function editAntigravityHooks(before: string | null, obj: JsonObject, undo: boolean): string {
+function editAntigravityHooks(before: string | null, obj: JsonObject, undo: boolean, program: StartWords): string {
   const handlers = namedHookEvent(obj, 'faber-atlas', 'PreInvocation');
-  const isAtlas = (h: unknown) => isObject(h) && typeof h.command === 'string' && h.command.includes(PRE_INVOKE_HOOK_MARK);
+  const isAtlas = (h: unknown) => isObject(h) && typeof h.command === 'string' && isMarkedHook(h, PRE_INVOKE_HOOK_MARK);
   const others = handlers.filter((h) => !isAtlas(h));
-  const want = { type: 'command', command: PRE_INVOKE_HOOK_COMMAND, timeout: 15 };
+  const want = { type: 'command', command: hookCommand(PRE_INVOKE_HOOK_MARK, program), timeout: 15 };
   if (undo) {
     if (others.length === handlers.length || before === null) return before ?? '';
-  } else if (before !== null && handlers.some((h) => JSON.stringify(h) === JSON.stringify(want))) {
+  } else if (before !== null && handlers.length - others.length === 1 && handlers.some((h) => JSON.stringify(h) === JSON.stringify(want))) {
     return before;
   }
   setNamedHookEvent(obj, 'faber-atlas', 'PreInvocation', undo ? others : [...others, want]);
@@ -238,7 +259,7 @@ function editAntigravityHooks(before: string | null, obj: JsonObject, undo: bool
 function editClaudeSettings(
   before: string | null,
   obj: JsonObject,
-  opts: { undo: boolean; allow: boolean; hook: boolean },
+  opts: { undo: boolean; allow: boolean; hook: boolean; program: StartWords },
 ): string {
   let changed = false;
   const perms = isObject(obj.permissions) ? obj.permissions : undefined;
@@ -264,12 +285,12 @@ function editClaudeSettings(
       if (rest.length) hooks!.PreToolUse = rest;
       else delete hooks!.PreToolUse;
       changed = true;
-    } else if (!opts.undo && !isPreGrepCurrent(preToolGroups ?? [])) {
+    } else if (!opts.undo && !isPreGrepCurrent(preToolGroups ?? [], opts.program)) {
       // Entries from an earlier build are replaced, never added to.
       const nextHooks: JsonObject = (isObject(obj.hooks) ? obj.hooks : undefined) ?? {};
       nextHooks.PreToolUse = [
         ...withoutHook(preToolGroups ?? [], PRE_GREP_HOOK_MARK),
-        ...PRE_GREP_HOOK_GROUPS,
+        ...preGrepGroups(opts.program),
       ];
       obj.hooks = nextHooks;
       changed = true;
@@ -279,16 +300,18 @@ function editClaudeSettings(
     const promptGroups =
       curHooks && Array.isArray(curHooks.UserPromptSubmit) ? (curHooks.UserPromptSubmit as unknown[]) : undefined;
     const hasPrePrompt = hasHook(promptGroups ?? [], PRE_PROMPT_HOOK_MARK);
+    const promptCommand = hookCommand(PRE_PROMPT_HOOK_MARK, opts.program);
     if (opts.undo && hasPrePrompt) {
       const rest = withoutHook(promptGroups!, PRE_PROMPT_HOOK_MARK);
       if (rest.length) curHooks!.UserPromptSubmit = rest;
       else delete curHooks!.UserPromptSubmit;
       changed = true;
-    } else if (!opts.undo && !hasPrePrompt) {
+    } else if (!opts.undo && !hasExactHook(promptGroups ?? [], PRE_PROMPT_HOOK_MARK, promptCommand)) {
+      // An entry from an earlier build (started through npx) is replaced, never added to.
       const nextHooks: JsonObject = curHooks ?? {};
       nextHooks.UserPromptSubmit = [
-        ...(promptGroups ?? []),
-        { hooks: [{ type: 'command', command: PRE_PROMPT_HOOK_COMMAND, timeout: 15 }] },
+        ...withoutHook(promptGroups ?? [], PRE_PROMPT_HOOK_MARK),
+        { hooks: [{ type: 'command', command: promptCommand, timeout: 15 }] },
       ];
       obj.hooks = nextHooks;
       changed = true;
@@ -385,11 +408,11 @@ function removeProjectEntries(obj: JsonObject): boolean {
   return found;
 }
 
-export function atlasEntry(engine: EngineSpec, root: string): JsonObject {
+export function atlasEntry(engine: EngineSpec, root: string, program: StartWords = [ATLAS_BIN]): JsonObject {
   return {
     ...(engine.name === 'claude-code' ? { type: 'stdio' } : {}),
-    command: 'npx',
-    args: ['-y', '@fabersep/atlas', 'mcp', ...(engine.needsRoot ? ['--root', root] : [])],
+    command: program[0],
+    args: [...program.slice(1), 'mcp', ...(engine.needsRoot ? ['--root', root] : [])],
   };
 }
 
@@ -442,6 +465,14 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
   const plans: FilePlan[] = [];
   const backups: string[] = [];
   const notes: string[] = [];
+  // Setup needs the global command; undo only removes entries, so it works without it (02/AC-37).
+  const globalCommand = findGlobalAtlas(options.pathEnv);
+  if (!undo && !globalCommand) {
+    return { root, applied: false, preview, undo, plans, backups, notes: [MISSING_COMMAND_MESSAGE], missingCommand: true };
+  }
+  /** What starts Atlas in one tool: the bare command in a terminal tool, absolute paths in a desktop app. */
+  const desktop: StartWords = globalCommand && !undo ? desktopStart(globalCommand, options.pathEnv) : [ATLAS_BIN];
+  const programFor = (spec: EngineSpec): StartWords => (spec.gui ? desktop : [ATLAS_BIN]);
   // Output Hygiene plans may edit a file an earlier plan of this run already edits: they start from its result.
   const readPlanned = (file: string): string | null => {
     const prev = plans.filter((p) => p.filePath === file).pop();
@@ -449,7 +480,7 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
   };
   const addHygiene = (engine: EngineName) => {
     const h = hygienePlans(engine, {
-      userHome, undo, rules: options.rules !== false, scout: includeScout,
+      userHome, undo, rules: options.rules !== false, scout: includeScout, program: programFor(specs[engine]),
       scoutModel: options.scoutModel, scoutEffort: options.scoutEffort, outputHook: options.outputHook === true,
     }, readPlanned);
     plans.push(...h.plans);
@@ -478,7 +509,8 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
     // Running init again in another folder keeps the project a pinned entry maps; only --root changes it.
     const keepsPrevious = options.root === undefined && previous !== undefined && !isHomeOrFsRoot(previous, userHome);
     const entryFolder = keepsPrevious ? previous : root;
-    const entry = atlasEntry(spec, entryFolder);
+    const program = programFor(spec);
+    const entry = atlasEntry(spec, entryFolder, program);
     if (spec.needsRoot && !undo && isHomeOrFsRoot(entryFolder, userHome)) {
       notes.push(
         `${engineName} was not set up: it needs one project folder, and ${entryFolder} is your home folder or the file system root. ` +
@@ -535,10 +567,10 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       if (sParsed === null) {
         notes.push(
           `${settingsFile} is not plain JSON, so it was left unchanged. To skip Atlas's permission prompts, add "${CLAUDE_ALLOW_RULE}" to permissions.allow; ` +
-            `to enrich Grep and grep/rg shell commands with Atlas matches, add these PreToolUse groups to hooks: ${JSON.stringify(PRE_GREP_HOOK_GROUPS)}`,
+            `to enrich Grep and grep/rg shell commands with Atlas matches, add these PreToolUse groups to hooks: ${JSON.stringify(preGrepGroups(program))}`,
         );
       } else {
-        const sAfter = editClaudeSettings(sBefore, sParsed, { undo, allow: options.allow !== false, hook: withHook });
+        const sAfter = editClaudeSettings(sBefore, sParsed, { undo, allow: options.allow !== false, hook: withHook, program });
         plans.push({
           filePath: settingsFile,
           kind: 'permissions',
@@ -556,10 +588,10 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
       const hParsed = parseConfig(hBefore);
       if (hParsed === null) {
         notes.push(
-          `${hooksFile} is not plain JSON, so it was left unchanged. To enrich prompts with Atlas matches, add a "faber-atlas" PreInvocation hook running "${PRE_INVOKE_HOOK_COMMAND}".`,
+          `${hooksFile} is not plain JSON, so it was left unchanged. To enrich prompts with Atlas matches, add a "faber-atlas" PreInvocation hook running "${hookCommand(PRE_INVOKE_HOOK_MARK, program)}".`,
         );
       } else {
-        const hAfter = editAntigravityHooks(hBefore, hParsed, undo);
+        const hAfter = editAntigravityHooks(hBefore, hParsed, undo, program);
         plans.push({
           filePath: hooksFile,
           kind: 'hooks',

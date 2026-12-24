@@ -6,8 +6,8 @@
 
 import { DEFAULT_CHECK_COMMANDS, isCheckCommand } from './config.js';
 
-export const HYGIENE_HOOK_MARK = '@fabersep/atlas hygiene hook';
-export const HYGIENE_HOOK_COMMAND = `npx -y ${HYGIENE_HOOK_MARK}`;
+export const HYGIENE_HOOK_MARK = 'hygiene hook';
+export const HYGIENE_HOOK_COMMAND = `faber-atlas ${HYGIENE_HOOK_MARK}`;
 export const ANTIGRAVITY_HYGIENE_HOOK_KEY = 'faber-atlas-hygiene';
 export const WRAP_PREFIX = 'faber-atlas hygiene run -- ';
 

@@ -153,7 +153,7 @@ If you use **Codex** (in `~/.codex/AGENTS.md` or a project `AGENTS.md`) or **Cur
 ```markdown
 ## Command Output Hygiene (FaberSEP Atlas)
 
-Run tests, builds, linters, type checks, CI log fetches and any other command that may print a lot as `faber-atlas hygiene run -- <command> [args...]` (`npx -y @fabersep/atlas hygiene run -- ...` when `faber-atlas` is not installed). Wrap single commands only; run pipes, redirects and `cd x && ...` chains as they are. Small output prints unchanged; a passing check prints one `PASS` line; large output prints a Preview Card and the full output is saved under `.faber-atlas/logs/`. From a Preview Card, grep or read the exact lines you need from the saved file instead of running the command again.
+Run tests, builds, linters, type checks, CI log fetches and any other command that may print a lot as `faber-atlas hygiene run -- <command> [args...]`. Wrap single commands only; run pipes, redirects and `cd x && ...` chains as they are. Small output prints unchanged; a passing check prints one `PASS` line; large output prints a Preview Card and the full output is saved under `.faber-atlas/logs/`. From a Preview Card, grep or read the exact lines you need from the saved file instead of running the command again.
 
 For a large failure or a multi-job CI log that one grep does not settle, have a read-only subagent read the saved file and report its root causes in at most 200 words.
 ```

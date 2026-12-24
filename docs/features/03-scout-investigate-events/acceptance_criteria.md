@@ -19,7 +19,7 @@
 ## FR-04: Claude Code `UserPromptSubmit` Enrich Hook (`pre-prompt`)
 
 - **03/AC-08:** `prePromptEnrich` extracts keywords from Claude Code `UserPromptSubmit` stdin JSON (`{ prompt, cwd }`), returns `hookSpecificOutput` with `hookEventName: "UserPromptSubmit"` and `additionalContext` on hit, and returns `{}` on empty prompt, miss, or outside-project `cwd` (home folder or `/`).
-- **03/AC-09:** `faber-atlas init` installs `UserPromptSubmit` (`npx -y @fabersep/atlas pre-prompt`) alongside `PreToolUse` (`pre-grep`) in `~/.claude/settings.json` idempotently, preserves existing user hooks, respects `--no-hooks`, and `init --undo` removes only Atlas hooks.
+- **03/AC-09:** `faber-atlas init` installs `UserPromptSubmit` (`faber-atlas pre-prompt`, see `02/AC-36`) alongside `PreToolUse` (`pre-grep`) in `~/.claude/settings.json` idempotently, replaces the `npx` form of an earlier build without leaving a duplicate (`02/AC-38`), preserves existing user hooks, respects `--no-hooks`, and `init --undo` removes only Atlas hooks.
 
 ## FR-05: Scout routing comes first (suite 1.0 finding, 2026-11-29)
 
