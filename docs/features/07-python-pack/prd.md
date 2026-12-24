@@ -155,3 +155,4 @@ flowchart TD
 | Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-22 | discussion | whole spec | claude-opus-5-6 | gpt-6.2-sol | done | `private` |
+| 2026-12-24 | approval | FR-03 calls through an imported module, GAP-01, GAP-02 (feature 01 FR-04) | claude-opus-5-6 | — | owner | `private` |

@@ -1,7 +1,7 @@
 ---
 id: atlas.feature.01_core_atlas
 type: feature_prd
-status: in_review
+status: verified
 last_updated: 2026-12-24
 ---
 
@@ -76,3 +76,4 @@ All requirements in Feature 01 are verified by the 37 automated tests in `test/`
 | 2026-12-24 | discussion | whole spec | claude-sonnet-5-5 | gemini-4-neon-medium | done | `private` |
 | 2026-12-24 | approval | FR-04 and AC-59 to AC-66 | — | — | approved by the two-model discussion; the owner decides at the pull request | `private` |
 | 2026-12-24 | approval | FR-04, the project's own code behind a package name (AC-69 to AC-71) | — | — | approved by the owner | `private` |
+| 2026-12-24 | approval | FR-04 and AC-59 to AC-68, with the defaults of OQ-01 and OQ-02 (later work) | — | — | approved by the owner | `private` |
