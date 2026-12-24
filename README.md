@@ -1,10 +1,10 @@
 # FaberSEP Atlas
 
 [![npm](https://img.shields.io/npm/v/@fabersep/atlas.svg)](https://www.npmjs.com/package/@fabersep/atlas)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Tests](https://github.com/fabersep/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/fabersep/atlas/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-**Keep your AI coding assistant's context small, fast, and accurate.** FaberSEP Atlas gives it a local structural map of your codebase (**Code Discovery**) and keeps long test, build, and CLI logs out of the chat (**Output Hygiene**) — it runs on your machine, sends your code nowhere and calls no model.
+**A map of your code for your AI coding assistant.** Claude Code, Antigravity, Cursor and Codex find the right code in one step instead of reading file after file, and long test and build logs stay out of the chat. Atlas runs on your computer, calls no model and sends your code nowhere.
 
 <p align="center">
   <img src="docs/assets/how-it-works.svg" alt="Without Atlas an assistant needs many search and read steps to answer a code question; with Atlas one call returns the whole call chain." width="920">
@@ -12,22 +12,23 @@
 
 ---
 
-## The problem
+## The problem you already know
 
-Two everyday habits quietly fill up your assistant's context window and drive up cost:
+You ask: *"When a user changes their password, where do their other sessions get logged out?"* Your assistant searches, opens five full files, and still misses the event handler in another folder. Then it runs the tests, and 800 lines of output land in the chat.
 
-1. **Blind code search.** You ask *"When a user changes their password, where do their other sessions get logged out?"* Your assistant greps, reads five full files, misses the event handler in another folder, and carries all those files in every remaining turn.
-2. **Verbose command output.** A passing test suite prints 800 lines, a failing build dumps thousands of cascading errors, or a CLI query (`gh`, `curl`, `kubectl`) returns 50 KB of JSON. Once that lands in the chat, every next turn pays a re-read tax and compaction hits early.
+All of that stays in the conversation. Every next turn reads it again, so the work gets slower and more expensive, and the assistant runs out of room sooner.
 
----
+## What changes
 
-## Two parts, one tool
+| | Without Atlas | With Atlas |
+| :--- | :--- | :--- |
+| **"How does X work?"** | Many searches and full-file reads | One call returns the chain, with file and line |
+| **"What breaks if I change X?"** | A text search for the name | The callers, routes, events, jobs and tests that reach it |
+| **Links that a text search misses** | Event handlers and background jobs in other folders | Followed like normal calls |
+| **A passing test run** | Hundreds of lines in the chat | One `PASS` line |
+| **A failing build** | Thousands of lines in the chat | The errors and the end of the log; the full log is saved on your disk |
 
-### 1. Code Discovery — find code in one step
-
-Atlas parses your repository locally with Tree-sitter and keeps an incremental map under `.faber-atlas/`: files, symbols, signatures, call graphs, HTTP routes, events (`@OnEvent`), background jobs (`@OnJob`), and C# MediatR handlers.
-
-Your assistant queries the map through MCP (`investigate`, `search`, `map`, `flow`, `impact`, `brief`, `neighborhood`, `hubs`, `health`) instead of reading whole files:
+This is what your assistant gets back for the password question:
 
 ```text
 AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /change-password]
@@ -38,99 +39,89 @@ AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /ch
         ──calls──▶ SessionRepository.invalidateAll (src/repositories/session.repository.ts:104)
 ```
 
-`faber-atlas init` also wires lightweight non-blocking enrich hooks (Claude Code `Grep` enrich, Antigravity `PreInvocation`) and an optional cheap **Scout** subagent (`haiku` / `flash`) so exploratory lookups stay out of your main model's context. See [How it works](docs/how-it-works.md#part-1--code-discovery) and the [Scout guide](docs/scout-guide.md).
+Work mostly in small projects, or edit one file at a time? Then plain search is already fast, and you gain little.
 
-### 2. Output Hygiene — keep noisy logs out of the chat
+## Why you can trust it
 
-Output Hygiene is a deterministic, lossless 3-layer CLI workflow (never an MCP tool):
+- **Your code stays with you.** No account, no telemetry, no network calls. Your assistant still sends what it reads, Atlas's answers included, to its own provider.
+- **No guessing by a model.** Atlas parses the code itself, so the same code always gives the same map.
+- **Nothing is lost.** Atlas saves the full log of a long command on your disk (up to 10 MB per run) and masks known secret patterns first.
+- **Easy to take back.** `init` backs up every settings file before it edits it, and `faber-atlas init --undo` removes only what Atlas added.
 
-1. **Prevent noise (`atlas-quiet-tests`):** a one-time skill that proposes quieter agent-only test flags without touching your normal human test scripts.
-2. **Offload cleanly (`faber-atlas hygiene run -- <cmd>`):** small output (`<= 40` lines and `<= 4 KB`) prints unchanged; passing test/lint/build checks collapse to one `PASS` line; large failures and CLI queries print a compact content-aware **Preview Card** while the full redacted output is saved to `.faber-atlas/logs/`.
-3. **Diagnose on demand (`atlas-log-scout`):** when a large failure or multi-job CI log needs deeper triage, a cheap read-only subagent groups root causes and returns a `<= 200`-word summary with exact line pointers.
-
-```text
-PASS | exit=0 | 482 lines (31.4 KB) | 4.2s | npm test | log: .faber-atlas/logs/20261215T090000123Z-4210-1-npm-test.log
-```
-
-See the [Output Hygiene guide](docs/output-hygiene-guide.md) for Preview Card formats, configuration, and the opt-in Claude Code auto-wrap hook (`faber-atlas init --output-hook`).
-
----
+[Trust, privacy and cost](docs/trust-privacy-cost.md) has the details: what is stored, what a pattern scan can miss, and what stays after removal.
 
 ## Get started
 
-**Before you install:** `init` changes the settings of the AI tools you select, for all your projects, and Atlas keeps an index of your code inside each project. [Trust, privacy and cost](docs/trust-privacy-cost.md) explains who can read what, what it costs and what stays after removal.
-
-You need **Node.js 20+**.
+You need Node.js 20+. `init` changes the settings of the AI tools you select, for all your projects.
 
 ```bash
 npm install -g @fabersep/atlas
-faber-atlas init      # add --preview to inspect changes first
-faber-atlas doctor    # verify setup inside any project
+faber-atlas init      # once per computer; add --preview to see the changes first
+faber-atlas doctor    # inside a project: checks the setup
 ```
 
-`init` runs **once per computer** and wires Claude Code, Antigravity, Cursor, and Claude Desktop (with `.bak` backups and clean `faber-atlas init --undo`). Open a **new chat** in your AI tool and ask normally — Atlas builds the project map lazily on first use (or run `faber-atlas scan .` right away).
+`init` sets up Claude Code, Antigravity, Cursor and Claude Desktop. For Codex it prints the one command to run.
 
----
+Now open a **new** chat in one of your projects and ask a question that crosses files, for example *"What happens when a user signs up?"* The first question builds the map; there is nothing else to run.
 
-## Measured on real projects
+## A normal day with it
 
-### Key takeaway: big savings on multi-turn sessions and multi-layer repos
+You keep working as before. This happens in the background:
 
-Across real repositories ([Immich](https://github.com/immich-app/immich), [Outline](https://github.com/outline/outline), and production Flutter/TypeScript apps), counting **total** session tokens, cost, and wall time:
+1. **You ask how something works.** The assistant asks Atlas for the call chain and opens only the lines it needs. In Claude Code and Antigravity it can hand a larger search to the **Scout**, a cheaper helper model that reports back with files and lines.
+2. **It searches by itself.** In Claude Code, matches from the map are added to your prompt and to its `grep` and `rg` searches.
+3. **It edits code.** Before a change it can ask what depends on that code. Afterwards Atlas reads only the changed files again.
+4. **It runs the tests.** A long run that passes becomes one line:
 
-- **Claude Code (`Sonnet` + Atlas enrich):** `-45%` tool calls (`9 → 1` file reads), `-19%` cost, and `-21%` wall time on 6 consecutive navigation questions (`6/6` correct).
-- **Antigravity (`PreInvocation` enrich):** `-21%` to `-46%` total tokens across multi-turn trace, impact, and edit-plan sessions (and `3/4 → 4/4` accuracy on Flutter/Dart).
-- **Claude Code + `Haiku` Scout:** `-37%` total cost (`-45%` on code questions, `-81%` main-model turns), at `~2×` wall time while the main model waits. Use Scout when cost matters more than speed; skip it for small single-file edits.
-- **Indexing speed:** 83% smaller than the source it describes; 1.3 s initial scan and 55 ms incremental update on an 848-file full-stack app.
+   ```text
+   PASS | exit=0 | 482 lines (31.4 KB) | 4.2s | npm test | log: .faber-atlas/logs/20261215T090000123Z-4210-1-npm-test.log
+   ```
 
-See every table, setup, and raw run link in **[Benchmarks](docs/benchmarks.md)**, or run `faber-atlas stats` on your own repo.
+   When it fails, the assistant sees the errors and opens the saved log only where it needs more.
+5. **You want to know if it helps.** `faber-atlas stats` shows, for this project, how often Atlas was used and how much output stayed out of the chat.
 
----
+## What we measured
+
+- **Claude Code**, six questions in one session on [Immich](https://github.com/immich-app/immich): 19% lower cost, 21% less time, 1 file read instead of 9, all answers correct with and without Atlas.
+- **Antigravity**, four tasks in one session on two production apps: 21% to 46% fewer tokens.
+- **With the Scout** in Claude Code: 17% lower cost on [n8n](https://github.com/n8n-io/n8n) and 37% lower in an earlier test, but the work took about 1.4 to 2 times as long. With an already cheap main model, the Scout used more tokens in total.
+
+These are small tests with earlier versions, so expect different numbers on your code. [Every table, setup and raw result](docs/benchmarks.md)
 
 ## Everyday commands
 
 | You want to | Run |
 | :--- | :--- |
-| Connect your AI tools (once per machine) | `faber-atlas init` *(or `--preview` / `--undo`)* |
-| Check setup, index health, and Output Hygiene | `faber-atlas doctor` |
-| Run a noisy command without flooding chat | `faber-atlas hygiene run -- <command> [args...]` |
-| Build or refresh a project's code map | `faber-atlas scan .` |
-| Pick or change the Scout model / effort | `faber-atlas scout` |
-| Inspect local savings (`--share` for a card) | `faber-atlas stats` |
+| Check that everything is connected | `faber-atlas doctor` |
+| See what Atlas did in this project | `faber-atlas stats` (`--share` for a card without names or paths) |
+| Run a noisy command yourself | `faber-atlas hygiene run -- <command>` |
+| Change the Scout's model | `faber-atlas scout` |
+| Update | `npm install -g @fabersep/atlas@latest`, then `faber-atlas init` |
+| Remove it from your AI tools | `faber-atlas init --undo` |
 
-**Updating:**
+## Common questions
 
-```bash
-npm install -g @fabersep/atlas@latest
-faber-atlas init
-faber-atlas doctor
-```
+**Which languages does it know?** TypeScript and JavaScript (with React), Python (with FastAPI, Flask and Celery), Dart/Flutter and C#/.NET. It also reads JSON, YAML and the rule IDs in Markdown specs. [Adding a language](CONTRIBUTING.md) is one folder.
 
-Restart your AI tool or open a new chat so it picks up the updated MCP server, hooks, and skills.
+**Does it add anything to my repository?** Only a `.faber-atlas/` folder that git ignores by itself. Your teammates notice nothing.
 
----
+**Does it cost tokens?** Yes, a little: its instructions and tool descriptions are part of every chat. [See how much](docs/trust-privacy-cost.md#5-what-does-it-cost).
 
-## Why you can trust it
+**Will it ask for permission all the time?** Not in Claude Code. In Antigravity, choose "Always allow" the first time.
 
-- **100% local, zero LLM calls.** No account, no telemetry, and Atlas itself makes no network calls, and starting it makes no request: the AI tools run the global `faber-atlas` command, not `npx` ([details](docs/trust-privacy-cost.md#1-does-my-code-leave-my-machine)). Same code always produces the same map.
-- **Zero data loss & streaming secret redaction.** Offloaded logs stay in full on disk (up to 10 MB per run), with known secret patterns redacted in flight before write.
-- **Clean repositories & safe undo.** Only `.faber-atlas/` (self-gitignored) is created per project; every edited user config gets a `.bak` backup and `faber-atlas init --undo` removes only what Atlas added.
-- **Languages:** TypeScript, JavaScript (including React), Dart/Flutter, C#/.NET (`.csproj`, `.sln`), Python (including FastAPI, Flask and Celery), JSON, and YAML, plus the rule and scenario IDs in Markdown specs. Adding a language is one folder — see [Contributing](CONTRIBUTING.md).
-- **Works with:** Claude Code, Antigravity, Cursor, Codex, and Claude Desktop.
+**Will it block my commands?** No. Your assistant is told to start noisy commands through Atlas; `faber-atlas init --output-hook` makes that automatic. [More questions](docs/how-it-works.md#common-questions)
 
 ---
 
 ## Learn more
 
-- **[How it works](docs/how-it-works.md):** step-by-step walkthrough of Code Discovery, Output Hygiene, file locations, privacy, and common questions.
-- **[Trust, privacy and cost](docs/trust-privacy-cost.md):** what Atlas stores, who can read it, what it costs, and what stays after removal.
-- **[Output Hygiene guide](docs/output-hygiene-guide.md):** 3-layer workflow, Preview Cards, `.faber-atlas.json` config, and opt-in auto-wrap hook.
-- **[Scout guide](docs/scout-guide.md):** choosing Scout models and effort tiers, and when to use or skip Scout.
-- **[Benchmarks](docs/benchmarks.md):** full tables, methodology, and raw result links across Claude Code and Antigravity.
-- **[CLI, MCP and library reference](docs/cli-reference.md):** every command, flag, MCP tool, `init` target path, manual setup, and programmatic API.
-- **[Feature specs](docs/features/README.md):** [Master PRD](docs/master-prd.md), [architecture](docs/architecture.md), [Roadmap](ROADMAP.md), [Contributing](CONTRIBUTING.md), and [Changelog](CHANGELOG.md).
+- **[How it works](docs/how-it-works.md):** the map, the search tools, the hooks and the log saver, step by step.
+- **[Trust, privacy and cost](docs/trust-privacy-cost.md):** read this before you use it on a private repository.
+- **[Output Hygiene guide](docs/output-hygiene-guide.md)** and **[Scout guide](docs/scout-guide.md):** settings, models, and when to skip them.
+- **[Command, MCP and library reference](docs/cli-reference.md):** every command, option and tool, and setup by hand.
+- **[Benchmarks](docs/benchmarks.md)**, **[Feature specs](docs/features/README.md)**, **[Roadmap](ROADMAP.md)**, **[Contributing](CONTRIBUTING.md)**, **[Changelog](CHANGELOG.md)**.
 
-Works well with **[FaberSEP Spec](https://github.com/fabersep/spec)** (one-page specs and cross-model reviews) and **[FaberSEP Memory](https://github.com/fabersep/memory)** (one human-approved memory across all your AI tools). Part of [FaberSEP](https://github.com/fabersep), Apache-2.0.
+Free and open source. Works well with [FaberSEP Spec](https://github.com/fabersep/spec) and [FaberSEP Memory](https://github.com/fabersep/memory). Part of [FaberSEP](https://github.com/fabersep).
 
 ## License
 

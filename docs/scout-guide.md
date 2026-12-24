@@ -62,7 +62,7 @@ faber-atlas init --no-scout
 The Scout does not design architecture or write code — it navigates a deterministic index (`map`, `flow`, `impact`, `brief`) and reports exact `file:line` findings.
 
 - On the `immich-server` benchmark (775 files), `low` effort achieved **4/4 accuracy** while cutting primary-model latency by **49%** (`61.8s -> 31.5s`).
-- On the Outline + production app Claude Code benchmark (48 sessions), adding a `haiku` `low` Scout cut total cost by **37%** (**45%** on code questions) while roughly doubling wall time (`+98%`) because the main model waits while Haiku searches step by step.
+- On the Outline + production app Claude Code benchmark (48 sessions), adding a `haiku` `low` Scout cut total cost by **37%** (**45%** on code questions) while roughly doubling wall time (`+98%`) because the main model waits while Haiku searches step by step. On n8n (10 tasks) it cut total cost by **17%** and took about 1.4 times as long.
 - Raising to `--effort medium` adds thinking tokens and latency; only raise it if your repository relies heavily on indirect dynamic patterns where extra Scout reasoning helps.
 
 For all tables, setups, and raw run links, see [Benchmarks](benchmarks.md).

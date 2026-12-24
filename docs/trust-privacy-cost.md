@@ -1,6 +1,6 @@
 # Trust, privacy and cost
 
-Read this before you install FaberSEP Atlas or use it on a private repository. It answers seven questions: who can see your code, what Atlas stores, what changes on your machine, what it costs, and what stays behind. It describes version 0.3.0.
+Read this before you install FaberSEP Atlas or use it on a private repository. It answers seven questions: who can see your code, what Atlas stores, what changes on your machine, what it costs, and what stays behind. It describes version 0.3.1.
 
 **Short answer.** Atlas reads your code on your machine and sends it nowhere: no telemetry, no server, no account, no model calls. Your AI assistant still sends what it reads to its own provider, and that includes Atlas's answers. Starting Atlas makes no request: the setup runs the global `faber-atlas` command, not `npx`. Atlas keeps an index and saved command logs inside each project, in a folder that git ignores. Setup changes the settings of the AI tools you select, for every project.
 
@@ -91,7 +91,7 @@ Atlas is free and calls no model. It does add text to your conversations, and th
 | Descriptions of the 9 MCP tools, with the server's instructions | Every session, in tools that load all descriptions at the start | 1,870 |
 | Matches from the hooks | On a prompt (up to 6 matches) or a search (up to 4 matches) | Varies |
 
-**The Scout.** It uses a cheaper model (`haiku` in Claude Code, `flash` in Antigravity) and is billed like your other usage. In our Claude Code test, total cost with the Scout was 37% lower and the work took about twice as long. In another test, with an already cheap main model, total tokens went up. Both were measured with earlier versions; see [Benchmarks](benchmarks.md). `--no-scout` leaves it out.
+**The Scout.** It uses a cheaper model (`haiku` in Claude Code, `flash` in Antigravity) and is billed like your other usage. In our two Claude Code tests, total cost with the Scout was 17% and 37% lower, and the work took about 1.4 and 2 times as long. In another test, with an already cheap main model, total tokens went up. All were measured with earlier versions; see [Benchmarks](benchmarks.md). `--no-scout` leaves it out.
 
 Whether Atlas saves you anything depends on your projects. Small repositories and single-file edits gain little. `faber-atlas stats` shows local counts for your own project: sizes and numbers, not your bill.
 
