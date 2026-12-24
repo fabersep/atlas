@@ -13,7 +13,7 @@ import { MANAGED_MARKER } from '../src/init/ownership.js';
 import { MCP_TOOLS, McpHandler, projectRootFrom, serveMcp } from '../src/mcp/server.js';
 import { runDoctor } from '../src/metrics/doctor.js';
 import { appendMetric, metricsPath, readMetrics } from '../src/metrics/log.js';
-import { computeStats, formatShareCard } from '../src/metrics/stats.js';
+import { computeStats, formatShareCard, formatStats } from '../src/metrics/stats.js';
 import { scan } from '../src/scan/scan.js';
 import { PACKS } from '../packs/index.js';
 import { startCommandCheck } from '../src/init/startCheck.js';
@@ -338,6 +338,7 @@ test('02/AC-09 & 02/AC-10: stats reports compression/runtime and stats --share c
   const card = formatShareCard(stats);
   assert.ok(card.includes('FaberSEP Atlas Benchmark Card'));
   assert.ok(card.includes('zero telemetry'));
+  assert.ok(card.includes(`(${MCP_TOOLS.length} tools)`) && formatStats(stats).includes(`(${MCP_TOOLS.length} tools)`), 'the tool count follows the server');
   assert.ok(!card.includes('private-repo-name-999'));
   assert.ok(!card.includes('topSecretModule'));
   assert.ok(!card.includes('SecretVaultController'));

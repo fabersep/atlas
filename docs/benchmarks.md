@@ -2,7 +2,7 @@
 
 All measurements below were run on real open-source and production repositories. Every table counts **total** tokens, wall time, and accuracy across the full session — including any Scout subagent costs.
 
-**Key takeaway:** Atlas delivers the largest token and cost savings on **multi-turn sessions and multi-layer codebases**, where structural lookup (`search`, `flow`, `impact`) and enrich hooks replace repeated `Grep` + full-file `Read` loops. Adding a cheap Scout subagent lowers total cost further on complex code questions (`-37%` to `-45%`), at the trade-off of longer wall time (`~2×`) while the main model waits. On tiny repos or single-file edits, plain `Grep` is already fast and gains are smaller.
+**Key takeaway:** Atlas delivers the largest token and cost savings on **multi-turn sessions and multi-layer codebases**, where structural lookup (`search`, `flow`, `impact`) and enrich hooks replace repeated `Grep` + full-file `Read` loops. In Claude Code, adding a cheap Scout subagent lowered total cost by `17%` (n8n) and `37%` (Outline and a private app), at the trade-off of `1.4×` to `2×` the wall time while the main model waits. All numbers come from the versions named in each section. On tiny repos or single-file edits, plain `Grep` is already fast and gains are smaller.
 
 ---
 
@@ -51,7 +51,25 @@ Measured 2026-11-28 on [Outline](https://github.com/outline/outline) (`227f85c`,
 
 ---
 
-## 4. Suite 1.1 — Antigravity (`gemini-4-hydrogen-low`) on Immich Mobile
+## 4. Suite 1.0 — Claude Code (`Sonnet` + `Haiku` Scout) on n8n
+
+Measured 2026-11-29 on [n8n](https://github.com/n8n-io/n8n) (`62bb4c7`) · **Workload:** 10 fresh-session tasks across 5 categories, 1 run per task and setup; setup C was run twice.
+
+| Setup | Paths | Symbols | Facts | Edits | Real cost | Main-model turns | Wall time |
+| :--- | ---: | ---: | ---: | :---: | ---: | ---: | ---: |
+| **A** (Sonnet alone) | 23/24 | 25/30 | 28/28 | 2/2 | $1.21 | 75 | **195 s** |
+| **B** (Atlas MCP, no hooks, no Scout) | 22/24 | 27/30 | 28/28 | 2/2 | $1.25 | 69 | 218 s |
+| **D** (Sonnet + Haiku Explore, no Atlas) | 21/24 | 24/30 | 27/28 | 2/2 | $1.04 | 38 | 262 s |
+| **C** (full `init` with the Scout, 2 runs) | 21–22/24 | **28/30** | 27–28/28 | 2/2 | **$1.00–$1.01** | **32** | 270–287 s |
+
+- **Cost:** 17% lower than Sonnet alone and 3–4% lower than Sonnet with its own Haiku explorer.
+- **Time:** about 1.4 times as long as Sonnet alone.
+- **Atlas without the Scout** cost 4% more than Sonnet alone in these single-question sessions.
+- **Every run and per-task detail:** [n8n summary](../bench/results/suite-1-n8n-scout/SUMMARY.md).
+
+---
+
+## 5. Suite 1.1 — Antigravity (`gemini-4-hydrogen-low`) on Immich Mobile
 
 **Repo:** [Immich](https://github.com/immich-app/immich) `v3.4.2` (`mobile/` Flutter/Dart) · **Workload:** 10 fresh-session tasks across 5 categories (directional, 1 run per task; Setups B and D pending).
 
@@ -66,7 +84,7 @@ Suite harness: [bench/suite/README.md](../bench/suite/README.md).
 
 ---
 
-## 5. Indexing Speed, Map Compression & `immich-server` Primary-Context Isolation
+## 6. Indexing Speed, Map Compression & `immich-server` Primary-Context Isolation
 
 - **Scan speed & compression:** On an 848-file full-stack app (Flutter client + TypeScript API + React admin), the map is **83% smaller** than the source code it describes; the initial scan takes **1.3 s** and an incremental update after a file edit takes **55 ms** (Apple M4 Pro).
 - **`immich-server` (`7b27863`, 775 files, 7,593 declarations):**
