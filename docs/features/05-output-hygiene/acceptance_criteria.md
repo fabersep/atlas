@@ -3,7 +3,7 @@ id: feature.output_hygiene.acceptance_criteria
 type: acceptance_criteria
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # Output Hygiene — Acceptance Criteria (BDD)

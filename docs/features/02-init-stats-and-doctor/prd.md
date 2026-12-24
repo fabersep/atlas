@@ -75,3 +75,5 @@ Developers adopting Atlas need three things beyond the core engine:
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-22 | waiver | FR-01, AC-26 to AC-31 | claude-opus | — | owner went from the reviewed plan directly to the change | private |
 | 2026-12-22 | approval | FR-01, AC-26 to AC-31 | claude-opus | — | owner | private |
+| 2026-12-24 | approval | FR-01, FR-02, AC-24 (no permission decision), AC-35 to AC-39 | claude-sonnet | — | owner | private |
+| 2026-12-24 | approval | FR-01, AC-40 | claude-opus-5-6 | — | owner | private |
