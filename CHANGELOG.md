@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.2](https://github.com/fabersep/atlas/compare/v0.3.1...v0.3.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* show the real number of MCP tools in stats ([a528037](https://github.com/fabersep/atlas/commit/a528037632a8ef0c4a29ceffbf6f3bb930cd9266))
+
 ## [0.3.1](https://github.com/fabersep/atlas/compare/v0.3.0...v0.3.1) (2026-12-24)
 
 
