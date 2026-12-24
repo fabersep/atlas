@@ -3,7 +3,7 @@ id: feature.python_pack.prd
 type: prd
 feature: python_pack
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # Python Language Pack — Product Requirements Document (PRD)
@@ -76,7 +76,7 @@ A Python project gets the same map, brief, search, neighborhood, flow, impact an
 - An import is never linked to the importing file itself unless the code names that file by its own package path.
 
 ### FR-03: Calls for flow and impact
-- Followed calls: functions of the same file, imported functions (also under an alias), functions called through an imported module that is certainly part of the project (a relative import, or an absolute import that starts with one of the importing file's own folders), methods on the own instance or class, methods of the base class through `super()` when the class has exactly one base, methods on a class name, and methods on a parameter, local variable or instance field whose type the same file states (an annotation, or a direct construction) and that never gets a second, different type.
+- Followed calls: functions of the same file, imported functions (also under an alias), functions called through an imported module (the call names its import, and the flow graph looks in the files that import resolves to; an import of an external package links to no project function; feature 01 FR-04), methods on the own instance or class, methods of the base class through `super()` when the class has exactly one base, methods on a class name, and methods on a parameter, local variable or instance field whose type the same file states (an annotation, or a direct construction) and that never gets a second, different type.
 - A class counts as known only when the file defines it or imports it from outside the standard library.
 - An imported function whose original name is also a function of the calling file produces no link, because the link could lead to the wrong one.
 - Annotations are understood when written as text, as optional, as a union with `None`, or as an annotated type.
@@ -145,8 +145,8 @@ flowchart TD
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **GAP-01** | The shared flow graph links by name, as for every language, and a pack cannot change that. (a) A function call looks in the calling file, then in all files it imports, then for a project-unique name: with `a` and `b` both imported and both defining `create`, `a.create()` can link to the one in `b`; a function imported from an external package can link to the only project function with that name. (b) A class name is looked up in the calling file, then in imported files, then anywhere: `Client()` from an external package can link to the constructor or method of the only project class named `Client`. (c) Inherited methods are searched depth first. (d) Job names are compared without punctuation, and tasks with the same function name in different modules are all linked. | Wrong extra links in flow and impact when names collide. A module-aware call target in the shared graph would remove them; proposed as separate work | `Open` |
-| **GAP-02** | Calls through an absolute import of a module that lies outside the importing file's own folders (`from shop import services` in a script next to `src/`) produce no link when the function is called through the module. | Missing link, never a wrong one | `Open` |
+| **GAP-01** | The shared flow graph links by name, as for every language, and a pack cannot change that. (a) A function call looks in the calling file, then in all files it imports, then for a project-unique name: with `a` and `b` both imported and both defining `create`, `a.create()` can link to the one in `b`; a function imported from an external package can link to the only project function with that name. (b) A class name is looked up in the calling file, then in imported files, then anywhere: `Client()` from an external package can link to the constructor or method of the only project class named `Client`. (c) Inherited methods are searched depth first. (d) Job names are compared without punctuation, and tasks with the same function name in different modules are all linked. | Wrong extra links in flow and impact when names collide. Parts (a) and (b) are fixed for calls through an import (a call site names its import, see feature 01 FR-04); parts (c) and (d), and a typed receiver of an imported class, still link by name | `Open` |
+| **GAP-02** | Calls through an absolute import of a module that lies outside the importing file's own folders (`from shop import services` in a script next to `src/`) produce no link when the function is called through the module. | Missing link, never a wrong one | `Closed`: the call site names the import (feature 01 FR-04), tested for the `from shop import services` form |
 
 ---
 
@@ -155,3 +155,4 @@ flowchart TD
 | Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-22 | discussion | whole spec | claude-opus-5-6 | gpt-6.2-sol | done | `private` |
+| 2026-12-24 | approval | FR-03 calls through an imported module, GAP-01, GAP-02 (feature 01 FR-04) | claude-opus-5-6 | — | owner | `private` |

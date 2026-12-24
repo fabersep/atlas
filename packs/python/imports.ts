@@ -13,6 +13,12 @@ export interface Binding {
   module: string;
   /** The original name, for a `from` import. */
   name?: string;
+  /** The specifier of the import statement that binds it, as in the file's imports. */
+  specifier: string;
+  /** Whether the name stands for the whole module of `specifier` (`import a.b as x`, `import a`), not for its first part. */
+  isWhole?: boolean;
+  /** Every dotted module imported under the same first name (`import pkg.a`, `import pkg.b`). */
+  specifiers?: string[];
 }
 
 const isTypeChecking = (condition: Node | null) => /^(\w+\.)?TYPE_CHECKING$/.test(condition?.text ?? '');
@@ -54,15 +60,27 @@ export function rawImportsOf(statement: Node): RawImport[] {
   return [{ specifier: `${module}:${isStar ? '*' : names.join(',')}`, ...rest }];
 }
 
-/** The names the file's import statements bind; `import a.b` binds `a`. */
-export function bindingsOf(statements: Node[]): Map<string, Binding> {
-  const bindings = new Map<string, Binding>();
+/** The names import statements bind, added to those of the scope around them; `import a.b` binds `a`. */
+export function bindingsOf(statements: Node[], outer?: Map<string, Binding>): Map<string, Binding> {
+  const bindings = new Map(outer);
   for (const statement of statements) {
+    const [first] = rawImportsOf(statement);
     for (const { name, alias } of importedNames(statement)) {
-      if (statement.type !== 'import_statement') bindings.set(alias ?? name, { module: moduleOf(statement), name });
-      else if (alias) bindings.set(alias, { module: name });
-      else bindings.set(name.split('.')[0], { module: name.split('.')[0] });
+      if (statement.type !== 'import_statement') bindings.set(alias ?? name, { module: moduleOf(statement), name, specifier: first.specifier });
+      else if (alias) bindings.set(alias, { module: name, specifier: name, isWhole: true });
+      else {
+        const root = name.split('.')[0];
+        const specifiers = [...(bindings.get(root)?.specifiers ?? []), name];
+        bindings.set(root, { module: root, specifier: name, specifiers, ...(name.includes('.') ? {} : { isWhole: true }) });
+      }
     }
   }
   return bindings;
+}
+
+/** The import specifier a call through `binding` goes through; `receiver` is the module as written in the call. */
+export function viaOf(binding: Binding, receiver?: string): string | undefined {
+  if (receiver && binding.specifiers?.includes(receiver)) return receiver;
+  if (binding.name !== undefined || binding.isWhole || binding.specifier === receiver) return binding.specifier;
+  return undefined;
 }

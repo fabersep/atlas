@@ -31,3 +31,17 @@ test('CIN-06: a schema changes only with a new schema version or a reviewed lock
   if (SCHEMA_VERSION !== lock.schemaVersion) return;
   assert.deepEqual(changed, [], 'A schema changed but the schema version did not. A breaking change needs a new schema version and a new major release; a change that only adds an optional field updates schema/schema-lock.json in the same pull request.');
 });
+
+test('01/AC-64: a call site may carry a non-empty via, and nothing else changes', () => {
+  const validate = new Ajv2020({ strict: true }).compile(readJson<object>(schemaFile('ast_code_map.schema.json')));
+  const call = { callee: 'f', method: 'f', line: 1, kind: 'calls' };
+  const doc = (c: object) => ({
+    schemaVersion: SCHEMA_VERSION, generatorVersion: '1.0.0', generatedAt: '', rootName: 'p',
+    summary: { files: 1, parsed: 1, reused: 0, failed: [], unsupported: {}, languages: {}, partial: [], symbols: 1, rawTokens: 0, skeletonTokens: 0, durationMs: 0 },
+    audit: [],
+    files: [{ path: 'a.py', language: 'python', sizeBytes: 0, mtimeMs: 0, symbols: [{ kind: 'function', name: 'f', signature: 'def f()', exported: true, visibility: 'public', lineStart: 1, lineEnd: 1, calls: [c] }], imports: [], skeleton: '', rawTokens: 0, skeletonTokens: 0 }],
+  });
+  assert.ok(validate(doc(call)), JSON.stringify(validate.errors));
+  assert.ok(validate(doc({ ...call, via: 'a:f' })), JSON.stringify(validate.errors));
+  assert.ok(!validate(doc({ ...call, via: '' })));
+});

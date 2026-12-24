@@ -31,6 +31,8 @@ export interface CallSite {
   targetKey?: string;
   /** External boundary tag if the call hits DB, HTTP, queue, or filesystem. */
   boundary?: ExternalBoundary;
+  /** The specifier of the import statement (`ImportRef.specifier`) this call goes through, set by a pack only when the file shows it. */
+  via?: string;
 }
 
 /** One declaration. Containers (class, interface, enum, mixin, extension) hold their members. */
@@ -72,8 +74,12 @@ export interface ImportRef {
   kind: ImportKind;
   /** The project file it resolves to (`kind: file`). */
   target?: string;
+  /** The imported names the target file binds itself, when the import takes those names and not the whole file. */
+  binds?: string[];
   /** The package name (`kind: package`), for the dependency audit. */
   package?: string;
+  /** The package is the project's own (`kind: package`): the scan holds its code, but the import names no file of it. */
+  own?: true;
 }
 
 export interface DeclaredDependency {

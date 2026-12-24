@@ -1,6 +1,7 @@
+import type { Node } from 'web-tree-sitter';
 import type { ExternalBoundary } from '../../src/model.js';
 import { splitList } from '../../src/packs/symbols.js';
-import type { Binding } from './imports.js';
+import { bindingsOf, type Binding } from './imports.js';
 import { isStdlib } from './stdlib.js';
 import { NAME, isDottedName, lastPart, looksLikeClass } from './syntax.js';
 
@@ -9,13 +10,20 @@ const GENERIC = new RegExp(`^(${NAME}(?:\\.${NAME})*)\\s*\\[(.*)\\]$`, 'su');
 /** What the names of one file stand for, from its own declarations and imports only. */
 
 export interface FileNames {
+  /** The imported names a scope sees: those of the module, and inside a function also its own. */
   bindings: Map<string, Binding>;
+  /** The import statements inside functions, by the node id of the function. */
+  localImports: Map<number, Node[]>;
   /** Functions at module level. */
   functions: Set<string>;
   /** Classes of the file, nested ones too. */
   classes: Set<string>;
-  /** The folders the file sits in. */
-  folders: Set<string>;
+}
+
+/** The names `fn` sees: its own imports hide those around it, and no other function sees them. */
+export function namesIn(fn: Node, names: FileNames): FileNames {
+  const own = names.localImports.get(fn.id);
+  return own ? { ...names, bindings: bindingsOf(own, names.bindings) } : names;
 }
 
 /** External libraries whose calls leave the project in a known way. */
@@ -31,12 +39,7 @@ export function libraryBoundary(dotted: string): ExternalBoundary | undefined {
   return Object.hasOwn(LIBRARY_BOUNDARY, library) ? LIBRARY_BOUNDARY[library] : undefined;
 }
 
-const isLibrary = ({ module }: Binding) => !module.startsWith('.') && isStdlib(module);
-
-/** Whether an import certainly names project code: it is relative, or starts with a folder the file sits in. */
-export function isProjectImport(binding: Binding, names: FileNames): boolean {
-  return !isLibrary(binding) && (binding.module.startsWith('.') || names.folders.has(binding.module.split('.')[0]));
-}
+export const isLibrary = ({ module }: Binding) => !module.startsWith('.') && isStdlib(module);
 
 /**
  * The class a name or dotted name stands for, under its original name: defined here, or imported from outside the

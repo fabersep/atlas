@@ -3,7 +3,7 @@ import type { RoleTag } from '../../src/model.js';
 import type { RawImport } from '../../src/packs/pack.js';
 import { FUNCTION_KINDS } from '../../src/packs/symbols.js';
 import { decoratorsOf, type Found } from './declarations.js';
-import type { FileNames } from './names.js';
+import { namesIn, type FileNames } from './names.js';
 import { entriesOf, isDottedName, keyword, lastPart, looksLikeClass, plainString } from './syntax.js';
 import { descendants } from './types.js';
 
@@ -81,7 +81,8 @@ function tasks({ object, name, args }: Decorator, fn: string, objects: Map<strin
 }
 
 /** The exception classes of `raise X` and `raise X(...)`; a re-raised variable is none. */
-function raisedIn(fn: Node, end: number, names: FileNames): string[] {
+function raisedIn(fn: Node, end: number, fileNames: FileNames): string[] {
+  const names = namesIn(fn, fileNames);
   const raised = descendants(fn, 'raise_statement').filter((s) => s.startIndex < end).flatMap((statement) => {
     const cause = statement.childForFieldName('cause');
     const value = statement.namedChildren.find((c) => c && c.id !== cause?.id && c.type !== 'comment');

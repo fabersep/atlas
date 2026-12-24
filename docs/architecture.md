@@ -2,7 +2,7 @@
 id: atlas.architecture
 type: architecture
 status: verified
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # FaberSEP Atlas — Architecture Guide
@@ -212,4 +212,4 @@ sequenceDiagram
 
 - **GAP-01 (Language coverage):** Go and Rust packs are not yet included.
 - **GAP-02 (Codex auto-wiring):** `faber-atlas init` auto-wires Claude Code, Claude Desktop, Antigravity, and Cursor MCP configs; Codex CLI MCP config remains manual (init prints the exact `codex mcp add` command and TOML entry, `02/AC-34`).
-- **GAP-03 (Dynamic dispatch / deep generics):** Tree-sitter static call resolution handles typed fields/constructors, `implements`, and common event/job/MediatR bridges, but does not replace a full compiler semantic layer (deferred to Phase 4 in `ROADMAP.md`). Function calls are matched by name, not by module, so equal names can link wrongly (`docs/features/07-python-pack/prd.md`, GAP-01).
+- **GAP-03 (Dynamic dispatch / deep generics):** Tree-sitter static call resolution handles typed fields/constructors, `implements`, and common event/job/MediatR bridges, but does not replace a full compiler semantic layer (deferred to Phase 4 in `ROADMAP.md`). A Python or TypeScript call through an import goes to the file that import names (`docs/features/01-core-atlas/prd.md`, FR-04). Calls without a named import, typed receivers, inherited methods and the other packs are matched by name, so equal names can link wrongly (`docs/features/07-python-pack/prd.md`, GAP-01).

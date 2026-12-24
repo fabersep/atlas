@@ -1,6 +1,6 @@
 import type { Node } from 'web-tree-sitter';
 import { decoratorsOf, firstParameter, type Found } from './declarations.js';
-import { annotatedClass, isLibraryClass, knownClass, type FileNames } from './names.js';
+import { annotatedClass, isLibraryClass, knownClass, namesIn, type FileNames } from './names.js';
 
 /** The classes of parameters, local variables and instance fields, as far as the file itself states them. */
 
@@ -120,7 +120,7 @@ function statedField(assignment: Node, constructor: Node, names: FileNames): Sta
   if (annotation) return annotatedField(annotation, names);
   const right = assignment.childForFieldName('right');
   if (right?.type === 'identifier') return annotatedField(parametersOf(constructor).find((p) => p.name === right.text)?.annotation, names);
-  const known = constructedClass(right, names);
+  const known = constructedClass(right, namesIn(constructor, names));
   return known && isLibraryClass(known) ? { known } : { type: known, known };
 }
 
@@ -157,9 +157,10 @@ export function fieldTypes(found: Found[], names: FileNames): FieldTypes {
 }
 
 /** A method that gives a typed field another class, by construction or from a typed variable, takes the field's type away. */
-function addReassignments({ node }: Found, types: StatedTypes | undefined, names: FileNames): void {
+function addReassignments({ node }: Found, types: StatedTypes | undefined, fileNames: FileNames): void {
   if (decoratorsOf(node).some((d) => d.text === 'staticmethod')) return;
   const self = firstParameter(node);
+  const names = namesIn(node, fileNames);
   const locals = localTypes(node, names);
   for (const a of descendants(node, 'assignment')) {
     const left = a.childForFieldName('left');

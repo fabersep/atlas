@@ -60,7 +60,7 @@ export interface ResolveInput {
   project: ProjectView;
 }
 
-export type Resolution = Pick<ImportRef, 'kind' | 'target' | 'package'>;
+export type Resolution = Pick<ImportRef, 'kind' | 'target' | 'binds' | 'package' | 'own'>;
 
 /** A parse failure the scan records against the file (CIN-04). */
 export class ParseError extends Error {}

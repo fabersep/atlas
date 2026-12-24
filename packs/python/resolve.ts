@@ -14,6 +14,8 @@ const UNRESOLVED: Resolution = { kind: 'unresolved' };
 /** What a module's text binds and exports, read once per scan. */
 interface ModuleNames {
   bound: Set<string>;
+  /** The specifier behind each name an import binds, in the form of the file's own imports. */
+  imported: Map<string, string>;
   /** Modules of its star imports, as written. */
   stars: string[];
   /** The names of a plain `__all__`. */
@@ -23,7 +25,11 @@ interface ModuleNames {
 interface ProjectIndex {
   /** Every folder that holds a Python file, directly or deeper. */
   folders: Set<string>;
+  /** The files of modules and packages that sit in no package themselves, by the name an import starts with. */
+  topModules: Map<string, string[]>;
   names: Map<string, ModuleNames>;
+  /** The names whose module is being looked for, so imports in a circle end. */
+  open: Set<string>;
 }
 
 const indexes = new WeakMap<ProjectView, ProjectIndex>();
@@ -31,8 +37,13 @@ const indexes = new WeakMap<ProjectView, ProjectIndex>();
 function indexOf(project: ProjectView): ProjectIndex {
   let index = indexes.get(project);
   if (!index) {
-    index = { folders: new Set(), names: new Map() };
+    index = { folders: new Set(), topModules: new Map(), names: new Map(), open: new Set() };
     for (const file of project.paths().filter((p) => /\.pyi?$/.test(p))) {
+      const base = isPackageFile(file) ? path.posix.dirname(file) : file.replace(/\.pyi?$/, '');
+      if (base !== '.' && !INIT_FILES.some((f) => project.has(join(path.posix.dirname(base), f)))) {
+        const name = path.posix.basename(base);
+        index.topModules.set(name, [...(index.topModules.get(name) ?? []), file]);
+      }
       for (let dir = path.posix.dirname(file); !index.folders.has(dir); dir = path.posix.dirname(dir)) index.folders.add(dir);
     }
     indexes.set(project, index);
@@ -87,17 +98,19 @@ function plainExports(lines: string[]): Set<string> | undefined {
 function readNames(text: string): ModuleNames {
   const lines = moduleLines(text);
   const bound = new Set<string>();
+  const imported = new Map<string, string>();
   const stars: string[] = [];
   for (const line of lines) {
     const from = FROM_IMPORT.exec(line);
-    const imported = IMPORT.exec(line);
+    const modules = IMPORT.exec(line);
     if (from?.[2].includes('*')) stars.push(from[1]);
-    else if (from) listed(from[2]).forEach((n) => bound.add(boundBy(n)));
-    else if (imported) listed(imported[1]).forEach((n) => bound.add(boundBy(n).split('.')[0]));
+    else if (from) listed(from[2]).forEach((n) => imported.set(boundBy(n), `${from[1]}:${n.split(/\s/)[0]}`));
+    else if (modules) listed(modules[1]).forEach((n) => (/\s/.test(n) || !n.includes('.') ? imported.set(boundBy(n), n.split(/\s/)[0]) : bound.add(n.split('.')[0])));
     else listed((DEFINITION.exec(line) ?? ASSIGNMENT.exec(line) ?? ANNOTATION.exec(line))?.[1] ?? '').forEach((n) => bound.add(n));
   }
   const exports = plainExports(lines);
-  return { bound, stars, ...(exports ? { exports } : {}) };
+  for (const name of imported.keys()) bound.add(name);
+  return { bound, imported, stars, ...(exports ? { exports } : {}) };
 }
 
 function namesOf(file: string, project: ProjectView): ModuleNames {
@@ -119,15 +132,37 @@ function binds(file: string, name: string, project: ProjectView, seen = new Set<
   }));
 }
 
-/** The files the names of `from <module at base> import ...` lead to, once each, and `unresolved` when a name leads nowhere. */
+/** The module a name of `file` stands for, when `file` imports that name and it is a whole module of the project. */
+function reexportedModule(file: string, name: string, project: ProjectView): string | undefined {
+  const { open } = indexOf(project);
+  const specifier = namesOf(file, project).imported.get(name);
+  const key = `${file}#${name}`;
+  if (!specifier || open.has(key)) return undefined;
+  open.add(key);
+  const targets = [resolvePython({ from: file, raw: { specifier, line: 0 }, project })].flat();
+  open.delete(key);
+  return targets.find((t) => t.kind === 'file' && !t.binds)?.target;
+}
+
+/**
+ * The files the names of `from <module at base> import ...` lead to, once each, and `unresolved` when a name leads
+ * nowhere. The module's own file states the names it binds; a submodule is imported as a whole, and so is a module
+ * that the module's file passes on.
+ */
 function importedFrom(base: string, names: string[], from: string, project: ProjectView): Resolution[] {
   const module = locate(base, project);
+  const bound: string[] = [];
   const targets = names.map((name) => {
-    if (name === '*' || (module && !isPackageFile(module))) return module;
-    const submodule = locate(join(base, name), project);
-    return submodule ?? (module && module !== from && binds(module, name, project) ? module : undefined);
+    if (name === '*') return module;
+    const submodule = module && !isPackageFile(module) ? undefined : locate(join(base, name), project);
+    if (submodule) return submodule;
+    const isBound = !!module && (!isPackageFile(module) || (module !== from && binds(module, name, project)));
+    if (isBound) bound.push(name);
+    return isBound ? module : undefined;
   });
-  const files = [...new Set(targets.filter((t): t is string => !!t))].map((target): Resolution => ({ kind: 'file', target }));
+  const passedOn = module ? bound.flatMap((name) => reexportedModule(module, name, project) ?? []) : [];
+  const files = [...new Set([...targets, ...passedOn].filter((t): t is string => !!t))]
+    .map((target): Resolution => ({ kind: 'file', target, ...(target === module && bound.length ? { binds: bound } : {}) }));
   return targets.includes(undefined) ? [...files, UNRESOLVED] : files;
 }
 
@@ -167,7 +202,8 @@ function resolveAbsolute(module: string, names: string[] | undefined, from: stri
       if (found.some((r) => r.kind === 'file')) return found;
     }
   }
-  return [{ kind: 'package', package: top }];
+  const isOwn = indexOf(project).topModules.get(top)?.some((file) => file !== from);
+  return [{ kind: 'package', package: top, ...(isOwn ? { own: true as const } : {}) }];
 }
 
 export function resolvePython({ from, raw, project }: ResolveInput): Resolution | Resolution[] {

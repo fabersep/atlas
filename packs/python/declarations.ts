@@ -48,6 +48,13 @@ export function scopeOf(node: Node): Node | undefined {
   return undefined;
 }
 
+/** The function whose names a node sees first, or undefined at module level; a class body is no such scope. */
+export function functionOf(node: Node): Node | undefined {
+  let scope = scopeOf(node);
+  while (scope?.type === 'class_definition') scope = scopeOf(scope);
+  return scope;
+}
+
 /** The names a module exports: those of `__all__` when it is stated once as a plain list or tuple of strings. */
 export function exportList(root: Node): Set<string> | undefined {
   const statements = root.descendantsOfType(['assignment', 'augmented_assignment', 'call']).filter((n): n is Node => {

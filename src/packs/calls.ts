@@ -99,7 +99,7 @@ export function dedupeCalls(calls: CallSite[]): CallSite[] {
   const seen = new Set<string>();
   const out: CallSite[] = [];
   for (const c of calls) {
-    const key = `${c.kind}|${c.callee}|${c.targetKey ?? ''}`;
+    const key = `${c.kind}|${c.callee}|${c.targetKey ?? ''}|${c.via ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(c);

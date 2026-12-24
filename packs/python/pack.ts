@@ -1,11 +1,10 @@
-import path from 'node:path';
 import type { Language, Node } from 'web-tree-sitter';
 import type { LanguagePack, ParsedFile } from '../../src/packs/pack.js';
 import { CONTAINER_KINDS, nest, withNesting } from '../../src/packs/symbols.js';
 import { query, withTree } from '../../src/packs/treeSitter.js';
 import { readPackFile } from '../../src/packs/packFiles.js';
 import { withPythonCalls } from './calls.js';
-import { Describer, cutAtIndentation, exportList, withoutRepeatedFields, type Found } from './declarations.js';
+import { Describer, cutAtIndentation, exportList, functionOf, withoutRepeatedFields, type Found } from './declarations.js';
 import { bindingsOf, rawImportsOf } from './imports.js';
 import type { FileNames } from './names.js';
 import { resolvePython } from './resolve.js';
@@ -28,12 +27,19 @@ function declarations(language: Language, root: Node, source: string): Found[] {
   return root.hasError ? cutAtIndentation(found) : found;
 }
 
-function namesOf(file: string, found: Found[], statements: Node[]): FileNames {
+function namesOf(found: Found[], statements: Node[]): FileNames {
+  const localImports = new Map<number, Node[]>();
+  const ofModule: Node[] = [];
+  for (const statement of statements) {
+    const fn = functionOf(statement);
+    if (fn) localImports.set(fn.id, [...(localImports.get(fn.id) ?? []), statement]);
+    else ofModule.push(statement);
+  }
   return {
-    bindings: bindingsOf(statements),
+    bindings: bindingsOf(ofModule),
+    localImports,
     functions: new Set(found.filter((f) => f.item.kind === 'function').map((f) => f.item.name)),
     classes: new Set(found.filter((f) => CONTAINER_KINDS.has(f.item.kind)).map((f) => f.item.name)),
-    folders: new Set(path.posix.dirname(file).split('/')),
   };
 }
 
@@ -45,7 +51,7 @@ export const pythonPack: LanguagePack = {
       const statements = captured(language, 'imports', root);
       const imports = statements.flatMap(rawImportsOf);
       const declared = declarations(language, root, content);
-      const names = namesOf(file, declared, statements);
+      const names = namesOf(declared, statements);
       const { found, byClass } = fieldTypes(declared, names);
       const complete = withPythonCalls(withPythonSignals(found, root, names), names, byClass);
       const roles = pythonRoles(imports);

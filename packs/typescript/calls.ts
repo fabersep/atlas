@@ -5,6 +5,34 @@ import { CONTAINER_KINDS, FUNCTION_KINDS, type Declared } from '../../src/packs/
 
 /** Static call and async/indirect wiring extraction for TypeScript/JavaScript. */
 
+interface ImportedName {
+  specifier: string;
+  /** `import * as name`: the name stands for a module, not for a class or value. */
+  isNamespace: boolean;
+}
+
+/** The import each imported name goes through; names imported under another name or as the default are left out. */
+function importedNames(root: Node): Map<string, ImportedName> {
+  const names = new Map<string, ImportedName>();
+  for (const statement of root.namedChildren) {
+    if (statement?.type !== 'import_statement') continue;
+    const specifier = statement.childForFieldName('source')?.namedChildren.find((c) => c?.type === 'string_fragment')?.text;
+    const clause = statement.namedChildren.find((c) => c?.type === 'import_clause');
+    if (!specifier || !clause) continue;
+    for (const part of clause.namedChildren) {
+      if (part?.type === 'namespace_import') {
+        const name = part.namedChildren.find((c) => c?.type === 'identifier')?.text;
+        if (name) names.set(name, { specifier, isNamespace: true });
+      } else if (part?.type === 'named_imports') {
+        for (const item of part.namedChildren) {
+          if (item?.type === 'import_specifier' && !item.childForFieldName('alias')) names.set(item.childForFieldName('name')!.text, { specifier, isNamespace: false });
+        }
+      }
+    }
+  }
+  return names;
+}
+
 const EVENT_METHODS = new Set(['emit', 'emitAsync', 'dispatch', 'publish']);
 const QUEUE_METHODS = new Set(['queue', 'queueAll', 'enqueue', 'add', 'addBulk', 'schedule']);
 
@@ -95,6 +123,7 @@ function extractCallsInRange(
   end: number,
   ownerName: string | undefined,
   fieldTypes: Map<string, string>,
+  imported: Map<string, ImportedName>,
 ): CallSite[] {
   const sites: CallSite[] = [];
   const walk = (node: Node): void => {
@@ -144,6 +173,10 @@ function extractCallsInRange(
               if (key) { kind = 'queues'; targetKey = key; }
             }
             const boundary = detectBoundary(kind, receiver, receiverType, method);
+            const source = kind === 'calls' && obj.type === 'identifier' && !receiverType ? imported.get(receiver) : undefined;
+            const via = source?.specifier;
+            // A named import is a class or value, never a module: the graph must not look for a top-level function in it.
+            if (source && !source.isNamespace) receiverType = receiver;
             sites.push({
               callee,
               receiver,
@@ -153,6 +186,7 @@ function extractCallsInRange(
               kind,
               ...(targetKey ? { targetKey } : {}),
               ...(boundary ? { boundary } : {}),
+              ...(via ? { via } : {}),
             });
           }
         }
@@ -160,12 +194,14 @@ function extractCallsInRange(
         const method = fn.text;
         if (!isNoiseCall(undefined, undefined, method, false)) {
           const boundary = detectBoundary('calls', undefined, undefined, method);
+          const via = imported.get(method)?.specifier;
           sites.push({
             callee: method,
             method,
             line,
             kind: 'calls',
             ...(boundary ? { boundary } : {}),
+            ...(via ? { via } : {}),
           });
         }
       }
@@ -180,11 +216,12 @@ function extractCallsInRange(
 export function withTypeScriptCalls(items: Declared[], root: Node): Declared[] {
   const containers = items.filter((d) => CONTAINER_KINDS.has(d.kind));
   const fieldTypeMaps = buildOwnerFieldTypes(items, root);
+  const imported = importedNames(root);
   return items.map((item) => {
     if (!FUNCTION_KINDS.has(item.kind)) return item;
     const owner = enclosingContainer(item, containers);
     const fieldTypes = owner ? (fieldTypeMaps.get(`${owner.start}:${owner.end}`) ?? new Map()) : new Map();
-    const calls = extractCallsInRange(root, item.start, item.end, owner?.name, fieldTypes);
+    const calls = extractCallsInRange(root, item.start, item.end, owner?.name, fieldTypes, imported);
     return calls.length ? { ...item, calls } : item;
   });
 }
