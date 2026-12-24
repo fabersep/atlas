@@ -253,6 +253,15 @@ test('01/AC-70 an exact alias stands for one specifier, and the most specific pa
   assert.deepEqual(map.files.find((f) => f.path === 'use.ts')!.imports.map((i) => i.target ?? i.package), ['one.ts', '@org/one-extra', '@org/one', 'near/x.ts']);
 });
 
+test('01/AC-70 an alias reaches a file whose name holds dollar signs', async () => {
+  const map = await project({
+    'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }',
+    'src/$$id.ts': 'export function load() {}\n', 'other/load.ts': 'export function load() {}\n',
+    'use.ts': "import { load } from '@/$$id';\nexport function run() { load(); }\n",
+  });
+  assert.match(reaches(map, 'run'), /load \(src\/\$\$id\.ts/);
+});
+
 test('01/AC-70 a manifest that can no longer be read does not stop a rescan', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
   const root = tempDir();
   writeFiles(root, { 'package.json': '{ "name": "mine" }', 'use.ts': "import { x } from 'vendor';\n" });

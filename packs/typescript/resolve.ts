@@ -128,7 +128,7 @@ function viaAliases(spec: string, from: string, project: ProjectView): string | 
   const alias = bestAlias(spec, paths);
   if (alias) {
     const middle = spec.slice(alias.prefix.length, spec.length - alias.suffix.length);
-    const found = alias.targets.map((t) => findFile(t.replace('*', middle), project)).find(Boolean);
+    const found = alias.targets.map((t) => findFile(t.split('*').join(middle), project)).find(Boolean);
     if (found) return found;
     // `*` matches every package, and a target in node_modules is one.
     if (alias.prefix + alias.suffix && alias.targets.some((t) => !t.includes('node_modules/'))) return null;
