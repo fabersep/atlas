@@ -169,7 +169,7 @@ def check_fingerprints(out_dir, fps, write=True):
 
 
 def check_keys(tasks):
-    missing = [t["id"] for t in tasks["tasks"] if not (t.get("key") and (t["key"].get("paths") or t["key"].get("edit_files")))]
+    missing = [t["id"] for t in tasks["tasks"] if not (t.get("key") and any(t["key"].get(k) for k in ("paths", "given_paths", "edit_files")))]
     if missing:
         raise Stop(f"tasks without an answer key: {', '.join(missing)}")
     unchecked = [t["id"] for t in tasks["tasks"] if not tasks.get("key_meta", {}).get("checked_by")]

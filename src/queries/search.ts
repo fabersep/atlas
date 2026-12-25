@@ -94,114 +94,159 @@ function extractIdentifiers(cleaned: string): string[] {
   return [...new Set(out)];
 }
 
-function scoreEntry(
-  rawLower: string,
-  terms: string[],
-  identifiers: string[],
-  label: string,
-  name: string,
-  file: string,
-  signature: string,
-  entrypoints: string[] | undefined,
-  calls: SymbolNode['calls'],
-): number {
-  const labelLower = label.toLowerCase();
-  const nameLower = name.toLowerCase();
-  const fileLower = file.toLowerCase();
-  const sigLower = signature.toLowerCase();
-  const epLower = (entrypoints ?? []).join(' ').toLowerCase();
-  const targetKeysLower = (calls ?? [])
-    .map((c) => c.targetKey ?? '')
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  const callList = calls ?? [];
-  const callKeysLower = callList
-    .map((c) => `${c.callee} ${c.method}`)
-    .join(' ')
-    .toLowerCase();
+/** Words of a question that say nothing about code. They are left out only between other words, never inside a name. */
+const QUESTION_WORDS = new Set((
+  'a an the and or but if then than so as of to in on at by for from with without into out up about after before while during until ' +
+  'how what when where why which who whom whose does do did done is are was were be been being am has have had having ' +
+  'can could should would will shall may might must not no yes it its this that these those there here they them their we us our you your i me my mine he she his her ' +
+  'some any all every each other others another both either neither only just also still even too very more most less least one ones same such own ' +
+  'because since though although'
+).split(' '));
 
-  let score = 0;
+/** Shorter words match whole name parts only: `log` is no part of `dialog`. */
+const MIN_SUBSTRING_CHARS = 4;
+/** Endings a word may have beyond its stem, so `deleted` finds `delete` and `executions` finds `execution`. */
+const MAX_ENDING_CHARS = 4;
+
+/** Points of a term found only among the called functions, or only in the signature. */
+const CALL_POINTS = 26;
+const SIGNATURE_POINTS = 15;
+const MAX_PASSING_POINTS = 40;
+/** Hits of one file shown before other files get their turn, so one class with ten similar methods does not fill the answer. */
+const MAX_HITS_PER_FILE = 3;
+
+/** One word of the query and the start its other forms share with it. */
+interface Term {
+  text: string;
+  stem: string;
+}
+
+/** Cuts common English endings; a stem keeps at least four letters. */
+function stemOf(word: string): string {
+  const stem = word.replace(/(?:ations?|ings?|ed|es|s|e)$/, '');
+  return stem.length >= 4 ? stem : word;
+}
+
+function queryTerms(cleaned: string): Term[] {
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const telling = words.filter((w) => !QUESTION_WORDS.has(w.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')));
+  return tokenize((telling.length ? telling : words).join(' ')).map((text) => ({ text, stem: stemOf(text) }));
+}
+
+/** A searched text with its words, split only when a term may be in it. */
+class Field {
+  private words?: string[];
+  readonly lower: string;
+
+  constructor(private readonly text: string) {
+    this.lower = text.toLowerCase();
+  }
+
+  /** `exact` for the word itself, `form` for another form of it, `part` inside a longer word. */
+  match(term: Term, isOnlyTerm: boolean): 'exact' | 'form' | 'part' | undefined {
+    if (!this.lower.includes(term.stem)) return undefined;
+    this.words ??= tokenize(this.text);
+    if (this.words.includes(term.text)) return 'exact';
+    if (term.stem.length >= 4 && this.words.some((w) => w.startsWith(term.stem) && w.length <= term.stem.length + MAX_ENDING_CHARS)) return 'form';
+    return (isOnlyTerm || term.text.length >= MIN_SUBSTRING_CHARS) && this.lower.includes(term.text) ? 'part' : undefined;
+  }
+}
+
+interface Entry {
+  label: string;
+  name: string;
+  signature: string;
+  entrypoints?: string[];
+  calls?: SymbolNode['calls'];
+}
+
+/** How well an entry matches: points for the whole query and its identifiers, and points per term before weighting. */
+interface EntryScore {
+  phrase: number;
+  terms: Uint8Array;
+  /** A large function counts as a full match only when a name, path, route or event holds a term. */
+  canBeFull: boolean;
+}
+
+function scoreEntry(rawLower: string, terms: Term[], identifiers: string[], entry: Entry, file: Field): EntryScore | undefined {
+  const callList = entry.calls ?? [];
+  const label = new Field(entry.label);
+  const signature = new Field(entry.signature);
+  const entrypoints = new Field((entry.entrypoints ?? []).join(' '));
+  const targetKeys = new Field(callList.flatMap((c) => c.targetKey ?? []).join(' '));
+  // The text of a call chain holds whole statements, comments included; only the name of its last call is searched.
+  const callKeys = new Field(callList.map((c) => (/\s/.test(c.callee) || isChainedCall(c) ? c.method : `${c.callee} ${c.method}`)).join(' '));
+  const nameLower = entry.name.toLowerCase();
 
   // Exact or substring matches on primary identifiers
+  let phrase = 0;
   if (rawLower.length >= 2) {
-    if (nameLower === rawLower || labelLower === rawLower) score += 220;
-    else if (nameLower.includes(rawLower) || labelLower.includes(rawLower)) score += 110;
-    if (epLower.includes(rawLower)) score += 95;
-    if (targetKeysLower.includes(rawLower)) score += 85;
-    else if (callKeysLower.includes(rawLower)) score += callList.length > 20 ? 30 : 75;
-    if (fileLower.includes(rawLower)) score += 55;
-    if (sigLower.includes(rawLower)) score += 35;
+    if (nameLower === rawLower || label.lower === rawLower) phrase += 220;
+    else if (label.lower.includes(rawLower)) phrase += 110;
+    if (entrypoints.lower.includes(rawLower)) phrase += 95;
+    if (targetKeys.lower.includes(rawLower)) phrase += 85;
+    else if (callKeys.lower.includes(rawLower)) phrase += callList.length > 20 ? 30 : 75;
+    if (file.lower.includes(rawLower)) phrase += 55;
+    if (signature.lower.includes(rawLower)) phrase += 35;
   }
 
   // Exact identifier word matches inside multi-word queries (e.g. "what breaks if staticErrorWorkflowId changes")
-  if (identifiers.length > 0 && rawLower.includes(' ')) {
+  if (rawLower.includes(' ')) {
     for (const id of identifiers) {
-      if (nameLower === id || labelLower === id) score += 200;
-      else if (id.length >= 6 && (nameLower.includes(id) || labelLower.includes(id))) score += 95;
-      if (epLower.includes(id)) score += 80;
+      if (nameLower === id || label.lower === id) phrase += 200;
+      else if (id.length >= 6 && label.lower.includes(id)) phrase += 95;
+      if (entrypoints.lower.includes(id)) phrase += 80;
     }
   }
 
-  // Token-level scoring across all structural fields
-  if (terms.length > 0) {
-    const nameTokens = new Set(tokenize(label));
-    const fileTokens = new Set(tokenize(file));
-    const epTokens = new Set(tokenize(epLower));
-    const targetTokens = new Set(tokenize(targetKeysLower));
-    const callTokens = new Set(tokenize(callKeysLower));
-    const sigTokens = new Set(tokenize(signature));
+  // Scale down generic call-list weight for very large "god functions" (100+ calls)
+  // so they do not match every multi-word query solely via their callee list.
+  const callWeight = callList.length <= 15 ? CALL_POINTS : Math.min(SIGNATURE_POINTS, Math.max(6, Math.round((CALL_POINTS * 15) / callList.length)));
+  const isOnlyTerm = terms.length === 1;
+  const points = new Uint8Array(terms.length);
+  let hasMatch = false;
+  let hasPrimary = false;
+  terms.forEach((term, i) => {
+    const inName = label.match(term, isOnlyTerm);
+    const primary = Math.max(
+      inName === 'exact' ? 40 : inName === 'form' ? 34 : inName ? 28 : 0,
+      entrypoints.match(term, isOnlyTerm) ? 35 : 0,
+      targetKeys.match(term, isOnlyTerm) ? 30 : 0,
+      file.match(term, isOnlyTerm) ? 22 : 0,
+    );
+    const best = Math.max(primary, primary < callWeight && callKeys.match(term, isOnlyTerm) ? callWeight : 0, primary < SIGNATURE_POINTS && signature.match(term, isOnlyTerm) ? SIGNATURE_POINTS : 0);
+    points[i] = best;
+    hasMatch ||= best > 0;
+    hasPrimary ||= primary > 0;
+  });
+  // A name in another script has no terms, only the phrase.
+  return hasMatch || (terms.length === 0 && phrase > 0) ? { phrase, terms: points, canBeFull: callList.length <= 20 || hasPrimary } : undefined;
+}
 
-    // Scale down generic call-list weight for very large "god functions" (100+ calls)
-    // so they do not match every multi-word query solely via their callee list.
-    const callWeight = callList.length <= 15 ? 26 : Math.max(6, Math.round((26 * 15) / callList.length));
+/** Weights around 1 for the terms: a word found in few files says more than one found everywhere. */
+function termWeights(filesWithTerm: number[], fileCount: number): number[] {
+  const rarity = filesWithTerm.map((n) => Math.sqrt(Math.log(1 + fileCount / Math.max(1, n))));
+  const mean = rarity.reduce((a, b) => a + b, 0) / (rarity.length || 1);
+  return rarity.map((r) => (mean > 0 ? r / mean : 1));
+}
 
-    let matched = 0;
-    let primaryMatched = 0;
-    for (const t of terms) {
-      let termBest = 0;
-      let hitPrimary = false;
-      if (nameTokens.has(t)) {
-        termBest = Math.max(termBest, 40);
-        hitPrimary = true;
-      } else if (nameLower.includes(t)) {
-        termBest = Math.max(termBest, 28);
-        hitPrimary = true;
-      }
-      if (epTokens.has(t) || epLower.includes(t)) {
-        termBest = Math.max(termBest, 35);
-        hitPrimary = true;
-      }
-      if (targetTokens.has(t) || targetKeysLower.includes(t)) {
-        termBest = Math.max(termBest, 30);
-        hitPrimary = true;
-      }
-      if (callTokens.has(t) || callKeysLower.includes(t)) {
-        termBest = Math.max(termBest, callWeight);
-      }
-      if (fileTokens.has(t) || fileLower.includes(t)) {
-        termBest = Math.max(termBest, 22);
-        hitPrimary = true;
-      }
-      if (sigTokens.has(t) || sigLower.includes(t)) {
-        termBest = Math.max(termBest, 15);
-      }
-      if (termBest > 0) {
-        matched++;
-        if (hitPrimary) primaryMatched++;
-        score += termBest;
-      }
-    }
-    if (matched === 0) return 0;
-    // Strong bonus when every query term is represented (require at least one primary match on large functions)
-    if (matched === terms.length && terms.length > 1) {
-      if (callList.length <= 20 || primaryMatched > 0) score += 50;
-    } else if (terms.length > 1) {
-      score = Math.round(score * (matched / terms.length));
-    }
-  }
-
-  return score;
+function totalScore(score: EntryScore, weights: number[]): number {
+  let sum = score.phrase;
+  let passing = 0;
+  let matchedWeight = 0;
+  let isFull = score.canBeFull;
+  score.terms.forEach((points, i) => {
+    if (points === CALL_POINTS || points <= SIGNATURE_POINTS) passing += points * weights[i];
+    else sum += points * weights[i];
+    if (points > 0) matchedWeight += weights[i];
+    else isFull = false;
+  });
+  // A long function touches many words in passing; together they count about as much as one name.
+  sum += Math.min(passing, MAX_PASSING_POINTS);
+  if (weights.length <= 1) return sum;
+  // Strong bonus when every query term is represented; otherwise the share of the query that matched counts.
+  if (score.terms.every((p) => p > 0)) return isFull ? sum + 50 : sum;
+  return sum * Math.sqrt(matchedWeight / weights.length);
 }
 
 export function search(map: CodeMap, query: string, options: SearchOptions = {}): SearchResult {
@@ -211,11 +256,26 @@ export function search(map: CodeMap, query: string, options: SearchOptions = {})
   return coverage ? { ...result, coverage } : result;
 }
 
+/** The best hits, with at most `MAX_HITS_PER_FILE` of a file while other files have hits left; `sorted` has the best first. */
+function pickHits<T extends SearchHit>(sorted: T[], limit: number): T[] {
+  const perFile = new Map<string, number>();
+  const later: T[] = [];
+  const picked: T[] = [];
+  for (const hit of sorted) {
+    if (picked.length === limit) break;
+    const count = perFile.get(hit.file) ?? 0;
+    perFile.set(hit.file, count + 1);
+    if (count < MAX_HITS_PER_FILE) picked.push(hit);
+    else if (later.length < limit) later.push(hit);
+  }
+  return [...picked, ...later].slice(0, limit);
+}
+
 function findHits(map: CodeMap, query: string, options: SearchOptions): SearchResult {
   const limit = Math.max(1, Math.min(options.limit ?? 12, 50));
   const cleaned = cleanQuery(query);
   const rawLower = cleaned.toLowerCase();
-  const terms = tokenize(cleaned);
+  const terms = queryTerms(cleaned);
   const identifiers = extractIdentifiers(cleaned);
   if (!rawLower && terms.length === 0) {
     return { query, totalMatches: 0, hits: [] };
@@ -224,60 +284,72 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
   const inFolder = folderFilter(options.folder);
   const includeTests = options.includeTests === true || /\b(test|spec)\b/i.test(query);
 
-  const hits: SearchHit[] = [];
+  /** Matching files with their symbols; the weights of the terms are known only after all files were read. */
+  const found: Array<{ record: FileRecord; own?: EntryScore; symbols: Array<{ sym: SymbolNode; label: string; score: EntryScore }> }> = [];
+  const filesWithTerm = terms.map(() => 0);
+  let fileCount = 0;
 
   for (const record of map.files) {
-    const testFile = isTestFile(record.path);
-    if (testFile && !includeTests) continue;
+    if (isTestFile(record.path) && !includeTests) continue;
     if (!inFolder(record.path)) continue;
+    fileCount++;
 
-    let fileBest = 0;
+    const file = new Field(record.path);
+    const symbols: (typeof found)[number]['symbols'] = [];
     const visit = (sym: SymbolNode, owner?: string) => {
       const label = owner ? `${owner}.${sym.name}` : sym.name;
-      const s = scoreEntry(rawLower, terms, identifiers, label, sym.name, record.path, sym.signature, sym.entrypoints, sym.calls);
-      if (s > 0) {
-        const penalty = testFile ? 0.7 : 1;
-        // `WorkflowService` means the class of that name before the fields and methods that hold or return it.
-        const kindBoost = sym.kind === 'method' || sym.kind === 'function' ? 1.08 : sym.kind === 'field' ? 0.8 : 1;
-        const finalScore = Math.round((s + (sym.name === cleaned ? 60 : 0)) * penalty * kindBoost);
-        fileBest = Math.max(fileBest, finalScore);
-        hits.push({
-          score: finalScore,
-          kind: sym.kind,
-          label,
-          file: record.path,
-          lineStart: sym.lineStart,
-          lineEnd: sym.lineEnd,
-          signature: sym.signature,
-          entrypoints: sym.entrypoints,
-          roles: record.roles,
-          ...summarizeCalls(sym),
-        });
-      }
-      for (const m of sym.members ?? []) {
-        visit(m, owner ? `${owner}.${sym.name}` : sym.name);
-      }
+      const score = scoreEntry(rawLower, terms, identifiers, { ...sym, label }, file);
+      if (score) symbols.push({ sym, label, score });
+      for (const m of sym.members ?? []) visit(m, label);
     };
+    for (const sym of record.symbols) visit(sym);
 
-    for (const sym of record.symbols) {
-      visit(sym);
+    const base = pathBasename(record.path);
+    const own = scoreEntry(rawLower, terms, identifiers, { label: base, name: base, signature: '' }, file);
+    if (!own && symbols.length === 0) continue;
+    found.push({ record, own, symbols });
+    terms.forEach((_, i) => {
+      if (own?.terms[i] || symbols.some((s) => s.score.terms[i] > 0)) filesWithTerm[i]++;
+    });
+  }
+
+  const weights = termWeights(filesWithTerm, fileCount);
+  const hits: Array<SearchHit & { sym?: SymbolNode }> = [];
+  for (const { record, own, symbols } of found) {
+    const testFile = isTestFile(record.path);
+    let fileBest = 0;
+    for (const { sym, label, score } of symbols) {
+      const penalty = testFile ? 0.7 : 1;
+      // `WorkflowService` means the class of that name before the fields and methods that hold or return it.
+      const kindBoost = sym.kind === 'method' || sym.kind === 'function' ? 1.08 : sym.kind === 'field' ? 0.8 : 1;
+      const finalScore = Math.round((totalScore(score, weights) + (sym.name === cleaned ? 60 : 0)) * penalty * kindBoost);
+      fileBest = Math.max(fileBest, finalScore);
+      hits.push({
+        score: finalScore,
+        kind: sym.kind,
+        label,
+        file: record.path,
+        lineStart: sym.lineStart,
+        lineEnd: sym.lineEnd,
+        signature: sym.signature,
+        entrypoints: sym.entrypoints,
+        roles: record.roles,
+        sym,
+      });
     }
 
     // If no symbol in this file scored well, check file path itself
-    if (fileBest < 40) {
-      const fsScore = scoreEntry(rawLower, terms, identifiers, pathBasename(record.path), pathBasename(record.path), record.path, '', undefined, undefined);
-      if (fsScore > 0) {
-        hits.push({
-          score: Math.round(fsScore * (testFile ? 0.6 : 0.85)),
-          kind: 'file',
-          label: record.path,
-          file: record.path,
-          lineStart: 1,
-          lineEnd: 1,
-          signature: record.roles?.length ? `[${record.roles.join(', ')}]` : '(file)',
-          roles: record.roles,
-        });
-      }
+    if (own && fileBest < 40) {
+      hits.push({
+        score: Math.round(totalScore(own, weights) * (testFile ? 0.6 : 0.85)),
+        kind: 'file',
+        label: record.path,
+        file: record.path,
+        lineStart: 1,
+        lineEnd: 1,
+        signature: record.roles?.length ? `[${record.roles.join(', ')}]` : '(file)',
+        roles: record.roles,
+      });
     }
   }
 
@@ -285,7 +357,7 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
   return {
     query,
     totalMatches: hits.length,
-    hits: hits.slice(0, limit),
+    hits: pickHits(hits, limit).map(({ sym, ...hit }) => (sym ? { ...hit, ...summarizeCalls(sym) } : hit)),
   };
 }
 

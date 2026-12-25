@@ -3,14 +3,24 @@ id: feature.bench-suite.prd
 type: prd
 feature: bench-suite
 status: in_review
-last_updated: 2026-11-29
+last_updated: 2026-12-25
 ---
 
-# Benchmark Suite v1 — Product Requirements Document (PRD)
+# Benchmarks — Product Requirements Document (PRD)
 
-> **Purpose:** Defines a fixed, versioned, repeatable benchmark that measures what Atlas changes for a coding-agent user (Claude Code or Antigravity), so every later Atlas change can be rerun against the same projects and tasks and compared (**WHAT** and **WHY**). Verification scenarios live in `acceptance_criteria.md`.
+> **Purpose:** The one place that says what Atlas benchmarks are for, which ones exist, how they run and what their results may be used for (**WHAT** and **WHY**). Whoever plans, runs or quotes an Atlas benchmark starts here. Verification scenarios live in [acceptance_criteria.md](acceptance_criteria.md); commands are in [bench/suite/README.md](../../../bench/suite/README.md).
 >
-> The benchmark harness is a maintainer-only tool kept in the repository's benchmark folder, outside the published package. It calls the configured agent CLI (`claude` or `agy`) and keeps transcripts by design; it does not change Atlas's own runtime guarantees (no network, no model calls, no logged paths or symbols).
+> The benchmark tools are for maintainers and stay outside the published package. The task benchmark calls the configured agent CLI (`claude` or `agy`) and keeps transcripts by design; this does not change Atlas's own runtime guarantees (no network, no model calls, no logged paths or symbols).
+
+**In short**
+
+| Layer | Question it answers | Cost | When |
+| :--- | :--- | :--- | :--- |
+| **1. Retrieval check** (FR-10) | Does Atlas itself find the right files? | No model, about a minute | Every change to search, ranking, a pack or `investigate` |
+| **2. Task benchmark** (FR-01 to FR-08) | Does an assistant work better with Atlas than without? | Model sessions | A release that changes what an assistant gets, after layer 1 |
+| **3. Real use** (FR-11) | Does Atlas take part in daily work? | No model | Once a week, and before a benchmark is planned |
+
+The same 20 questions serve layers 1 and 2. A new idea is tested with them first; a new question set needs a reason under FR-12.
 
 ---
 
@@ -18,20 +28,29 @@ last_updated: 2026-11-29
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Versioned suite: pinned projects, categorized tasks, answer keys** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Planned` |
-| **Four setups in isolated, installed-as-shipped homes** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Planned` |
-| **Full run record and routing diagnostics** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Planned` |
-| **Deterministic scoring and comparison report** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Planned` |
-| **Rules text without Scout when Scout is not installed** | `v0.2` | `P0 (Must Have)` | Claude Code user running `faber-atlas init --no-scout` | `Planned` |
+| **Versioned suite: pinned projects, categorized tasks, answer keys** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
+| **Four setups in isolated, installed-as-shipped homes** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
+| **Full run record and routing diagnostics** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
+| **Deterministic scoring and comparison report** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
+| **Retrieval check without a model** | `v0.3` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
+| **Real-use check on stored sessions** | `v0.3` | `P1 (Should Have)` | Atlas maintainer | `Implemented` |
+| **Rules text without Scout when Scout is not installed** | `v0.2` | `P0 (Must Have)` | Claude Code user running `faber-atlas init --no-scout` | `Implemented` |
 
 ---
 
 ## 2. Problem Statement & Value
 
 ### 2.1 Problem
-Earlier benchmarks were written per study: task sets changed, setups changed, correctness was checked by hand on a single task, the routing text in the runner drifted from what `faber-atlas init` installs, and runs kept only final totals. When the Scout was never used (0 of 8 runs), nothing recorded why. Results from different studies cannot be compared, and testing on the latest commit of a project would let upstream changes masquerade as Atlas changes.
+Earlier benchmarks were written per study: task sets changed, setups changed, correctness was checked by hand on a single task, the routing text in the runner drifted from what `faber-atlas init` installs, and runs kept only final totals. When the Scout was never used (0 of 8 runs), nothing recorded why. After the suite existed, studies outside it went on, and none of them asked whether Atlas's own search finds the right file. Results from different studies cannot be compared, and testing on the latest commit of a project would let upstream changes masquerade as Atlas changes.
 
-### 2.2 Expected Outcome
+### 2.2 What benchmarks are for
+1. **Find what to fix.** A result names the layer that fails: the search, the way an assistant uses it, or daily work that never reaches it.
+2. **Stop a change that makes Atlas worse.**
+3. **Support public claims** with a number, its method and its limits.
+
+They are not for proving that Atlas is good. A result without a gain is published the same way.
+
+### 2.3 Expected Outcome
 A maintainer runs one command per project and gets a scored, comparable report for four setups, from the same pinned project commit and the same tasks every time. The report shows which setup answered correctly, at what cost and speed, and, for every run, whether the Scout was used and the evidence for why not.
 
 ---
@@ -44,10 +63,11 @@ A maintainer runs one command per project and gets a scored, comparable report f
 - **NG-04:** No Python or Java projects in v1; they are added later as minor suite versions.
 - **NG-05:** No default repetitions beyond one per task and setup; repeats are run on demand.
 - **NG-06:** The benchmark never uses the maintainer's own agent configuration (rules, hooks, MCP servers or plugins).
-- **NG-07:** Earlier benchmark results stay unchanged as history and are never compared with suite results.
+- **NG-07:** Results from before the suite, or from another major version of it, stay as history (section 8) and are never compared with new ones.
 - **NG-08:** No fifth setup separating hooks from the Scout; the difference between setups C and B measures hooks and Scout together.
 - **NG-09:** No forced pauses between runs to defeat prompt caching; cache-neutral cost handles cache effects.
 - **NG-10:** No single combined score; each metric is reported in its own column.
+- **NG-11:** No semantic search. A question that shares no word with the code is the assistant's to translate into search words; the retrieval check reports this case (`plain`) and does not require it to pass.
 
 ---
 
@@ -57,7 +77,8 @@ A maintainer runs one command per project and gets a scored, comparable report f
 - The suite has a version `<major>.<minor>`. The major part changes whenever an existing task, answer key, project commit or setup definition changes; the minor part changes when a project is added.
 - Each project entry names a public repository, an exact commit, the language, and the folder to scan.
 - The suite defines named engine profiles (`claude-code`, `antigravity`), each naming its CLI engine, `main` model (and effort), `subagent` model (and optional effort), and optional per-model token prices for cost figures.
-- v1 holds one TypeScript project; a Flutter/Dart project is added after the first project's results are reviewed.
+- Two projects: n8n (TypeScript) and Immich `mobile/` (Dart).
+- The default main model is the cheapest one of the engine at low effort. A stronger model is used only for a claim about that model.
 
 ### FR-02: Task categories
 - Every task belongs to exactly one category: (a) question about a named file or symbol, (b) behavioural "what happens when" question with unknown entry points, (c) impact of changing a named symbol, (d) small edit, (e) vague bug report.
@@ -68,8 +89,12 @@ A maintainer runs one command per project and gets a scored, comparable report f
 - Every task has an answer key committed before any setup runs on that project: required file paths, required symbol names, required facts as patterns, and, for edits, the files that must change.
 - Keys are written from the pinned source without Atlas and checked by a second, different model; the key names both.
 - The runner refuses to run a task that has no key.
+- A key asks only for what the question asks for. A path the question names is recorded but not scored. In an impact task the file of a call site is required, the name of the function around it is not.
+- A key item that every setup misses is checked against the stored answers before it is counted. Taking an item out needs no second model; adding or changing one does.
+- After a key change, stored answers may be scored again to see what the change does. The result is a note, not a new benchmark.
 
 ### FR-04: Four setups, installed as shipped
+- **A and C are the default comparison.** B and D run only to explain a difference between them: B shows Atlas's tools without hooks and Scout, D shows a cheap exploration subagent without Atlas.
 - All setups use the active engine profile's **main model** (at its configured effort), one fresh session per run.
 - **A:** no Atlas, no subagent. **D:** an exploration subagent on the profile's **subagent model** (at its configured effort, when supported by the engine) with plain search and read tools, and a routing rule derived from Atlas's own rule text. **B:** Atlas as installed by `faber-atlas init --engine <engine> --no-hooks --no-scout`. **C:** everything `faber-atlas init --engine <engine>` installs by default (tools, rules, hooks, Scout on the profile's **subagent model**).
 - Every run uses its own temporary home folder, so no setup sees the maintainer's configuration and no setup leaks into another.
@@ -105,20 +130,43 @@ A maintainer runs one command per project and gets a scored, comparable report f
 ### FR-09: Init without Scout writes matching rules
 - `faber-atlas init --no-scout` writes Atlas's rules block without the sentence that sends work to the Scout; the default `init` keeps it.
 
+### FR-10: Retrieval check (layer 1)
+- For every task it asks Atlas's `search` and `investigate` directly and compares the files found with the files of the answer key. No model, no session, nothing written to the project.
+- Three forms of the same question: `short` (what an assistant types), `prompt` (the whole question) and `plain` (a user who knows no code names; only for categories b and e).
+- It reports per form: queries with a key file among the first five files, the mean reciprocal rank of the first key file, key files found, and answers of `investigate` that hold a key file.
+- **Ranking is tuned on n8n only.** Immich is measured after the tuning is finished and does not steer it.
+- A change is accepted when, in both projects, no total in the `all` row falls. A form or task that falls while the totals rise is named in the pull request.
+- The accepted result is recorded in [bench/results/retrieval.md](../../../bench/results/retrieval.md) with the Atlas version.
+
+### FR-11: Real-use check (layer 3)
+- It reads the Claude Code transcripts stored on the maintainer's computer and prints counts only: searches, searches that got Atlas matches, calls of Atlas tools or the Scout, and the share of tool output by kind (code search, code reading, documents, tests and builds).
+- It never prints a prompt, path, name or command, and its results stay private unless the maintainer publishes them.
+- When Atlas takes part in few sessions, that is worked on before any task benchmark: a benchmark of a use that does not happen says nothing to a user.
+
+### FR-12: Rules for running, changing and quoting
+- **Before a run**, write down the question, the layer that answers it and the result that would prove the expectation wrong. The lowest layer that can answer is used.
+- **Step by step:** first setup C once, read it and fix what is wrong with Atlas; then A once. A run is repeated only when the result is unclear and the answer matters.
+- **What counts as a difference:** the same direction in both projects, or in at least two runs of one. Anything else is called directional.
+- **Questions stay fixed.** A task is added or replaced only when a kind of question that real use shows is missing, never to make a result better or because one result is surprising. It is a new major version.
+- **A published number** names the Atlas version, date, model, method, sample size and at least one limit. Cost, time and correctness are given together.
+- **Quality has little room in this suite:** a strong model alone already gives most of the key. Equal correctness is therefore reported as "no loss", not as proof of quality.
+
 ---
 
 ## 5. Primary User / Execution Flow
 
 ```mermaid
 flowchart TD
-    A["Maintainer runs the suite for a project"] --> B{"Pinned commit, clean tree, index, keys, fingerprints OK?"}
-    B -->|No| C["Stop before any session, naming the failing check"]
-    B -->|Yes| D["For each task and setup: fresh temporary home, install setup"]
-    D --> E{"Session start: Atlas present exactly where expected?"}
-    E -->|No| F["Stop session, run marked invalid"]
-    E -->|Yes| G["Run one session, keep transcript and manifest"]
-    G --> H["Score against the key, record routing diagnostics, reset project"]
-    H --> I["Per-project comparison report"]
+    A["Atlas change or a question about Atlas"] --> B{"Does Atlas find the files? Layer 1"}
+    B -->|No| C["Fix search or packs"] --> B
+    B -->|Yes| D{"Does Atlas take part in real sessions? Layer 3"}
+    D -->|No| E["Fix hooks, rules or setup"] --> D
+    D -->|Yes| F{"Did the release change what an assistant gets?"}
+    F -->|No| G["Done, no model run"]
+    F -->|Yes| H["Layer 2: setup C once"]
+    H --> I{"Something wrong with Atlas?"}
+    I -->|Yes| C
+    I -->|No| J["Setup A once, compare, publish with limits"]
 ```
 
 ---
@@ -135,14 +183,46 @@ flowchart TD
 | **Session times out or returns unreadable output** | Run marked failed with its partial transcript; the suite continues; retried on the next start. |
 | **Edit run leaves the project changed** | Project reset to the pinned commit before the next run; the index is kept. |
 | **Rerun of a suite version** | Finished valid runs skipped and unchanged. |
+| **Retrieval check on another commit of a project** | It stops and names both commits. |
 | **Type-check toolchain unavailable** | Edit runs report the type check as not run, never as passed. |
 
 ---
 
-## 7. Open Questions & Dependencies
+## 7. Decisions & Rejected Alternatives
+
+| Decision | Rejected option(s) | Reason | Link |
+| :--- | :--- | :--- | :--- |
+| Measure the search on its own, without a model | Only full sessions | Sessions hid that whole questions rarely found the right file, because a strong model finds it by other means | `private` |
+| Keep the 20 questions and ask them in three forms | A new set of vague questions | New sets cannot be compared, and the form was what differed | `private` |
+| A against C by default | All four setups every time | B and D explain a difference; without one they only cost | `private` |
+
+---
+
+## 8. Earlier studies (closed)
+
+| Study | Questions | Why it is closed |
+| :--- | :--- | :--- |
+| Immich server, Scout phases 1 and 2 | 4 | Main result counted the main model only; one run, checked by hand |
+| Claude Code adoption, Immich server | 6 | Loose keyword scoring; also used for the multi-turn figures in `docs/benchmarks.md` |
+| Outline, 48 and 28 runs | 4 | Own setups and routing text, different from what `init` installs |
+| Suite 1.x, n8n and Immich `mobile/` | 20 | Same questions as 2.0. Its keys required names an answer could leave out: with the 2.0 keys, the difference in correctness on impact questions disappears (12 of 12 in every setup). Most of the cost saving on b and e also appears in D, without Atlas |
+
+---
+
+## 9. Open Questions & Dependencies
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **OQ-01** | TypeScript project for v1: a held-out repository, keeping Outline at `227f85c` as a development set (recommended), or Outline itself. | Scope / validity | `Open (owner)` |
+| **OQ-01** | TypeScript project of the suite | Scope / validity | `Resolved: n8n at n8n@2.49.8` |
+| **OQ-03** | The task benchmark turns the shell tool off for safety, while assistants mostly search through it. Allow read-only shell searches? | Validity | `Open` |
 | **OQ-02** | Flutter project for the next minor version: Immich `mobile/` or LocalSend. | Scope | `Resolved (owner, 2026-11-29): Immich mobile/ at v3.4.2, suite 1.1` |
 | **DEP-01** | Home server needs Node, the project's type-check toolchain and an authenticated Claude Code CLI. | Runs | `Open (author)` |
+
+---
+
+## 10. Review & Approval Record
+
+| Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-11-28 | approval | whole spec, version 1 | — | — | owner | private |
+| 2026-12-25 | waiver | whole spec, version 2 (purpose, three layers, FR-10 to FR-12, suite 2.0 keys) | claude-opus-5-6 | — | owner asked for one binding benchmark spec directly; approval is decided at the pull request | private |

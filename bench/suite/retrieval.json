@@ -1,0 +1,31 @@
+{
+  "note": "Fixed queries for the retrieval check (feature 04, FR-10). `short` is what an agent types, `plain` is the same question from a user who knows no code names. The whole task prompt is the third form and comes from tasks/<project>.json. The files to find are the task's answer key.",
+  "tuning": ["n8n"],
+  "held_out": ["immich"],
+  "queries": {
+    "n8n": {
+      "a-webhook-sanitizer": { "short": "sanitizeWebhookRequest cookies" },
+      "a-instance-base-url": { "short": "UrlService getInstanceBaseUrl" },
+      "b-execution-pruning": { "short": "execution pruning delete old executions", "plain": "Our old run history disappears by itself after a while. What removes it, and when?" },
+      "b-error-workflow": { "short": "execute error workflow failed production execution", "plain": "One of our automations crashed and another one started because of it. How does that work?" },
+      "c-static-error-workflow-id": { "short": "staticErrorWorkflowId" },
+      "c-error-workflow-context": { "short": "toErrorWorkflowContext" },
+      "d-policy-refusal-log": { "short": "error workflow policy refusal" },
+      "d-concurrency-limit": { "short": "concurrency production limit validation" },
+      "e-wait-multi-main": { "short": "multi-main leader waiting executions poll", "plain": "After we restart one of our two servers, paused automations stay asleep for a while and then all wake up together. Why?" },
+      "e-concurrency-queued": { "short": "queued execution concurrency production limit", "plain": "Automations sit in line for minutes before they run, but when I press the test button it starts at once. Why?" }
+    },
+    "immich": {
+      "a-hash-assets": { "short": "HashService hashAssets" },
+      "a-resolve-endpoint": { "short": "ApiService resolveEndpoint" },
+      "b-android-background-upload": { "short": "android background worker upload", "plain": "My phone saves new pictures to the server while the app is closed. What does it do, step by step?" },
+      "b-remote-sync-stream": { "short": "remote sync stream events batch", "plain": "How do pictures I added on another device show up in the app on my phone?" },
+      "c-get-assets-to-hash": { "short": "getAssetsToHash" },
+      "c-normalize-server-url": { "short": "normalizeServerUrl" },
+      "d-messaging-keep-albums": { "short": "free up space keep albums messaging apps" },
+      "d-ping-timeout": { "short": "server ping timeout endpoint available" },
+      "e-photos-not-uploaded": { "short": "backup candidates require wifi cellular photos", "plain": "Some of my new pictures never reach the server while others from the same day do. Why are they left out?" },
+      "e-web-trash-not-on-phone": { "short": "sync remote trash status local media android", "plain": "I threw pictures away on the website but they are still on my phone. My partner's phone removed them. Why?" }
+    }
+  }
+}

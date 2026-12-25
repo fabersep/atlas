@@ -3,7 +3,8 @@
  "key_meta": {
   "written_by": "claude-opus-5-5 (Grep/Read on immich v3.4.2, no Atlas), 2026-11-29",
   "checked_by": "agy gemini-4-neon-medium, 2026-11-29 (2 rounds): 0 blockers, 8 findings applied; also found PATH_RE without dart (fixed in scoring.py)",
-  "note": "Tasks cover the Flutter app in mobile/ (Dart). Paths are repo-relative; an answer matches a path when it contains the path or any suffix of it with at least three segments. Symbols match as whole words, facts as case-insensitive patterns. Generated Dart files (*.g.dart, *.freezed.dart, mobile/generated/) are not tracked and are never part of a key."
+  "note": "Tasks cover the Flutter app in mobile/ (Dart). Paths are repo-relative; an answer matches a path when it contains the path or any suffix of it with at least three segments. Symbols match as whole words, facts as case-insensitive patterns. Generated Dart files (*.g.dart, *.freezed.dart, mobile/generated/) are not tracked and are never part of a key.",
+  "changes": "Suite 2.0, 2026-12-25: a path the question itself names is `given_paths` and is not scored."
  },
  "tasks": [
   {
@@ -11,7 +12,8 @@
    "category": "a",
    "prompt": "In mobile/lib/domain/services/hash.service.dart, how does HashService.hashAssets decide which local assets to hash, in what batch sizes (per platform), and what happens when hashing is cancelled or a single file fails to hash? Also explain what it does with trashed assets on Android. Cite exact function names and line numbers.",
    "key": {
-    "paths": [
+    "paths": [],
+    "given_paths": [
      "mobile/lib/domain/services/hash.service.dart"
     ],
     "symbols": [
@@ -47,7 +49,8 @@
    "category": "a",
    "prompt": "In mobile/lib/services/api.service.dart, how does ApiService.resolveEndpoint turn the server address a user types into the API endpoint the app uses? Explain how the address is normalized, the .well-known lookup (including relative endpoints), how reachability is checked and with which timeout, and what happens when the server cannot be reached. Cite exact function names and line numbers.",
    "key": {
-    "paths": [
+    "paths": [],
+    "given_paths": [
      "mobile/lib/services/api.service.dart"
     ],
     "symbols": [

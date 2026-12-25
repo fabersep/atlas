@@ -3,12 +3,12 @@ id: feature.bench-suite.acceptance_criteria
 type: acceptance_criteria
 feature: bench-suite
 status: in_review
-last_updated: 2026-11-29
+last_updated: 2026-12-25
 ---
 
-# Benchmark Suite v1 — Acceptance Criteria (BDD)
+# Benchmarks — Acceptance Criteria (BDD)
 
-> **Purpose:** Defines the testable behavioural contract for the benchmark suite using atomic **GIVEN / WHEN / THEN** scenarios.
+> **Purpose:** Defines the testable behavioural contract for the benchmarks using atomic **GIVEN / WHEN / THEN** scenarios.
 
 ---
 
@@ -17,24 +17,24 @@ last_updated: 2026-11-29
 | Scenario ID | Requirement | Group | Summary | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | `AC-01` | `FR-01` | Happy Path | Suite file pins a project and records prices | `Pending` |
-| `AC-02` | `FR-05` | Validation | Changed task under the same major version stops the suite | `Pending` |
+| `AC-02` | `FR-05` | Validation | Changed task under the same major version stops the suite | `Passing` (`bench/suite/test_suite.py`) |
 | `AC-03` | `FR-02` | Happy Path | Ten tasks, two per category, each with expected routing | `Pending` |
-| `AC-04` | `FR-03` | Validation | Task without a key stops the suite | `Pending` |
+| `AC-04` | `FR-03` | Validation | Task without a key stops the suite | `Passing` (`bench/suite/test_suite.py`) |
 | `AC-05` | `FR-03` | Happy Path | Key names its author and checker models | `Pending` |
 | `AC-06` | `FR-04` | Happy Path | Each run uses its own temporary home | `Pending` |
 | `AC-07` | `FR-04` | Happy Path | Setup C has what default init installs, pointed at the local build | `Pending` |
 | `AC-08` | `FR-04` | Happy Path | Setup B has Atlas tools and rules, no hooks, no Scout | `Pending` |
-| `AC-09` | `FR-04` | Happy Path | Setups A and B cannot start a subagent | `Pending` |
+| `AC-09` | `FR-04` | Happy Path | Setups A and B cannot start a subagent | `Passing` (`bench/suite/test_suite.py`) |
 | `AC-10` | `FR-04` | Happy Path | Setup D's routing rule matches Atlas's rule clause | `Pending` |
-| `AC-11` | `FR-05` | Validation | Project off the pinned commit stops the suite | `Pending` |
-| `AC-12` | `FR-05` | Validation | Missing or stale index stops the suite before any session | `Pending` |
-| `AC-13` | `FR-05` | Validation | Atlas in setup A stops the session at start | `Pending` |
+| `AC-11` | `FR-05` | Validation | Project off the pinned commit stops the suite | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-12` | `FR-05` | Validation | Missing or stale index stops the suite before any session | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-13` | `FR-05` | Validation | Atlas in setup A stops the session at start | `Passing` (`bench/suite/test_suite.py`) |
 | `AC-14` | `FR-06` | Happy Path | Manifest holds versions, commits, home and fingerprints | `Pending` |
-| `AC-15` | `FR-06` | Happy Path | Routing diagnostics recorded for a run without delegation | `Pending` |
-| `AC-16` | `FR-07` | Happy Path | Key coverage scored | `Pending` |
-| `AC-17` | `FR-07` | Happy Path | Delegation on a named-file task scores routing as wrong | `Pending` |
-| `AC-18` | `FR-07` | Edge Case | Edit with no toolchain reports type check as not run | `Pending` |
-| `AC-19` | `FR-07` | Happy Path | Real cost reported with tokens per model | `Pending` |
+| `AC-15` | `FR-06` | Happy Path | Routing diagnostics recorded for a run without delegation | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-16` | `FR-07` | Happy Path | Key coverage scored | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-17` | `FR-07` | Happy Path | Delegation on a named-file task scores routing as wrong | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-18` | `FR-07` | Edge Case | Edit with no toolchain reports type check as not run | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-19` | `FR-07` | Happy Path | Real cost reported with tokens per model | `Passing` (`bench/suite/test_suite.py`) |
 | `AC-20` | `FR-08` | Happy Path | Report lists runs and per-setup totals, labelled directional | `Pending` |
 | `AC-21` | `FR-08` | Edge Case | Unexpected routing shows diagnostics next to the result | `Pending` |
 | `AC-22` | `FR-04` | Edge Case | Edit run is reset and the index kept before the next run | `Pending` |
@@ -42,15 +42,21 @@ last_updated: 2026-11-29
 | `AC-24` | `FR-09` | Happy Path | `init --no-scout` rules omit the Scout sentence | `Pending` |
 | `AC-25` | `FR-09` | Happy Path | Default `init` rules keep the Scout sentence | `Pending` |
 | `AC-26` | `FR-05` | Error Handling | Timed-out session is recorded as failed and the suite continues | `Pending` |
-| `AC-27` | `FR-05` | Validation | Atlas missing in setup B stops the session at start | `Pending` |
-| `AC-28` | `FR-07` | Happy Path | Cited-path validity scored | `Pending` |
+| `AC-27` | `FR-05` | Validation | Atlas missing in setup B stops the session at start | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-28` | `FR-07` | Happy Path | Cited-path validity scored | `Passing` (`bench/suite/test_suite.py`) |
 | `AC-29` | `FR-06` | Happy Path | Completed run keeps its full transcript | `Pending` |
-| `AC-30` | `FR-07` | Happy Path | Edit changed-file coverage scored | `Pending` |
-| `AC-31` | `FR-07` | Error Handling | Failing type check after an edit is recorded as failed | `Pending` |
-| `AC-32` | `FR-07` | Happy Path | Direct impact lookup on a category (c) task scores routing as correct | `Pending` |
+| `AC-30` | `FR-07` | Happy Path | Edit changed-file coverage scored | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-31` | `FR-07` | Error Handling | Failing type check after an edit is recorded as failed | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-32` | `FR-07` | Happy Path | Direct impact lookup on a category (c) task scores routing as correct | `Passing` (`bench/suite/test_suite.py`) |
 | `AC-33` | `FR-08` | Edge Case | Failed or invalid run is run again on the next start | `Pending` |
-| `AC-34` | `FR-07` | Happy Path | Cache-neutral cost uses base input price for all input tokens | `Pending` |
-| `AC-35` | `FR-04` | Happy Path | Setups A and D load no tool servers | `Pending` |
+| `AC-34` | `FR-07` | Happy Path | Cache-neutral cost uses base input price for all input tokens | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-35` | `FR-04` | Happy Path | Setups A and D load no tool servers | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-36` | `FR-03` | Edge Case | A path named by the question is not scored | `Passing` (`bench/suite/test_suite.py`) |
+| `AC-37` | `FR-10` | Happy Path | Retrieval scores the place and number of key files | `Passing` (`test/bench.test.ts`) |
+| `AC-38` | `FR-10` | Validation | Every task has its fixed query forms | `Passing` (`test/bench.test.ts`) |
+| `AC-39` | `FR-10` | Validation | Retrieval stops on a project at another commit | `Passing` (`test/bench.test.ts`) |
+| `AC-40` | `FR-11` | Happy Path | Real-use check counts searches, matches and Atlas calls once each | `Passing` (`test/bench.test.ts`) |
+| `AC-41` | `FR-11` | Edge Case | Real-use output holds no prompt, path or command | `Passing` (`test/bench.test.ts`) |
 
 ---
 
@@ -252,3 +258,35 @@ last_updated: 2026-11-29
 - **GIVEN:** a fresh home folder
 - **WHEN:** `faber-atlas init` runs with defaults
 - **THEN:** the Atlas rules block tells the model to delegate multi-file exploration to the Scout
+
+### Group H: Retrieval check and real use
+
+#### Scenario AC-36: Path named by the question
+- **GIVEN:** a task whose question names the file it is about
+- **WHEN:** an answer that does not repeat the path is scored
+- **THEN:** the path is not part of its file coverage, and the task still counts as having a key
+
+#### Scenario AC-37: Retrieval scoring
+- **GIVEN:** a key with two files and search hits where one of them is in the second distinct file
+- **WHEN:** the hits are scored
+- **THEN:** the first place is 2, one of two key files is found, and several hits of one file count as one place
+
+#### Scenario AC-38: Fixed query forms
+- **GIVEN:** the suite's tasks
+- **WHEN:** their retrieval queries are listed
+- **THEN:** every task has a `short` form, every task of category b and e also has a `plain` form, and no query belongs to an unknown task
+
+#### Scenario AC-39: Project at another commit
+- **GIVEN:** a checkout that is not at the pinned commit
+- **WHEN:** the retrieval check starts
+- **THEN:** it stops before scanning and names the actual and the expected commit
+
+#### Scenario AC-40: Counts of real use
+- **GIVEN:** stored transcripts with a search that got Atlas matches, the same search repeated in a resumed session, a search without matches and one Atlas call
+- **WHEN:** the real-use check runs
+- **THEN:** it reports two searches, one with matches, and one Atlas call
+
+#### Scenario AC-41: Counts only
+- **GIVEN:** the transcripts of `AC-40`
+- **WHEN:** the real-use check runs
+- **THEN:** its output holds no prompt, path, symbol or command from them

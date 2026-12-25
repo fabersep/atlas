@@ -33,6 +33,11 @@ class Scoring(unittest.TestCase):
     def test_short_suffix_does_not_match(self):
         self.assertFalse(scoring.path_found("look in x.ts", "packages/cli/src/a/x.ts"))
 
+    def test_ac16_a_path_counts_only_as_a_whole(self):
+        self.assertFalse(scoring.path_found("see src/data/price.tsx:3", "src/data/price.ts"))
+        self.assertFalse(scoring.path_found("see my-src/data/price.ts", "src/data/price.ts"))
+        self.assertTrue(scoring.path_found("see `packages/a/src/data/price.ts:3`", "packages/a/src/data/price.ts"))
+
     def test_ac28_cited_path_validity(self):
         tracked = ["packages/cli/src/a.ts", "packages/cli/src/b.ts", "packages/core/src/c.ts"]
         ans = "packages/cli/src/a.ts:10, src/b.ts, c.ts and packages/cli/src/missing.ts:3"
@@ -120,6 +125,11 @@ class Guards(unittest.TestCase):
         with self.assertRaises(suite.Stop):
             suite.check_keys({"key_meta": {"checked_by": "x"}, "tasks": [{"id": "t", "key": {}}]})
 
+    def test_ac36_path_named_by_the_question_is_not_scored(self):
+        key = {"paths": [], "given_paths": ["src/data/price.ts"], "symbols": ["total"]}
+        self.assertIsNone(scoring.coverage("total adds the lines", key)["paths"])
+        suite.check_keys({"key_meta": {"checked_by": "x"}, "tasks": [{"id": "a", "key": key}]})
+
     def test_unchecked_keys_stop(self):
         with self.assertRaises(suite.Stop):
             suite.check_keys({"key_meta": {}, "tasks": [{"id": "t", "key": {"paths": ["a"]}}]})
@@ -197,8 +207,8 @@ class AntigravityProfile(unittest.TestCase):
         self.assertEqual(prof["engine"], "antigravity")
         self.assertEqual(prof["main"]["model"], "gemini-4-hydrogen-low")
         self.assertEqual(prof["subagent"]["model"], "flash_lite")
-        self.assertTrue(suite.results_dir(cfg, "immich", engine="antigravity").endswith("suite-1/antigravity/immich"))
-        self.assertTrue(suite.results_dir(cfg, "immich", engine="claude-code").endswith("suite-1/immich"))
+        self.assertTrue(suite.results_dir(cfg, "immich", engine="antigravity").endswith("suite-2/antigravity/immich"))
+        self.assertTrue(suite.results_dir(cfg, "immich", engine="claude-code").endswith("suite-2/immich"))
 
     def test_agy_events_diagnostics_and_tokens(self):
         events = [

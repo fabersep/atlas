@@ -89,7 +89,7 @@ export const MCP_TOOLS = [
       required: ['query'],
       properties: {
         root: { type: 'string', description: ROOT_DESCRIPTION },
-        query: { type: 'string', description: 'Question keywords, symbol name, route, event, job name, or spec ID ("05 AC-07").' },
+        query: { type: 'string', description: '2 to 6 words the code probably uses ("session logout password"), not the whole question; or a symbol, route, event, job name, or spec ID ("05 AC-07").' },
         budget: { type: 'integer', minimum: 400, maximum: 16000, description: 'Token budget for the pack (default: 3000).' },
         folder: { type: 'string', description: 'Optional subfolder prefix to restrict search.' },
         limit: { type: 'integer', minimum: 1, maximum: 20, description: 'Maximum search hits to consider (default: 8).' },
@@ -107,7 +107,7 @@ export const MCP_TOOLS = [
       required: ['query'],
       properties: {
         root: { type: 'string', description: ROOT_DESCRIPTION },
-        query: { type: 'string', description: 'Keywords, symbol name, route, event, or job name (e.g. "validateApiKey", "storage path", "AssetExtractMetadata"), or a spec ID ("05 AC-07") for its spec line, files and tests.' },
+        query: { type: 'string', description: '2 to 6 words the code probably uses, or a symbol, route, event, or job name (e.g. "validateApiKey", "storage path", "AssetExtractMetadata"), or a spec ID ("05 AC-07") for its spec line, files and tests.' },
         folder: { type: 'string', description: 'Optional subfolder prefix to restrict search.' },
         limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum hits to return (default: 12).' },
         includeTests: { type: 'boolean', description: 'Include test/spec files (default: false).' },

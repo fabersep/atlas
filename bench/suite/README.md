@@ -1,11 +1,24 @@
 # Benchmark suite (feature 04)
 
+**What to run, when, and what a result may be used for is decided in [docs/features/04-bench-suite](../../docs/features/04-bench-suite/prd.md). Read it before you plan a benchmark.** This page has the commands.
+
+| Layer | Command |
+|---|---|
+| 1. Retrieval check, no model | `npm run build`, then `node bench/suite/retrieval.mjs <project> <checkout> [--index <dir>] [--detail]` |
+| 2. Task benchmark, model sessions | `python3 bench/suite/suite.py run <project> <checkout> --setups C`, then `--setups A` |
+| 3. Real use, no model | `node bench/suite/usage.mjs [--since YYYY-MM-DD]` |
+
+`--index` keeps the index of the checkout for the next retrieval run. Delete that folder after a change to a language pack.
+
+## Task benchmark
+
 A fixed, versioned benchmark across coding-agent engines (`claude-code`, `antigravity`): the same pinned projects, tasks and setups every time, so only Atlas changes between runs. Spec: [docs/features/04-bench-suite](../../docs/features/04-bench-suite/prd.md).
 
 This harness is a maintainer tool outside the published package. It calls the active engine CLI (`claude` or `agy`) and keeps transcripts.
 
 ## Files
 
+- `retrieval.json`: the fixed `short` and `plain` query of every task.
 - `suite.json`: suite version, engine profiles (`main` model + `subagent` model + optional prices), the four setups, the Explore agent, the pinned projects.
 - `tasks/<project>.json`: ten tasks (two per category a–e) with answer keys; `key_meta.checked_by` must be set.
 - `suite.py`: `prepare`, `plan`, `run`, `report` (pass `--engine claude-code|antigravity`, default `claude-code`). `scoring.py`: pure scoring rules. `test_suite.py`: unit tests.
@@ -34,7 +47,7 @@ cd $B/n8n && source ~/.nvm/nvm.sh && nvm use 24 && pnpm install --frozen-lockfil
 python3 bench/suite/suite.py prepare n8n $B/n8n
 python3 bench/suite/suite.py plan n8n $B/n8n
 python3 bench/suite/suite.py run n8n $B/n8n --dry   # setup guards only, no model calls
-python3 bench/suite/suite.py run n8n $B/n8n         # 40 sessions, then REPORT.md
+python3 bench/suite/suite.py run n8n $B/n8n         # all four setups: 40 sessions, then REPORT.md
 ```
 
 ### Immich (suite 1.1, Flutter app in `mobile/`)
@@ -67,6 +80,7 @@ Then `prepare`, `plan` and `run` as above with `immich <bench>/immich` (add `--e
 
 - Atlas does not parse `.vue` files (n8n's editor UI, 1,561 files) and fails on ~300 of 34k n8n files; the tasks are backend code.
 - Immich: Atlas reads Dart and TypeScript but not Svelte (the web app), Kotlin, Swift or Rust; the tasks are Dart code in `mobile/`. Generated Dart files are git-ignored, so Atlas does not map them and a cited generated file counts as not valid.
+- The shell tool is off, so the search hook is measured through Grep only. Results of suite 1.x used `sonnet` as the main model; 2.0 uses `haiku`.
 - Routing is scored only in C and D (A and B have no subagent tool).
 - Hook text before turn 1 is counted in approximate tokens (characters / 4).
 - Prices in `suite.json` are only for cache-neutral cost; real cost comes from the CLI.

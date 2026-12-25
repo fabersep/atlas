@@ -135,6 +135,34 @@ test('search ranks exact identifier in multi-word query above a god-function wit
   assert.equal(res.hits[0].label, 'staticErrorWorkflowId', JSON.stringify(res.hits.map((h) => [h.label, h.score])));
 });
 
+test('01/AC-76, 01/AC-77, 01/AC-78: a whole question finds the code its rare words name', async () => {
+  const root = tempDir();
+  const columns = Array.from({ length: 6 }, (_, i) => `.withColumns(column('c${i}').varchar.comment(
+        // How does it work, and why do we not delete it? What happens to old sessions is decided in the relay.
+        'when it was made'))`).join('');
+  writeFiles(root, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    'src/migrations/create-table.ts': `export class CreateTable { async up(schema: Schema) { await schema.createTable('t')${columns}; } }`,
+    'src/session/session-cleanup.ts': 'export class SessionCleanup { removeExpired(): void { this.repo.deleteOlderThan(30); } }',
+    'src/session/session-repository.ts': `export class SessionRepository { ${Array.from({ length: 9 }, (_, i) => `sessionExpiry${i}(): void {}`).join(' ')} }`,
+    'src/dialog.ts': 'export function openDialog(): void {}',
+    'src/log.ts': 'export function writeLog(): void {}',
+  });
+  const { map } = await scan({ root, packs: PACKS });
+  const files = (query: string, limit = 12) => search(map, query, { limit }).hits.map((h) => h.file);
+
+  // AC-76: neither question words nor the comments inside a call chain decide.
+  const question = files('How does it remove expired sessions, and what happens when they are deleted?');
+  assert.equal(question[0], 'src/session/session-cleanup.ts');
+  assert.notEqual(question[1], 'src/migrations/create-table.ts');
+  // AC-77: another form of a word matches; a short word inside a longer one does not.
+  assert.equal(search(map, 'expire removing').hits[0].label, 'SessionCleanup.removeExpired');
+  assert.ok(!files('write log').includes('src/dialog.ts'));
+  // AC-78: one file with many similar members leaves room for others.
+  assert.ok(files('session expiry', 5).includes('src/session/session-cleanup.ts'));
+  assert.equal(files('session expiry', 9).length, 9, 'free places go to further members of the class');
+});
+
 test('02/AC-24: init installs PreToolUse Grep hook once, keeps other hooks, respects --no-hooks, and undo removes only it', () => {
   const home = tempDir();
   const settingsFile = claudeSettingsPath(home);
