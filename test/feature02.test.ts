@@ -866,7 +866,7 @@ test('02/AC-38: running init on 0.3.0 entries replaces them without duplicates a
   const settings = readJson(path.join(home, '.claude', 'settings.json'));
   const text = JSON.stringify(settings);
   assert.ok(!text.includes('npx'));
-  assert.equal(text.split('faber-atlas pre-grep').length - 1, 5, 'one Grep handler and four shell-search handlers');
+  assert.equal(text.split('faber-atlas pre-grep').length - 1, 3, 'one Grep handler and two shell-search handlers');
   assert.equal(text.split('faber-atlas pre-prompt').length - 1, 1);
   assert.equal(text.split('faber-atlas hygiene hook').length - 1, 1, 'an installed output hook is upgraded, not dropped');
   assert.deepEqual(settings.hooks.PreToolUse.filter((g: any) => g.matcher === 'Grep').map((g: any) => g.hooks), [[mine], [{ type: 'command', command: 'faber-atlas pre-grep', timeout: 15 }]]);

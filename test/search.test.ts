@@ -99,10 +99,9 @@ test('02/AC-24: pre-grep hook enriches code Grep without blocking and ignores no
     await preGrepEnrich({ cwd: home, tool_name: 'Grep', tool_input: { pattern: 'getUploadFolder' } }, home),
     '{}',
   );
-  // Broad multi-alternation regex -> empty {}
-  assert.equal(
-    await preGrepEnrich({ cwd: root, tool_name: 'Grep', tool_input: { pattern: 'foo|bar|baz|getUploadFolder' } }, home),
-    '{}',
+  // Each alternative is looked up on its own
+  assert.ok(
+    (await preGrepEnrich({ cwd: root, tool_name: 'Grep', tool_input: { pattern: 'foo|bar|baz|getUploadFolder' } }, home)).includes('UploadService.getUploadFolder'),
   );
   // Miss -> empty {}
   assert.equal(

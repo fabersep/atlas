@@ -1,16 +1,29 @@
+import os from 'node:os';
+import path from 'node:path';
+
 /**
- * Reads a plain `grep` / `rg` shell command for the PreToolUse hook (02/AC-32). It only reports what it surely
- * understands: the pattern and where the command looks. Anything else (other tools, command substitution, a pattern
- * from a file, no pattern) gives `null`, and the hook stays silent.
+ * Finds the `grep` / `rg` searches in a shell command for the PreToolUse hook (02/AC-32). Agents mostly write compound
+ * commands (`cd app && grep -n x src; sed ...`), so every simple command is read, not only the first. It reports only
+ * what it surely understands: variables set to plain text earlier in the command are filled in, every other value from
+ * the shell is unknown, substitutions and here-documents are skipped, and a subshell ends the reading. A `grep` behind
+ * a pipe filters another command's output and is no code search.
  */
 
+export type SearchTool = 'grep' | 'rg';
+
 export interface ShellSearch {
+  tool: SearchTool;
+  /** The searched pattern; several `-e` patterns are joined with `|`. */
   pattern: string;
-  /** Include globs, rg file types (as globs) and path operands, which the hook checks for non-code targets. */
-  targets: string[];
+  /** Include globs and rg file types (as globs). */
+  globs: string[];
+  /** Path operands as written, without those the shell would fill in. */
+  paths: string[];
+  /** The folder the search runs in, after any `cd` before it. */
+  dir: string;
 }
 
-const SEARCH_TOOLS = new Set(['grep', 'egrep', 'fgrep', 'rg']);
+const SEARCH_TOOLS = new Map<string, SearchTool>([['grep', 'grep'], ['egrep', 'grep'], ['fgrep', 'grep'], ['rg', 'rg']]);
 /** Short options that take a value (`-A 3`, `-g '*.ts'`); `-e` is among them, and its value is the pattern. */
 const GREP_SHORT_WITH_VALUE = new Set(['A', 'B', 'C', 'm', 'd', 'D', 'e']);
 const RG_SHORT_WITH_VALUE = new Set(['A', 'B', 'C', 'm', 'd', 'g', 't', 'T', 'j', 'M', 'E', 'r', 'e']);
@@ -29,107 +42,220 @@ const LONG_FLAGS = new Set([
 ]);
 const GLOB_OPTIONS = new Set(['include', 'glob', 'iglob']);
 
-/** Splits the first simple command into words, or `null` when the shell syntax is not plain enough to trust. */
-function firstCommandWords(command: string): string[] | null {
-  const words: string[] = [];
+/** One word of a command; `null` when part of it is only known to the shell (`$DIR`). */
+type Word = string | null;
+
+interface SimpleCommand {
+  words: Word[];
+  /** Reads the output of the command before it (`a | b`). */
+  piped: boolean;
+}
+
+/** Words that may stand before a command inside a loop or condition. */
+const KEYWORDS = new Set(['do', 'then', 'else', 'if', 'while', 'until', '!', '{', 'time']);
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+/** Longer commands are scripts; reading stops there, so the hook's work stays bounded. */
+const MAX_COMMAND_CHARS = 20_000;
+
+/** The index of the `)` that closes the substitution whose `(` is at `open`, or -1. */
+function closingParen(command: string, open: number): number {
+  let depth = 0;
+  let quote = '';
+  for (let i = open; i < command.length; i++) {
+    const c = command[i];
+    if (c === '\\' && quote !== "'") i++;
+    else if (quote) quote = c === quote ? '' : quote;
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Splits a shell command into its simple commands, up to the first syntax that is not plain enough to trust. */
+function simpleCommands(text: string, userHome: string): SimpleCommand[] {
+  const command = text.slice(0, MAX_COMMAND_CHARS);
+  /** Variables with a value read from the command itself. */
+  const vars = new Map<string, string>([['HOME', userHome]]);
+  /** Closing words of here-documents that start after this line. */
+  let hereDocs: string[] = [];
+  const done: SimpleCommand[] = [];
+  let words: Word[] = [];
+  let piped = false;
   let word = '';
   let inWord = false;
+  let known = true;
   let quote: '"' | "'" | null = null;
-  const push = () => {
-    if (inWord) words.push(word);
+  const endWord = () => {
+    const assigned = ASSIGNMENT.exec(word)?.[0].slice(0, -1);
+    if (assigned && known) vars.set(assigned, word.slice(assigned.length + 1));
+    else if (assigned) vars.delete(assigned);
+    if (words.length === 1 && words[0] === 'for') vars.delete(word);
+    if (inWord) words.push(known || assigned ? word : null);
     word = '';
     inWord = false;
+    known = true;
   };
+  const endCommand = (nextPiped: boolean) => {
+    endWord();
+    // Nothing between two operators (`|&`, a pipe at the end of a line): the pipe still feeds the next command.
+    if (words.length) {
+      done.push({ words, piped });
+      piped = nextPiped;
+    } else piped ||= nextPiped;
+    words = [];
+  };
+  /** Reads a `$` at `i`; returns the index of its last character, or -1 when its end is not found. */
+  const dollar = (i: number): number => {
+    inWord = true;
+    if (command[i + 1] === '(') {
+      known = false;
+      return closingParen(command, i + 1);
+    }
+    const [text, braced, plain] = /^(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]))/.exec(command.slice(i + 1, i + 200)) ?? [''];
+    const value = vars.get(braced ?? plain ?? '');
+    if (!text) word += '$'; // A regex end anchor.
+    else if (value === undefined) known = false;
+    else word += value;
+    return i + text.length;
+  };
+
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
-    if (quote) {
+    const next = command[i + 1];
+    if (quote === "'") {
       if (c === quote) quote = null;
-      else if (quote === '"' && (c === '$' || c === '`' || c === '\\')) return null;
       else word += c;
-      continue;
-    }
-    if (c === '"' || c === "'") {
+    } else if (c === '`') {
+      inWord = true;
+      known = false;
+      i = command.indexOf('`', i + 1);
+      if (i < 0) return done;
+    } else if (c === '$') {
+      i = dollar(i);
+      if (i < 0) return done;
+    } else if (quote === '"') {
+      if (c === quote) quote = null;
+      else if (c === '\\' && next !== undefined && '$`"\\'.includes(next)) word += command[++i];
+      else word += c;
+    } else if (c === '"' || c === "'") {
       quote = c;
       inWord = true;
-    } else if (c === '$' || c === '`' || c === '(' || c === ')' || c === '\\' || c === '{') {
-      return null;
-    } else if (c === '|' || c === ';' || c === '&' || c === '\n') {
-      // `2>&1` is a redirection, not a second command; any other operator ends the first command.
-      if (c === '&' && command[i - 1] === '>') continue;
-      push();
-      break;
-    } else if (c === '>' || c === '<') {
-      // A redirection and its target are not arguments of the search.
-      if (inWord && /^\d+$/.test(word)) {
+    } else if (c === '\\') {
+      i++;
+      if (next !== '\n' && next !== undefined) {
+        word += next;
+        inWord = true;
+      }
+    } else if (c === '(' || c === ')') {
+      return done;
+    } else if (c === '<' && next === '<') {
+      const [opening, , closing] = /^<<-?[ \t]*(["']?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(command.slice(i, i + 200)) ?? [];
+      if (!opening) return done;
+      endWord();
+      hereDocs.push(closing);
+      i += opening.length - 1;
+    } else if (c === '#' && !inWord) {
+      const end = command.indexOf('\n', i);
+      if (end < 0) break;
+      i = end - 1;
+    } else if (c === '>' || c === '<' || (c === '&' && next === '>')) {
+      // A redirection and its target are not arguments; `2>` starts with a file descriptor.
+      if (/^\d+$/.test(word)) {
         word = '';
         inWord = false;
       }
-      push();
-      if (command[i + 1] === '>') i++;
-      while (command[i + 1] === ' ') i++;
-      if (command[i + 1] === '&') i++;
-      while (i + 1 < command.length && !/[\s|;&<>]/.test(command[i + 1])) i++;
+      endWord();
+      while (command[i + 1] === '>' || command[i + 1] === '&' || command[i + 1] === ' ') i++;
+      while (i + 1 < command.length && !/[\s|;&<>()`]/.test(command[i + 1])) i++;
+    } else if (c === '|' || c === ';' || c === '&' || c === '\n') {
+      const double = next === c && (c === '|' || c === '&');
+      endCommand(c === '|' && !double);
+      if (double) i++;
+      if (c === '\n') {
+        for (const closing of hereDocs) {
+          const end = new RegExp(`^\\t*${closing}$`, 'm').exec(command.slice(i + 1));
+          if (!end) return done;
+          i += end.index + end[0].length;
+        }
+        hereDocs = [];
+      }
     } else if (/\s/.test(c)) {
-      push();
+      endWord();
     } else {
       word += c;
       inWord = true;
     }
   }
-  if (quote) return null;
-  push();
-  return words;
+  if (!quote) endCommand(false);
+  return done;
 }
 
-/** The pattern and targets of a plain `grep`/`rg` command, or `null` when the command is anything else. */
-export function parseShellSearch(command: string): ShellSearch | null {
-  const words = firstCommandWords(command.trim());
-  if (!words || words.length < 2) return null;
-  const exe = words[0].split('/').pop() ?? '';
-  if (!SEARCH_TOOLS.has(exe)) return null;
-  const isRg = exe === 'rg';
+/** Every code search a shell command makes, in order. */
+export function parseShellSearches(command: string, cwd: string, userHome = os.homedir()): ShellSearch[] {
+  const found: ShellSearch[] = [];
+  let dir = cwd;
+  for (const { words: all, piped } of simpleCommands(command, userHome)) {
+    const start = all.findIndex((w) => w === null || !(KEYWORDS.has(w) || ASSIGNMENT.test(w)));
+    if (start < 0) continue;
+    const words = all.slice(start);
+    if (words[0] === 'cd') {
+      const to = words.length === 2 ? words[1] : null;
+      if (to === null || to === '-') break; // The folder of every later search is unknown.
+      dir = path.resolve(dir, to.replace(/^~(?=\/|$)/, userHome));
+      continue;
+    }
+    const tool = SEARCH_TOOLS.get(words[0]?.split('/').pop() ?? '');
+    if (!tool || piped) continue;
+    const search = readSearch(words.slice(1), tool);
+    if (search) found.push({ tool, dir, ...search });
+  }
+  return found;
+}
 
-  let pattern: string | undefined;
-  const operands: string[] = [];
-  const targets: string[] = [];
-  for (let i = 1; i < words.length; i++) {
+/** The pattern, globs and paths in the arguments of a search, or `null` when they are not surely understood. */
+function readSearch(words: Word[], tool: SearchTool): Pick<ShellSearch, 'pattern' | 'globs' | 'paths'> | null {
+  const isRg = tool === 'rg';
+  const patterns: Word[] = [];
+  const operands: Word[] = [];
+  const globs: string[] = [];
+  for (let i = 0; i < words.length; i++) {
     const w = words[i];
     if (w === '--') {
       operands.push(...words.slice(i + 1));
       break;
     }
-    if (w.startsWith('--')) {
+    if (w === null || !w.startsWith('-') || w.length === 1) {
+      operands.push(w);
+    } else if (w.startsWith('--')) {
       const eq = w.indexOf('=');
       const name = eq > 0 ? w.slice(2, eq) : w.slice(2);
       // `--color` takes the next word in rg, but in grep only a value after `=`.
       const color = name === 'color' || name === 'colour';
       const takesValue = LONG_WITH_VALUE.has(name) || (color && isRg);
-      if (!takesValue && !color && !LONG_FLAGS.has(name)) return null;
+      if (name === 'invert-match' || (!takesValue && !color && !LONG_FLAGS.has(name))) return null;
       const value = eq > 0 ? w.slice(eq + 1) : takesValue ? words[++i] : undefined;
-      if (name === 'regexp') pattern = value;
-      else if (GLOB_OPTIONS.has(name) && value) targets.push(value);
-      else if (name === 'type' && value) targets.push(`*.${value}`);
       if (takesValue && value === undefined) return null;
-    } else if (w.startsWith('-') && w.length > 1) {
+      if (name === 'regexp') patterns.push(value ?? null);
+      else if (GLOB_OPTIONS.has(name) && value) globs.push(value);
+      else if (name === 'type' && value) globs.push(`*.${value}`);
+    } else {
       // A cluster such as `-rn` or `-A3`: the first value-taking letter takes the rest of the word, or the next word.
       const letters = w.slice(1);
       for (let j = 0; j < letters.length; j++) {
         const letter = letters[j];
-        if (letter === 'f') return null;
+        if (letter === 'f' || letter === 'v') return null;
         if (!(isRg ? RG_SHORT_WITH_VALUE : GREP_SHORT_WITH_VALUE).has(letter)) continue;
-        const attached = letters.slice(j + 1);
-        const value = attached || words[++i];
+        const value = letters.slice(j + 1) || words[++i];
         if (value === undefined) return null;
-        if (letter === 'e') pattern = value;
-        else if (letter === 'g') targets.push(value);
-        else if (letter === 't') targets.push(`*.${value}`);
+        if (letter === 'e') patterns.push(value);
+        else if (letter === 'g' && value) globs.push(value);
+        else if (letter === 't' && value) globs.push(`*.${value}`);
         break;
       }
-    } else {
-      operands.push(w);
     }
   }
-  if (pattern === undefined) pattern = operands.shift();
-  if (!pattern || !pattern.trim()) return null;
-  return { pattern: pattern.trim(), targets: [...targets, ...operands] };
+  if (patterns.length === 0) patterns.push(operands.shift() ?? null);
+  const pattern = patterns.filter((p) => p !== null).join('|').trim();
+  return pattern ? { pattern, globs, paths: operands.filter((p) => p !== null) } : null;
 }

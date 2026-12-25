@@ -5,11 +5,12 @@ import { readCodeMap } from '../outputs.js';
 import { scan } from '../scan/scan.js';
 import { GENERATOR_VERSION } from '../version.js';
 import { walk } from '../walk/walk.js';
+import { startBackgroundScan, type StartScan } from './background-scan.js';
 
 /**
  * The index a PreToolUse hook answers from (02/AC-33). A stale index is refreshed first when that is quick; when
  * many files changed, or the refresh runs out of its time budget, the stored index answers and `stale` says so.
- * A missing index is not built here: a first scan can outlast the hook's 15 s timeout, which discards its answer.
+ * A first or full scan can outlast the hook's 15 s timeout, so it runs in the background for the next searches.
  */
 
 export interface HookIndex {
@@ -42,11 +43,14 @@ function changedFiles(root: string, stored: CodeMap): number {
   return changed + stored.files.filter((f) => !livePaths.has(f.path)).length;
 }
 
-export async function hookIndex(root: string, budgetMs = RESCAN_BUDGET_MS): Promise<HookIndex | undefined> {
+export async function hookIndex(root: string, budgetMs = RESCAN_BUDGET_MS, startScan: StartScan = startBackgroundScan): Promise<HookIndex | undefined> {
   const deadline = Date.now() + budgetMs;
   const out = path.join(root, '.faber-atlas');
   const stored = readStored(out);
-  if (!stored) return undefined;
+  if (!stored) {
+    startScan(root);
+    return undefined;
+  }
   const stale = changedFiles(root, stored);
   if (stale === 0) return { map: stored, stale };
   // An index from another Atlas version cannot be refreshed file by file: the scan would parse the whole project.
@@ -57,5 +61,6 @@ export async function hookIndex(root: string, budgetMs = RESCAN_BUDGET_MS): Prom
       // Out of time, or a file vanished meanwhile: nothing was written, so the stored index still answers.
     }
   }
+  startScan(root);
   return { map: stored, stale };
 }

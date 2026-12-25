@@ -71,8 +71,8 @@ const USAGE = `Usage: faber-atlas <command> [options]   (--version prints the ve
         One-call context pack: structural search hits, flow/impact chains, budgeted source excerpts, and related tests.
   search <query> [--folder <dir>] [--limit <n>] [--include-tests] [--out <dir>] [--fresh] [--json]
         Fast structural search across symbols, files, HTTP routes, events, and jobs.
-  pre-grep
-        Claude Code PreToolUse hook for Grep and plain grep/rg shell commands: reads hook JSON on stdin and enriches them with Atlas matches.
+  pre-grep [--tool <grep|rg>]
+        Claude Code PreToolUse hook for Grep and the grep/rg searches in shell commands: reads hook JSON on stdin and enriches them with Atlas matches.
   pre-prompt
         Claude Code UserPromptSubmit hook: reads hook JSON on stdin and injects Atlas matches for each user prompt.
   pre-invoke
@@ -114,7 +114,7 @@ const LIMIT_FLAGS = {
 } as const;
 const VALUE_FLAGS = new Set([
   'out', 'exclude', 'depth', 'budget', 'top', 'root', 'zoom', 'engine', 'days',
-  'model', 'effort', 'scout-model', 'scout-effort', 'limit', 'folder',
+  'model', 'effort', 'scout-model', 'scout-effort', 'limit', 'folder', 'tool',
   ...Object.values(LIMIT_FLAGS),
 ]);
 
@@ -331,7 +331,8 @@ async function main(argv: string[]): Promise<number> {
         }
       }
       if (input.cwd === undefined) input = { ...input, cwd: process.cwd() };
-      console.log(await preGrepEnrich(input));
+      const tool = value(args, 'tool');
+      console.log(await preGrepEnrich(input, undefined, { tool: tool === 'grep' || tool === 'rg' ? tool : undefined }));
       return 0;
     }
     case 'pre-prompt': {

@@ -216,12 +216,15 @@ export const PRE_GREP_HOOK_COMMAND = hookCommand(PRE_GREP_HOOK_MARK);
 export const PRE_PROMPT_HOOK_COMMAND = hookCommand(PRE_PROMPT_HOOK_MARK);
 export const PRE_INVOKE_HOOK_COMMAND = hookCommand(PRE_INVOKE_HOOK_MARK);
 
-/** Grep calls and plain grep/rg shell commands; `if` keeps every other shell command from starting the hook (02/AC-32). */
+/**
+ * Grep calls and grep/rg shell commands; `if` keeps most other shell commands from starting the hook (02/AC-32). A
+ * command with `$` starts every handler, so each one answers only for its own tool.
+ */
 export function preGrepGroups(program: StartWords = [ATLAS_BIN]) {
-  const handler = { type: 'command', command: hookCommand(PRE_GREP_HOOK_MARK, program), timeout: 15 };
+  const command = hookCommand(PRE_GREP_HOOK_MARK, program);
   return [
-    { matcher: 'Grep', hooks: [handler] },
-    { matcher: 'Bash', hooks: ['grep', 'rg', 'egrep', 'fgrep'].map((tool) => ({ ...handler, if: `Bash(${tool} *)` })) },
+    { matcher: 'Grep', hooks: [{ type: 'command', command, timeout: 15 }] },
+    { matcher: 'Bash', hooks: ['grep', 'rg'].map((tool) => ({ type: 'command', command: `${command} --tool ${tool}`, timeout: 15, if: `Bash(${tool} *)` })) },
   ];
 }
 export const PRE_GREP_HOOK_GROUPS = preGrepGroups();
