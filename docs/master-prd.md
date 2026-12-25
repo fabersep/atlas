@@ -2,7 +2,7 @@
 id: atlas.master_prd
 type: master_prd
 status: verified
-last_updated: 2026-12-22
+last_updated: 2026-12-25
 ---
 
 # FaberSEP Atlas — Master Product Requirements Document (PRD)
@@ -78,7 +78,7 @@ flowchart LR
 
 | Capability | Status | Feature Spec | Summary |
 | :--- | :--- | :--- | :--- |
-| **Core Scanner, Layered Map, Flow/Impact, Health & MCP** | Implemented | `docs/features/01-core-atlas/prd.md` | Incremental Tree-sitter scan (6 packs), `--zoom 0|1|2`, AST signals, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`, `health-compare`, stdio MCP |
+| **Core Scanner, Layered Map, Flow/Impact, Health & MCP** | Implemented | `docs/features/01-core-atlas/prd.md` | Incremental Tree-sitter scan (8 packs), `--zoom 0|1|2`, AST signals, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`, `health-compare`, stdio MCP |
 | **Multi-Agent Init, Doctor & Privacy-First Stats/Share** | In Progress | `docs/features/02-init-stats-and-doctor/prd.md` | Preview/apply/undo `init`, read-only `doctor`, local `metrics.jsonl`, `stats`, and anonymized `stats --share` card |
 | **Output Hygiene (Wrapper, Log Scout, Quiet Tests)** | Implemented (spec in review) | `docs/features/05-output-hygiene/prd.md` | CLI-only `hygiene run` wrapper with lossless redacted logs, content-aware Preview Cards, `atlas-log-scout`, `atlas-quiet-tests`, opt-in Claude Code hook, `stats` savings and `doctor` checks |
 | **Spec Links (Markdown Pack, `search` by ID, Spec Lines in `investigate`)** | Implemented | `docs/features/06-spec-links/prd.md` | IDs that documents declare, linked to the files they name and the tests that name them; only from explicit text, with ambiguous and missing links shown as such |

@@ -204,3 +204,19 @@ test('Phase 2: Dart flow resolves _field and this.dep calls', async () => {
   const text = renderFlow(flow(map, 'OrderService.place', { depth: 3 }));
   assert.ok(text.includes('──calls──▶ OrderRepo.save'), text);
 });
+
+test('01/AC-34: flow and impact stop at the depth, 4 by default', async () => {
+  const steps = [0, 1, 2, 3, 4, 5, 6];
+  const { out, map } = await scanFiles({
+    'src/chain.ts': steps.map((i) => `export function step${i}() { ${i < 6 ? `step${i + 1}();` : ''} }`).join('\n'),
+  });
+  const reached = (text: string) => steps.filter((i) => text.includes(`step${i} `));
+  assert.deepEqual(reached(renderFlow(flow(map, 'step0'))), [0, 1, 2, 3, 4]);
+  assert.deepEqual(reached(renderFlow(flow(map, 'step0', { depth: 2 }))), [0, 1, 2]);
+  assert.deepEqual(reached(renderFlow(flow(map, 'step0', { depth: 6 }))), steps);
+  assert.deepEqual(reached(renderFlow(impact(map, 'step6'))), [2, 3, 4, 5, 6]);
+  assert.deepEqual(reached(renderFlow(impact(map, 'step6', { depth: 1 }))), [5, 6]);
+  const cli = (...args: string[]) => reached(execFileSync('node', [CLI, ...args, '--out', out], { encoding: 'utf8' }));
+  assert.deepEqual(cli('flow', 'step0'), [0, 1, 2, 3, 4]);
+  assert.deepEqual(cli('impact', 'step6', '--depth', '3'), [3, 4, 5, 6]);
+});
