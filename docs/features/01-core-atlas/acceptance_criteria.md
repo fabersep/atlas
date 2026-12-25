@@ -3,7 +3,7 @@ id: feature.core_atlas.acceptance_criteria
 type: acceptance_criteria
 feature: core_atlas
 status: draft
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 ---
 
 # Core Atlas Engine, Queries & MCP Server — Acceptance Criteria (BDD)
@@ -11,8 +11,6 @@ last_updated: 2026-12-24
 > **Purpose:** Defines the testable behavioral contract for the **Core Atlas Engine** using atomic **GIVEN / WHEN / THEN** scenarios. Discussions and approvals of these scenarios are recorded in the PRD's **Review & Approval Record** ([prd.md](prd.md)), not here.
 >
 > These scenarios were written from the tests and code that already exist. The tests of this feature carry their own IDs (`CIN-NN`, `Phase N`), which are kept; the Evidence column names the file and the start of the test title. A scenario marked `Pending` has no test, or a test that covers only part of it (`partial:`); the gap is written next to it. Some tests of other features (`03/AC-NN`) also guard behavior of this one.
->
-> **Drift from the PRD, not fixed here:** FR-06 lists seven MCP tools, but the server exposes nine (`investigate` and `search` come from feature 03); FR-01 lists six packs, but the repository has eight (`markdown` from feature 06, `python` from feature 07); the PRD's Verification section counts 37 tests, and `CIN-12` to `CIN-16` have no test of their own.
 
 ---
 
@@ -26,8 +24,8 @@ last_updated: 2026-12-24
 | `AC-04` | `FR-01` | Error Handling | A syntax error keeps the declarations outside the broken part | `Verified` | `test/scan.test.ts`, `CIN-04` |
 | `AC-05` | `FR-01` | Edge Case | Unsupported languages are listed, never guessed | `Verified` | `test/scan.test.ts`, `CIN-05` |
 | `AC-06` | `FR-01` | Error Handling | A damaged stored map is rebuilt and no temporary file is left | `Verified` | `test/trust.test.ts`, `03/AC-14: a truncated or invalid` |
-| `AC-07` | `FR-01` | Edge Case | Outputs are written through a temporary file and a rename | `Pending` | `—`; partial: `test/trust.test.ts`, `03/AC-14: a prepared link` (a link prepared as the output file or as the temporary name is not followed) and `03/AC-14: a truncated or invalid` (no `*.tmp` file is left); the rename itself is not asserted |
-| `AC-08` | `FR-01` | Error Handling | Outputs of another schema version are never read | `Pending` | `—`; partial: test/feature02.test.ts (`doctor` reports an unreadable index with `schemaVersion: 99`); no test aims at the error of `OutputVersionError` |
+| `AC-07` | `FR-01` | Edge Case | Outputs are written through a temporary file and a rename | `Verified` | `test/scan.test.ts`, `01/AC-07`; `test/trust.test.ts`, `03/AC-14: a prepared link` |
+| `AC-08` | `FR-01` | Error Handling | Outputs of another schema version are never read | `Verified` | `test/scan.test.ts`, `01/AC-08` |
 | `AC-09` | `FR-01` | Happy Path | Scanner reads C# declarations, usings, packages and project references | `Verified` | `test/csharp.test.ts`, `CIN-17 C# declarations` |
 | `AC-10` | `FR-01` | Edge Case | A rescan keeps one import per target | `Verified` | `test/csharp.test.ts`, `CIN-17 a rescan` |
 | `AC-11` | `FR-01` | Error Handling | A malformed project file is recorded and the scan goes on | `Verified` | `test/csharp.test.ts`, `CIN-17 a malformed` |
@@ -53,12 +51,12 @@ last_updated: 2026-12-24
 | `AC-31` | `FR-04` | Happy Path | Flow follows calls, implementations, events and jobs in TypeScript | `Verified` | `test/phase2.test.ts`, `Phase 2: TypeScript flow` |
 | `AC-32` | `FR-04` | Happy Path | Impact finds the upstream callers across the event bridge | `Verified` | `test/phase2.test.ts`, `Phase 2: TypeScript flow` |
 | `AC-33` | `FR-04` | Edge Case | A cycle ends the trace | `Verified` | `test/phase2.test.ts`, `Phase 2: TypeScript flow` |
-| `AC-34` | `FR-04` | Edge Case | The depth limit bounds the trace | `Pending` | `—`; partial: test/phase2.test.ts passes `--depth` but never asserts where a trace stops |
+| `AC-34` | `FR-04` | Edge Case | The depth limit bounds the trace | `Verified` | `test/phase2.test.ts`, `01/AC-34` |
 | `AC-35` | `FR-04` | Happy Path | The CLI prints flow as text and impact as JSON | `Verified` | `test/phase2.test.ts`, `Phase 2: TypeScript flow` |
 | `AC-36` | `FR-04` | Error Handling | An unknown symbol is an error | `Verified` | `test/phase2.test.ts`, `Phase 2: TypeScript flow` |
 | `AC-37` | `FR-04` | Happy Path | C# flow resolves fields, implementations and MediatR sends | `Verified` | `test/phase2.test.ts`, `Phase 2: C# flow` |
 | `AC-38` | `FR-04` | Happy Path | Dart flow resolves field calls | `Verified` | `test/phase2.test.ts`, `Phase 2: Dart flow` |
-| `AC-39` | `FR-05` | Happy Path | Hubs rank the most central files | `Pending` | `—`; partial: `test/phase3.test.ts`, the MCP `hubs` call lists a file that others import; the ranking order, scores and `--top` have no test, nor the CLI `hubs` |
+| `AC-39` | `FR-05` | Happy Path | Hubs rank the most central files | `Verified` | `test/phase3.test.ts`, `01/AC-39` |
 | `AC-40` | `FR-05` | Happy Path | Comparing two health reports lists what crossed a limit | `Verified` | `test/health.test.ts`, `CIN-18 the comparison` |
 | `AC-41` | `FR-05` | Edge Case | A file already over the limit is not listed again | `Verified` | `test/health.test.ts`, `CIN-18 other limits` |
 | `AC-42` | `FR-05` | Error Handling | The health command assumes no limit | `Verified` | `test/health.test.ts`, `CIN-18 the command` |
@@ -67,13 +65,13 @@ last_updated: 2026-12-24
 | `AC-45` | `FR-05` | Happy Path | The comparison lists only functions that newly crossed the nesting limit | `Verified` | `test/nesting.test.ts`, `CIN-19 the comparison` |
 | `AC-46` | `FR-05` | Error Handling | Health refuses outputs that predate the nesting depth | `Verified` | `test/nesting.test.ts`, `CIN-19 health refuses` |
 | `AC-47` | `FR-05` | Happy Path | C# methods are measured and project files are not | `Verified` | `test/csharp.test.ts`, `CIN-17 C# methods` |
-| `AC-48` | `FR-05` | Edge Case | Import cycles are reported by health and comparison | `Pending` | `—`; none: the cycle count is read from the topology but no test asserts a reported cycle |
+| `AC-48` | `FR-05` | Edge Case | Import cycles are reported by health and comparison | `Verified` | `test/health.test.ts`, `01/AC-48` |
 | `AC-49` | `FR-06` | Happy Path | The MCP server lists its tools | `Verified` | `test/phase3.test.ts`, `Phase 3: MCP handler` |
 | `AC-50` | `FR-06` | Happy Path | Each query tool answers over MCP | `Verified` | `test/phase3.test.ts`, `Phase 3: MCP handler` |
 | `AC-51` | `FR-06` | Happy Path | The server scans before the first query and after a change | `Verified` | `test/phase3.test.ts`, `Phase 3: MCP handler` |
 | `AC-52` | `FR-06` | Happy Path | `--fresh` rescans on the CLI | `Verified` | `test/phase3.test.ts`, `Phase 3: CLI --fresh` |
 | `AC-53` | `FR-06` | Happy Path | `faber-atlas mcp` speaks JSON-RPC over stdio | `Verified` | `test/phase3.test.ts`, `Phase 3: CLI --fresh` |
-| `AC-54` | `FR-06` | Edge Case | `--no-fresh` answers from the stored index | `Pending` | `—`; none: the flag is read in `src/cli.ts` but no test sets it |
+| `AC-54` | `FR-06` | Edge Case | `--no-fresh` answers from the stored index | `Verified` | `test/phase3.test.ts`, `01/AC-54` |
 | `AC-55` | `FR-07` | Happy Path | Every JSON output carries its versions and follows its schema | `Verified` | `test/schemas.test.ts`, `CIN-06: every JSON output` |
 | `AC-56` | `FR-07` | Error Handling | A schema changes only with a new version or a reviewed lock update | `Verified` | `test/schemas.test.ts`, `CIN-06: a schema changes` |
 | `AC-57` | `FR-07` | Happy Path | Every pack has fixtures and its outputs equal the golden files | `Verified` | `test/packs.test.ts`, `CIN-10` |
@@ -272,7 +270,7 @@ last_updated: 2026-12-24
 #### Scenario AC-34: The depth limit bounds the trace
 - **GIVEN:** A call chain longer than the depth given
 - **WHEN:** `flow` or `impact` runs with that depth
-- **THEN:** The trace stops at the depth (4 by default)
+- **THEN:** The trace holds that many calls after the start and stops there (4 by default)
 
 #### Scenario AC-35: The CLI prints flow as text and impact as JSON
 - **GIVEN:** A scanned project

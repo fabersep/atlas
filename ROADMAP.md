@@ -13,7 +13,7 @@
 ## Next
 
 - **Python follow-ups:** Django `urls.py` routes, router prefixes, and declared dependencies (`pyproject.toml`, `requirements.txt`). The Python pack itself is feature 07.
-- **Module-aware call targets:** let a pack name the module a call goes to, so equal function names in different files no longer link wrongly in `flow` and `impact`.
+- **Module-aware call targets, follow-ups:** typed receivers, and TypeScript aliases that come from a config package or from `references` (feature 01, OQ-01 and OQ-02).
 - **Additional community packs:** Go, Rust, Java/Kotlin via the `LanguagePack` contract (`CONTRIBUTING.md`).
 - **One-line AI-facing file/symbol briefs & staleness check:** Extract concise 1-line doc comments and optional `[BDD-ID]` traceability tags with `briefs --check`.
 

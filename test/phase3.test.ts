@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -112,4 +112,45 @@ test('Phase 3: CLI --fresh auto-rescans changed files and faber-atlas mcp speaks
   assert.equal(responses[1].id, 2);
   const text = ((responses[1].result as { content: Array<{ text: string }> }).content[0]).text;
   assert.ok(text.includes('src/ (1 file)'), text);
+});
+
+test('01/AC-39: hubs rank files by centrality score, then PageRank, and --top limits the list', async () => {
+  const root = tempDir();
+  // core is imported by three files, side by one: both beat a file that only imports.
+  writeFiles(root, {
+    'core.ts': 'export const core = 1;\n',
+    'side.ts': 'export const side = 1;\n',
+    'a.ts': "import { core } from './core';\nimport { side } from './side';\nexport const a = core + side;\n",
+    'b.ts': "import { core } from './core';\nexport const b = core;\n",
+    'c.ts': "import { core } from './core';\nexport const c = core;\n",
+  });
+  const run = (...args: string[]) => execFileSync('node', [CLI, ...args], { cwd: root, encoding: 'utf8' });
+  run('scan', '.');
+  const hubs = JSON.parse(run('hubs', '--json')) as Array<{ path: string; inDegree: number; outDegree: number; centralityScore: number; pageRank: number }>;
+  assert.deepEqual(hubs.map((h) => [h.path, h.inDegree, h.outDegree, h.centralityScore]), [
+    ['core.ts', 3, 0, 6], ['side.ts', 1, 0, 2], ['a.ts', 0, 2, 2], ['b.ts', 0, 1, 1], ['c.ts', 0, 1, 1],
+  ]);
+  assert.ok(hubs[1].pageRank > hubs[2].pageRank, 'side and a have the same score; PageRank decides');
+  const text = run('hubs', '--top', '2').trim().split('\n');
+  assert.equal(text.length, 2);
+  assert.match(text[0], /^#1 {2}core\.ts {2}score 6 {2}in 3 {2}out 0 {2}pagerank 0\.\d+$/);
+  assert.match(text[1], /^#2 {2}side\.ts /);
+});
+
+test('01/AC-54: mcp --no-fresh answers from the stored index', () => {
+  const root = tempDir();
+  writeFiles(root, { 'src/a.ts': 'export class Stored {}\n' });
+  execFileSync('node', [CLI, 'scan', root]);
+  const index = path.join(root, '.faber-atlas', 'ast_code_map.json');
+  const stored = fs.readFileSync(index, 'utf8');
+  writeFiles(root, { 'src/a.ts': 'export class Stored {}\nexport class Added {}\n' });
+  const ask = (...flags: string[]): string => {
+    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'map', arguments: { zoom: 1 } } };
+    const run = spawnSync('node', [CLI, 'mcp', '--root', root, ...flags], { input: `${JSON.stringify(call)}\n`, encoding: 'utf8', timeout: 20000 });
+    return (JSON.parse(run.stdout) as { result: { content: Array<{ text: string }> } }).result.content[0].text;
+  };
+  const answer = ask('--no-fresh');
+  assert.ok(answer.includes('Stored') && !answer.includes('Added'), answer);
+  assert.equal(fs.readFileSync(index, 'utf8'), stored, 'no scan ran');
+  assert.ok(ask().includes('Added'), 'without the flag the same server scans first');
 });

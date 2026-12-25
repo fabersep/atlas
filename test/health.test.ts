@@ -83,3 +83,16 @@ test('CIN-18 the command assumes no limit and names the missing ones', async () 
   const compared = JSON.parse(execFileSync('node', [CLI, 'health-compare', reportFile, reportFile, '--json'], { encoding: 'utf8' }));
   assert.deepEqual([compared.files, compared.functions, compared.nesting, compared.duplicates], [[], [], [], []]);
 });
+
+test('01/AC-48: health reports import cycles, and the comparison lists only the new ones', async () => {
+  const pair = { 'a.ts': "import './b';\nexport const a = 1;\n", 'b.ts': "import './a';\nexport const b = 1;\n", 'c.ts': 'export const c = 1;\n' };
+  const ring = { ...pair, 'c.ts': "import './d';\nexport const c = 1;\n", 'd.ts': "import './e';\nexport const d = 1;\n", 'e.ts': "import './c';\nexport const e = 1;\n" };
+  const members = (cycles: string[][]) => cycles.map((c) => [...new Set(c)].sort()).sort();
+  const before = await reportOf(pair);
+  const after = await reportOf(ring);
+  assert.deepEqual(members(before.cycles), [['a.ts', 'b.ts']]);
+  assert.equal(before.totals.cycles, 1);
+  assert.deepEqual(members(after.cycles), [['a.ts', 'b.ts'], ['c.ts', 'd.ts', 'e.ts']]);
+  assert.deepEqual(members(compareHealth(before, after).cycles), [['c.ts', 'd.ts', 'e.ts']]);
+  assert.deepEqual(compareHealth(after, after).cycles, []);
+});

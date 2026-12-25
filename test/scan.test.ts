@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -157,4 +157,50 @@ test('CIN-05: unsupported languages are listed and reported, never guessed', asy
   assert.deepEqual(ruby.map((f) => [f.language, f.symbols.length, f.imports.length]), [['other', 0, 0], ['other', 0, 0]]);
   assert.deepEqual(map.summary.unsupported, { '.rb': 2 });
   assert.ok(!topology.nodes.some((n) => n.path.endsWith('.rb')));
+});
+
+test('01/AC-07: outputs are replaced by a rename, and a write that fails leaves no temporary file', async () => {
+  const root = tempDir();
+  writeFiles(root, { 'a.ts': 'export class First {}\n' });
+  const out = path.join(tempDir(), 'out');
+  await scan({ root, out, packs: PACKS });
+  const file = path.join(out, 'ast_code_map.json');
+  const before = read(file);
+
+  // A reader that opened the old file before the rescan still reads all of it: the new one took its name.
+  const reader = fs.openSync(file, 'r');
+  try {
+    writeFiles(root, { 'a.ts': 'export class First {}\nexport class Second {}\n' });
+    await scan({ root, out, packs: PACKS });
+    assert.equal(fs.readFileSync(reader, 'utf8'), before);
+  } finally {
+    fs.closeSync(reader);
+  }
+  assert.ok(read(file).includes('Second'));
+
+  // The rename fails because a folder has the name of the output.
+  const blocked = path.join(tempDir(), 'out');
+  fs.mkdirSync(path.join(blocked, 'ast_code_map.json', 'keep'), { recursive: true });
+  await assert.rejects(scan({ root, out: blocked, packs: PACKS }));
+  assert.deepEqual(fs.readdirSync(blocked).filter((f) => f.endsWith('.tmp')), []);
+  assert.ok(fs.existsSync(path.join(blocked, 'ast_code_map.json', 'keep')));
+});
+
+test('01/AC-08: outputs of another schema version are refused with the version found, and not converted', async () => {
+  const root = tempDir();
+  writeFiles(root, { 'a.ts': "import './b';\nexport class First {}\n", 'b.ts': 'export const b = 1;\n' });
+  const out = path.join(tempDir(), 'out');
+  await scan({ root, out, packs: PACKS });
+  for (const [name, command] of [['ast_code_map.json', 'map'], ['topology.json', 'hubs']]) {
+    const file = path.join(out, name);
+    const current = read(file);
+    const other = JSON.stringify({ ...JSON.parse(current), schemaVersion: '99.0' });
+    fs.writeFileSync(file, other);
+    const run = spawnSync('node', [CLI, command, '--out', out], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /was made with schema version 99\.0; .*Scan the folder again/);
+    assert.equal(read(file), other);
+    fs.writeFileSync(file, current);
+  }
 });

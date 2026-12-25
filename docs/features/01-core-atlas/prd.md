@@ -2,13 +2,13 @@
 id: atlas.feature.01_core_atlas
 type: feature_prd
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 ---
 
 # Feature 01: Core Atlas Engine, Queries & MCP Server
 
 ## 1. Summary
-Provides incremental Tree-sitter repository scanning across 6 language packs (`typescript`, `dart`, `csharp`, `msbuild`, `json`, `yaml`), deterministic symbol/dependency graphs, layered zoom maps, declaration briefs, token-budgeted neighborhoods, execution flow and impact tracing, code health checks, and a zero-dependency stdio MCP server with automatic freshness.
+Provides incremental Tree-sitter repository scanning across 8 language packs (`typescript`, `dart`, `csharp`, `msbuild`, `json`, `yaml`, and `markdown` and `python`, which features 06 and 07 specify), deterministic symbol/dependency graphs, layered zoom maps, declaration briefs, token-budgeted neighborhoods, execution flow and impact tracing, code health checks, and a zero-dependency stdio MCP server with automatic freshness.
 
 ## 2. Functional Requirements
 
@@ -23,11 +23,11 @@ Provides incremental Tree-sitter repository scanning across 6 language packs (`t
   - **No `via`:** the lookup is unchanged (calling file, imported files, then a project-unique name), so maps from earlier scans and packs that do not set `via` behave as before.
   - The Python pack sets `via` for a bare call of an imported function, for the construction of an imported class, for a static or class method call on an imported class and for a call through an imported module (`import a.b` matches only a call written `a.b.f()`); it keeps its existing rules for what is not a call into the project, so a call that a local function of the same name shadows, or into the standard library, carries no `via`. An import inside a function counts only in that function and hides the module's import of the same name there. A name that the imported file binds itself (`from services import client`, where `client` is a variable of `services`) is no module: a method call on it links to no function, while a module that the file only passes on (`from . import tools`) still counts as that module. The resolved import lists the names the file binds (`binds`). The TypeScript pack sets `via` for a bare call of a named import, a call through a namespace import (`import * as m`) and a static call on an imported class. Other packs are unchanged. The scenarios of the Python pack that describe the old name lookup (feature 07, GAP-01 and GAP-02) are updated in the same change.
 - **FR-05 (Hubs & Code Health):** Rank most central files (`hubs`) and evaluate explicit file/function length, nesting depth, duplicate blocks, and import cycles (`health`, `health-compare`).
-- **FR-06 (Stdio MCP Server & Auto-Freshness):** Expose `map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, and `health` over stdio JSON-RPC (`faber-atlas mcp`) with automatic incremental scan before queries (disableable via `--no-fresh`; also available on CLI via `--fresh`).
+- **FR-06 (Stdio MCP Server & Auto-Freshness):** Expose `map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, and `health` over stdio JSON-RPC (`faber-atlas mcp`), next to `investigate` and `search` (feature 03), with automatic incremental scan before queries (disableable via `--no-fresh`; also available on CLI via `--fresh`).
 - **FR-07 (Versioned Schemas & Pack Contract):** Validate JSON outputs against versioned schemas and allow adding new language packs with golden fixtures without changing core modules.
 
 ## 3. Verification
-All requirements in Feature 01 are verified by the 37 automated tests in `test/` (covering `CIN-01` through `CIN-21` and Phases 1–3).
+Each requirement is covered by scenarios in [acceptance_criteria.md](acceptance_criteria.md), and its coverage table names the automated test of every scenario.
 
 ## 4. Non-Goals
 - **NG-01:** Type inference across files. A receiver typed from an annotation or a field keeps the existing class lookup; `via` covers calls whose import the file shows directly.
