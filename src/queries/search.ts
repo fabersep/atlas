@@ -1,4 +1,5 @@
 import type { CodeMap, FileRecord, SymbolNode } from '../model.js';
+import { isChainedCall } from '../packs/calls.js';
 import { coverageNote } from './coverage.js';
 import { folderFilter } from './folder.js';
 import { isTestFile } from './map.js';
@@ -71,7 +72,7 @@ function summarizeCalls(sym: SymbolNode): Pick<SearchHit, 'emits' | 'queues' | '
     if (c.kind === 'emits' && c.targetKey) emits.add(c.targetKey);
     else if (c.kind === 'queues' && c.targetKey) queues.add(c.targetKey);
     else if (c.kind === 'sends' && c.targetKey) sends.add(c.targetKey);
-    else if (c.callee) calls.add(c.callee.replace(/^this\./, ''));
+    else if (c.callee && !isChainedCall(c)) calls.add(c.callee.replace(/^this\./, ''));
   }
   return {
     emits: emits.size ? [...emits] : undefined,
@@ -236,8 +237,9 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
       const s = scoreEntry(rawLower, terms, identifiers, label, sym.name, record.path, sym.signature, sym.entrypoints, sym.calls);
       if (s > 0) {
         const penalty = testFile ? 0.7 : 1;
-        const kindBoost = sym.kind === 'method' || sym.kind === 'function' ? 1.08 : 1;
-        const finalScore = Math.round(s * penalty * kindBoost);
+        // `WorkflowService` means the class of that name before the fields and methods that hold or return it.
+        const kindBoost = sym.kind === 'method' || sym.kind === 'function' ? 1.08 : sym.kind === 'field' ? 0.8 : 1;
+        const finalScore = Math.round((s + (sym.name === cleaned ? 60 : 0)) * penalty * kindBoost);
         fileBest = Math.max(fileBest, finalScore);
         hits.push({
           score: finalScore,

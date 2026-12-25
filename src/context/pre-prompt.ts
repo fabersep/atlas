@@ -4,6 +4,8 @@ import path from 'node:path';
 import { HYGIENE_BLOCK_START, HYGIENE_HOOK_REMINDER } from '../hygiene/assets.js';
 import { claudeRulesPath } from '../init/init.js';
 import { renderSearch, search } from '../queries/search.js';
+import { GENERATOR_VERSION, OUTPUT_FILES } from '../version.js';
+import { startBackgroundScan, type StartScan } from './background-scan.js';
 import { readStored } from './fresh-index.js';
 import { hookProjectRoot } from './pre-grep.js';
 import { extractPromptKeywords } from './pre-invoke.js';
@@ -28,7 +30,7 @@ const SYSTEM_PROMPT_PREFIX = /^<(?:task-notification|system-reminder|command-mes
 /** Enriches a Claude Code user prompt with Atlas structural matches; never throws or blocks. */
 export async function prePromptEnrich(
   input: PrePromptInput,
-  options: { userHome?: string } = {},
+  options: { userHome?: string; startScan?: StartScan } = {},
 ): Promise<string> {
   try {
     const userHome = options.userHome ?? os.homedir();
@@ -42,8 +44,12 @@ export async function prePromptEnrich(
     const hasHygiene = fs.existsSync(rulesFile) && fs.readFileSync(rulesFile, 'utf8').includes(HYGIENE_BLOCK_START);
 
     const query = extractPromptKeywords(prompt);
-    // A missing index is not built here: a first scan can outlast the hook's timeout on every prompt (02/AC-33).
-    const stored = query ? readStored(path.join(root, '.faber-atlas')) : undefined;
+    const out = path.join(root, '.faber-atlas');
+    // The index of a large project takes long to read: a prompt without keywords only checks that there is one.
+    const stored = query ? readStored(out) : undefined;
+    const isUsable = query ? stored?.generatorVersion === GENERATOR_VERSION : fs.existsSync(path.join(out, OUTPUT_FILES.codeMap));
+    // A full scan can outlast the hook's timeout, so it runs in the background for the next prompt (02/AC-42).
+    if (!isUsable) (options.startScan ?? startBackgroundScan)(root);
     const result = query && stored ? search(stored, query, { limit: 6, specs: false }) : null;
     if (!result || result.hits.length === 0) {
       if (!hasHygiene) return '{}';

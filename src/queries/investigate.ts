@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CodeMap } from '../model.js';
-import { estimateTokens } from '../tokens.js';
+import { CHARS_PER_TOKEN, estimateTokens } from '../tokens.js';
 import { flow, impact, renderFlowTree, type FlowResult } from './flow.js';
 import { isTestFile } from './map.js';
 import { renderSearch, search, shownQuery, type SearchHit, type SearchResult } from './search.js';
@@ -64,7 +64,6 @@ const MAX_SPEC_LINES = 5;
 const MAX_LINE_CHARS = 200;
 /** Room kept for the closing footer line when the whole text is cut to the budget. */
 const FOOTER_CHARS = 70;
-const CHARS_PER_TOKEN = 3.8;
 
 function hasEdges(res: FlowResult): boolean {
   return res.roots.some((r) => r.children.length > 0);

@@ -481,7 +481,17 @@
           "visibility": "public",
           "lineStart": 73,
           "lineEnd": 77,
-          "nesting": 1
+          "nesting": 1,
+          "calls": [
+            {
+              "callee": "repo.find",
+              "receiver": "repo",
+              "receiverType": "Repository",
+              "method": "find",
+              "line": 75,
+              "kind": "calls"
+            }
+          ]
         }
       ],
       "imports": [
@@ -1318,6 +1328,7 @@
                 {
                   "callee": "context.watch",
                   "receiver": "context",
+                  "receiverType": "BuildContext",
                   "method": "watch",
                   "line": 11,
                   "kind": "calls"
@@ -1789,6 +1800,7 @@
             {
               "callee": "value.toStringAsFixed",
               "receiver": "value",
+              "local": true,
               "method": "toStringAsFixed",
               "line": 6,
               "kind": "calls"

@@ -69,7 +69,7 @@ Now open a **new** chat in one of your projects and ask a question that crosses 
 You keep working as before. This happens in the background:
 
 1. **You ask how something works.** The assistant asks Atlas for the call chain and opens only the lines it needs. In Claude Code and Antigravity it can hand a larger search to the **Scout**, a cheaper helper model that reports back with files and lines.
-2. **It searches by itself.** In Claude Code, matches from the map are added to your prompt and to its `grep` and `rg` searches.
+2. **It searches by itself.** In Claude Code, matches from the map are added to your prompt and to its `grep` and `rg` searches when they name something in your code.
 3. **It edits code.** Before a change it can ask what depends on that code. Afterwards Atlas reads only the changed files again.
 4. **It runs the tests.** A long run that passes becomes one line:
 

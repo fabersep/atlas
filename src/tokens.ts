@@ -1,4 +1,4 @@
-const CHARS_PER_TOKEN = 3.8;
+export const CHARS_PER_TOKEN = 3.8;
 
 /** A fast token estimate for code and prose: about 3.8 characters per token. */
 export function estimateTokens(text: string): number {

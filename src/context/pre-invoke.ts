@@ -5,9 +5,10 @@ import path from 'node:path';
 import { PACKS } from '../../packs/index.js';
 import { HYGIENE_BLOCK_START, HYGIENE_HOOK_REMINDER } from '../hygiene/assets.js';
 import { antigravityRulesPath, defaultScoutModel, SCOUT_BLOCK_START } from '../init/scout.js';
-import { readCodeMap } from '../outputs.js';
 import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
+import { startBackgroundScan, type StartScan } from './background-scan.js';
+import { readStored, RESCAN_BUDGET_MS } from './fresh-index.js';
 import { hookProjectRoot } from './pre-grep.js';
 
 /**
@@ -72,19 +73,23 @@ function alreadyInjected(conversationId: string, prompt: string, stateDir: strin
   return false;
 }
 
-async function loadFastMap(root: string) {
+async function loadFastMap(root: string, budgetMs = RESCAN_BUDGET_MS, startScan: StartScan = startBackgroundScan) {
   const out = path.join(root, '.faber-atlas');
+  const stored = readStored(out);
+  if (stored) return stored;
   try {
-    return readCodeMap(out);
+    return (await scan({ root, out, packs: PACKS, deadline: Date.now() + budgetMs })).map;
   } catch {
-    return (await scan({ root, out, packs: PACKS })).map;
+    // A large project does not fit in the hook's timeout: the next prompt finds the index.
+    startScan(root);
+    return undefined;
   }
 }
 
 /** Enriches a new Antigravity user turn with Atlas structural matches; never throws. */
 export async function preInvokeEnrich(
   input: PreInvocationInput,
-  options: { userHome?: string; stateDir?: string } = {},
+  options: { userHome?: string; stateDir?: string; budgetMs?: number; startScan?: StartScan } = {},
 ): Promise<string> {
   try {
     const userHome = options.userHome ?? os.homedir();
@@ -127,7 +132,8 @@ export async function preInvokeEnrich(
     }
 
     const query = extractPromptKeywords(prompt);
-    const hits = query ? search(await loadFastMap(root), query, { limit: 8, specs: false }) : null;
+    const map = query ? await loadFastMap(root, options.budgetMs, options.startScan) : undefined;
+    const hits = query && map ? search(map, query, { limit: 8, specs: false }) : null;
     if (!hits || hits.hits.length === 0) {
       if (!hasHygiene) return '{}';
       return JSON.stringify({

@@ -1,5 +1,5 @@
 import type { CallKind, CallSite, CodeMap, ExternalBoundary, FileRecord, ImportRef, SymbolNode } from '../model.js';
-import { cleanTypeName, fieldTypeMap } from '../packs/calls.js';
+import { cleanTypeName, fieldTypeMap, isChainedCall } from '../packs/calls.js';
 import { CONTAINER_KINDS, FUNCTION_KINDS } from '../packs/symbols.js';
 import { coverageNote } from './coverage.js';
 import { isTestFile } from './map.js';
@@ -35,11 +35,19 @@ export interface FlowNode {
   children: FlowNode[];
 }
 
+export interface PossibleCaller {
+  label: string;
+  file: string;
+  line: number;
+}
+
 export interface FlowResult {
   query: string;
   direction: 'downstream' | 'upstream';
   depth: number;
   roots: FlowNode[];
+  /** `impact` only: functions that call something of the same name on a value whose type the code does not state. */
+  possibleCallers?: PossibleCaller[];
   /** One line naming unparsed or partial files when the answer may be incomplete because of them. */
   coverage?: string;
 }
@@ -87,6 +95,12 @@ function normKey(key: string): string {
   return target.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 }
 
+/** Whether the receiver can be a field of the calling class: `store.save()` or `this.store.save()`, not `deps.store.save()`. */
+function isOwnMember(call: CallSite): boolean {
+  const path = call.callee.replace(/\s+/g, '').split('.');
+  return !call.local && (path.length <= 2 || (path.length === 3 && /^(?:this|self|cls|base|super)$/.test(path[0])));
+}
+
 function simpleType(ref: string): string {
   return ref.replace(/<.*$/s, '').split('.').pop()!.trim();
 }
@@ -105,6 +119,8 @@ class FlowGraph {
   readonly mediatrHandlers = new Map<string, CallableEntry[]>();
   readonly outgoing = new Map<string, ResolvedEdge[]>();
   readonly incoming = new Map<string, ResolvedEdge[]>();
+  /** Calls that name a project function or method but could not be linked, by the called name. */
+  private readonly unlinked = new Map<string, Array<{ from: CallableEntry; call: CallSite }>>();
 
   constructor(map: CodeMap, includeTests: boolean) {
     const files = includeTests ? map.files : map.files.filter((f) => !isTestFile(f.path));
@@ -315,6 +331,28 @@ class FlowGraph {
     return 'linked';
   }
 
+  private addUnlinked(from: CallableEntry, call: CallSite): void {
+    const list = this.unlinked.get(call.method) ?? [];
+    list.push({ from, call });
+    this.unlinked.set(call.method, list);
+  }
+
+  /** Functions that may call one of `ids`: they call that name, and nothing says on which type. */
+  possibleCallers(ids: string[]): PossibleCaller[] {
+    const found = new Map<string, PossibleCaller>();
+    for (const id of ids) {
+      const target = this.callables.get(id);
+      if (!target) continue;
+      const linked = new Set((this.incoming.get(id) ?? []).map((e) => e.from));
+      for (const { from, call } of this.unlinked.get(target.symbol.name) ?? []) {
+        // `x.get()` can be a method only, `get()` a function only.
+        const isMember = !!call.receiver || call.callee.includes('.');
+        if (isMember === !!target.owner && from.id !== id && !linked.has(from.id)) found.set(from.id, { label: from.label, file: from.file, line: call.line });
+      }
+    }
+    return [...found.values()];
+  }
+
   private resolveCallSite(from: CallableEntry, call: CallSite): void {
     // 1. Virtual async/indirect bridges: events, jobs, MediatR
     if (call.kind === 'emits' && call.targetKey) {
@@ -342,12 +380,18 @@ class FlowGraph {
       return;
     }
 
+    if (isChainedCall(call)) {
+      this.addUnlinked(from, call);
+      return;
+    }
+
     // 2a. A call through a named import: the imported files first, never a project symbol for an external import
     const viaFiles = call.via ? this.viaFiles(from.record, call.via, call) : undefined;
     if (viaFiles) {
       const outcome = this.resolveVia(from, call, viaFiles);
       if (outcome === 'linked') return;
       if (outcome === 'blocked') {
+        if (from.record.imports.some((i) => i.specifier === call.via && i.kind === 'unresolved')) this.addUnlinked(from, call);
         if (call.boundary) {
           const vid = this.ensureVirtual(`ext:${call.boundary}:${call.callee}`, `${call.callee}()`, call.boundary);
           this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary });
@@ -359,11 +403,8 @@ class FlowGraph {
     // 2. Direct member call: resolve receiverType (local, inherited field, or static class name)
     if (call.receiver) {
       const ownerContainer = from.owner ? this.containersByFileAndName.get(`${from.file}#${from.owner}`) : undefined;
-      let receiverType = call.receiverType;
-      if (!receiverType) {
-        if (call.receiver === 'this') receiverType = from.owner;
-        else receiverType = this.resolveFieldType(ownerContainer, call.receiver) ?? cleanTypeName(call.receiver);
-      }
+      const statedType = call.receiverType ?? (call.receiver === 'this' ? from.owner : isOwnMember(call) ? this.resolveFieldType(ownerContainer, call.receiver) : undefined);
+      const receiverType = statedType ?? cleanTypeName(call.receiver);
 
       if (receiverType) {
         const targetContainer = this.findContainer(from.record, receiverType);
@@ -375,6 +416,8 @@ class FlowGraph {
           }
         }
       }
+
+      if (!statedType) this.addUnlinked(from, call);
 
       // Unresolved call that crosses an external boundary ([db], [http], [queue], [fs])
       if (call.boundary) {
@@ -399,6 +442,7 @@ class FlowGraph {
         this.addEdge({ from: from.id, to: target.id, kind: 'calls', callLine: call.line, boundary: call.boundary });
         return;
       }
+      if (!target) this.addUnlinked(from, call);
     }
     if (call.boundary) {
       const vid = this.ensureVirtual(`ext:${call.boundary}:${call.callee}`, `${call.callee}()`, call.boundary);
@@ -523,7 +567,8 @@ export function impact(map: CodeMap, symbolQuery: string, options: FlowOptions =
   const graph = new FlowGraph(map, options.includeTests === true);
   const rootIds = resolveRoots(graph, map, symbolQuery);
   const roots = rootIds.map((id) => graph.buildTree(id, 'upstream', depth, new Set()));
-  return withCoverage({ query: symbolQuery, direction: 'upstream', depth, roots }, map);
+  const possibleCallers = graph.possibleCallers(rootIds);
+  return withCoverage({ query: symbolQuery, direction: 'upstream', depth, roots, ...(possibleCallers.length ? { possibleCallers } : {}) }, map);
 }
 
 function formatNodeMeta(node: FlowNode): string {
@@ -541,29 +586,44 @@ function formatNodeMeta(node: FlowNode): string {
   return parts.length ? ` ${parts.join(' ')}` : '';
 }
 
-function renderFlowNode(node: FlowNode, direction: 'downstream' | 'upstream', indent: string, lines: string[]): void {
+function renderFlowNode(node: FlowNode, direction: 'downstream' | 'upstream', indent: string, lines: string[], levels: number): void {
   const arrow = node.edgeKind
     ? direction === 'downstream'
       ? `──${node.edgeKind}──▶ `
       : `◀──${node.edgeKind}── `
     : '';
   lines.push(`${indent}${arrow}${node.label}${formatNodeMeta(node)}`);
+  if (levels <= 0) return;
   for (const child of node.children) {
-    renderFlowNode(child, direction, `${indent}  `, lines);
+    renderFlowNode(child, direction, `${indent}  `, lines, levels - 1);
   }
 }
 
 /** The indented tree of a `flow` or `impact` result with `file:line` addresses and edge kinds, without the coverage line. */
-export function renderFlowTree(result: FlowResult): string {
+export function renderFlowTree(result: FlowResult, levels = result.depth): string {
   const lines: string[] = [];
   for (const root of result.roots) {
-    renderFlowNode(root, result.direction, '', lines);
+    renderFlowNode(root, result.direction, '', lines, levels);
   }
   return lines.join('\n');
 }
 
-/** Renders a `flow` or `impact` result: the tree, then one coverage line when files were unparsed or partial. */
-export function renderFlow(result: FlowResult): string {
-  const tree = renderFlowTree(result);
-  return result.coverage ? `${tree}\n${result.coverage}` : tree;
+const MAX_POSSIBLE_CALLERS = 6;
+
+/** What an `impact` tree cannot show, so that an empty or short one is not read as "nothing depends on this". */
+function callerNote(result: FlowResult): string | undefined {
+  if (result.direction !== 'upstream') return undefined;
+  const possible = result.possibleCallers ?? [];
+  if (possible.length) {
+    const shown = possible.slice(0, MAX_POSSIBLE_CALLERS).map((c) => `${c.label} (${c.file}:${c.line})`).join(', ');
+    const rest = possible.length > MAX_POSSIBLE_CALLERS ? `, +${possible.length - MAX_POSSIBLE_CALLERS} more` : '';
+    return `Possible callers (same name, the type they call it on is not known): ${shown}${rest}`;
+  }
+  if (result.roots.some((r) => r.children.length > 0 || r.entrypoints?.length)) return undefined;
+  return 'No callers found. Calls at the top level of a file, and test files unless included, are not listed; check with grep before you rely on this.';
+}
+
+/** Renders a `flow` or `impact` result: the tree down to `levels`, then what the tree does not show and the coverage line. */
+export function renderFlow(result: FlowResult, levels?: number): string {
+  return [renderFlowTree(result, levels), callerNote(result), result.coverage].filter((part) => part).join('\n');
 }

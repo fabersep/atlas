@@ -142,6 +142,7 @@
         "callee": { "type": "string" },
         "receiver": { "type": "string" },
         "receiverType": { "type": "string" },
+        "local": { "const": true },
         "method": { "type": "string" },
         "line": { "type": "integer", "minimum": 1 },
         "kind": { "enum": ["calls", "emits", "queues", "sends"] },

@@ -143,7 +143,7 @@ agy mcp add faber-atlas -- faber-atlas mcp
 | `brief` | Declaration skeletons (without bodies) and AST signals for named files |
 | `neighborhood` | Surrounding importers/imports within an optional token `budget` |
 | `flow` | Downstream call, `implements`, `@OnEvent`, `@OnJob`, and MediatR execution tree |
-| `impact` | Upstream callers and entrypoints reaching a symbol |
+| `impact` | Upstream callers and entrypoints reaching a symbol, and possible callers it cannot link |
 | `hubs` | Top files by centrality score and PageRank |
 | `health` | File/function line limits, nesting depth, duplicates, and import cycles |
 

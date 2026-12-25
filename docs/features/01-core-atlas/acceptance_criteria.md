@@ -88,6 +88,10 @@ last_updated: 2026-12-25
 | `AC-69` | `FR-04` | Edge Case | A TypeScript call through a package of the project itself keeps the name lookup; an external package links to nothing | `Verified` | `test/via.test.ts`, `01/AC-69` |
 | `AC-70` | `FR-04` | Edge Case | An alias of the nearest `tsconfig.json` leads to its file, also through a relative `extends` | `Verified` | `test/via.test.ts`, `01/AC-70` |
 | `AC-71` | `FR-04` | Edge Case | A Python import of a sibling package of the project keeps the name lookup | `Verified` | `test/via.test.ts`, `01/AC-71` |
+| `AC-72` | `FR-04` | Happy Path | A call on a typed parameter or local variable links to the method in TypeScript, Dart and C# | `Verified` | `test/linking.test.ts`, `01/AC-72` |
+| `AC-73` | `FR-04` | Edge Case | `impact` names possible callers and never shows a bare empty answer | `Verified` | `test/linking.test.ts`, `01/AC-73` |
+| `AC-74` | `FR-03` | Edge Case | MCP answers stay under the limit and say what they leave out | `Verified` | `test/linking.test.ts`, `01/AC-74` |
+| `AC-75` | `FR-02` | Edge Case | Search puts a class before the fields named like it | `Verified` | `test/linking.test.ts`, `01/AC-75` |
 | `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated; the golden files change only by `via`, `binds`, the `receiverType` of a static call on a named import and calls that `via` makes visible | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
 
 ---
@@ -464,3 +468,23 @@ last_updated: 2026-12-25
 - **GIVEN:** A package `shared` in another folder of the repository that is not above the importing file, a caller that imports a function and an object from it, and a file `stripe.py` inside a package next to a caller that imports the external `stripe`
 - **WHEN:** `impact` runs on the function and `flow` on the callers
 - **THEN:** `impact` lists the caller of the function; the method call on the object and the call of the external `stripe` link to nothing
+
+#### Scenario AC-72: A call on a typed parameter or local variable links to the method
+- **GIVEN:** TypeScript, Dart and C# functions that call a method on a typed parameter (also inside a closure), on a variable created with its constructor, on an annotated variable and on a loop variable; a local that hides a field; a name declared with two types; TypeScript parameters whose type is global or comes from a package while the project has a class of that name
+- **WHEN:** `impact` runs on the method
+- **THEN:** Every typed call is a caller; the hidden field, the name with two types, a member of another object, a name of another closure and the global or external types give no link
+
+#### Scenario AC-73: Impact names the callers it cannot link
+- **GIVEN:** A method that a function calls on a value of unknown type (`deps.store.save()`), a method nobody calls, and a function of the same name
+- **WHEN:** `impact` runs on each
+- **THEN:** The first answer lists the function as a possible caller with file and line, up to 6 and the number of further ones; the second says that no callers were found and what is not listed; the third does not list the call on an object
+
+#### Scenario AC-74: MCP answers stay under the limit
+- **GIVEN:** A project whose folder map, class flow and neighborhood are each larger than 6,000 tokens
+- **WHEN:** An agent calls `map`, `flow` and `neighborhood`
+- **THEN:** Each answer fits, the map keeps every top folder, the flow keeps the direct calls, and each says what was left out and how to ask for less; a small answer is unchanged
+
+#### Scenario AC-75: Search puts the class of the searched name first
+- **GIVEN:** A class `OrderService` and fields `orderService` that hold it
+- **WHEN:** `search` runs for `OrderService`
+- **THEN:** The class is the first match
