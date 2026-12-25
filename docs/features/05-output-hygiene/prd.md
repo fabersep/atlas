@@ -222,3 +222,4 @@ flowchart TD
 | 2026-12-15 | approval | FR-07 Antigravity PreToolUse hook & turn-start hygiene reminder | gemini-4-neon-medium | — | owner | private |
 | 2026-12-22 | approval | AC-31 (preview lists changes with `--details`, following `02/AC-29`) | claude-sonnet | — | owner | private |
 | 2026-12-24 | approval | FR-07, AC-34 (check commands only for Antigravity), AC-45, AC-46 | claude-sonnet | — | owner | private |
+| 2026-12-25 | approval | FR-02, AC-47 (a failing run is never shown as a Markdown outline) | claude-opus | — | owner, by merging the pull request | private |

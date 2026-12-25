@@ -206,7 +206,8 @@ def path_variants(path: str):
 
 
 def path_found(answer: str, path: str) -> bool:
-    return any(v in answer for v in path_variants(path))
+    """The path or a long enough end of it, as a whole: `price.tsx` is not `price.ts`."""
+    return any(re.search(r"(?<![\w.-])" + re.escape(v) + r"(?!\w)", answer) for v in path_variants(path))
 
 
 def symbol_found(answer: str, sym: str) -> bool:

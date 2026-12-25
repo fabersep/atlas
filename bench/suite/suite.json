@@ -1,10 +1,10 @@
 {
-  "suite_version": "1.1",
+  "suite_version": "2.0",
   "default_profile": "claude-code",
   "profiles": {
     "claude-code": {
       "engine": "claude-code",
-      "main": { "model": "sonnet", "effort": "low" },
+      "main": { "model": "haiku", "effort": "low" },
       "subagent": { "model": "haiku", "effort": "low" },
       "prices_usd_per_mtok": {
         "_source": "list prices as used by bench/summarize-claude-scout.py on 2026-11-28 (input, output); cache-neutral cost only, real cost comes from the CLI",

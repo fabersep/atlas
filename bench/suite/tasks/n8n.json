@@ -3,7 +3,8 @@
   "key_meta": {
     "written_by": "claude-opus-5-5 (Grep/Read on n8n@2.49.8, no Atlas), 2026-11-28",
     "checked_by": "agy gemini-4-neon-medium, 2026-11-28 (docs/reviews/2026-11-28-agy-atlas-bench-keys): 0 blockers, 7 findings applied (F-7 narrowed)",
-    "note": "Paths are repo-relative; an answer matches a path when it contains the path or any suffix of it with at least three segments. Symbols match as whole words, facts as case-insensitive patterns."
+    "note": "Paths are repo-relative; an answer matches a path when it contains the path or any suffix of it with at least three segments. Symbols match as whole words, facts as case-insensitive patterns.",
+    "changes": "Suite 2.0, 2026-12-25: a path the question itself names is `given_paths` and is not scored; the names of the functions around a call site are no longer required in the impact tasks, because an answer that cites the file and line is complete."
   },
   "tasks": [
     {
@@ -11,7 +12,8 @@
       "category": "a",
       "prompt": "In packages/cli/src/webhooks/webhook-request-sanitizer.ts, what does sanitizeWebhookRequest remove from an incoming webhook request, and how does it decide which cookies to remove (exact names versus prefixes)? Cite exact function names and line numbers.",
       "key": {
-        "paths": [
+        "paths": [],
+        "given_paths": [
           "packages/cli/src/webhooks/webhook-request-sanitizer.ts"
         ],
         "symbols": [
@@ -172,11 +174,7 @@
           "packages/cli/src/modules/mcp/tools/workflow-builder/update-workflow.tool.ts",
           "packages/cli/src/workflows/__tests__/error-workflow-id.test.ts"
         ],
-        "symbols": [
-          "executeErrorWorkflow",
-          "assertErrorWorkflowChangeAllowed",
-          "assertErrorWorkflowIsUsable"
-        ],
+        "symbols": [],
         "facts": []
       }
     },
@@ -192,8 +190,7 @@
           "packages/workflow/test/execution-context.test.ts"
         ],
         "symbols": [
-          "contextAllowedFor",
-          "executeErrorWorkflow"
+          "contextAllowedFor"
         ],
         "facts": [
           {

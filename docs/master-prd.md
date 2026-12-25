@@ -106,7 +106,7 @@ flowchart LR
 
 | Metric ID | Objective | Target / Signal | Measurement Method |
 | :--- | :--- | :--- | :--- |
-| **KPI-01** | Primary-model token & latency savings | >=30% primary token reduction on multi-file tasks | Controlled scout benchmark (`bench/results/`) |
+| **KPI-01** | Lower total cost of an assistant's work with Atlas | At least 10% lower total cost or tokens of all models than without Atlas, in both benchmark projects, with no loss of correctness | Task benchmark of `docs/features/04-bench-suite/prd.md` (setup C against A) |
 | **KPI-02** | Skeleton compression ratio | >=75% token reduction vs raw source on typical repos | `faber-atlas stats` (measured 83% on 848-file real app) |
 | **KPI-03** | Incremental rescan speed | <100 ms on unchanged ~800-file repo | `faber-atlas scan` / `stats` (measured 55 ms) |
 | **KPI-04** | Determinism & schema integrity | 100% passing unit, golden, and schema tests | `npm test` in CI |

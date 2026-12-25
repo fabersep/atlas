@@ -92,6 +92,9 @@ last_updated: 2026-12-25
 | `AC-73` | `FR-04` | Edge Case | `impact` names possible callers and never shows a bare empty answer | `Verified` | `test/linking.test.ts`, `01/AC-73` |
 | `AC-74` | `FR-03` | Edge Case | MCP answers stay under the limit and say what they leave out | `Verified` | `test/linking.test.ts`, `01/AC-74` |
 | `AC-75` | `FR-02` | Edge Case | Search puts a class before the fields named like it | `Verified` | `test/linking.test.ts`, `01/AC-75` |
+| `AC-76` | `FR-02` | Happy Path | Search answers a whole question by its telling words | `Verified` | `test/search.test.ts`, `01/AC-76` |
+| `AC-77` | `FR-02` | Edge Case | Search matches other forms of a word, not a short word inside a longer one | `Verified` | `test/search.test.ts`, `01/AC-77` |
+| `AC-78` | `FR-02` | Edge Case | One file does not fill the search answer | `Verified` | `test/search.test.ts`, `01/AC-78` |
 | `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated; the golden files change only by `via`, `binds`, the `receiverType` of a static call on a named import and calls that `via` makes visible | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
 
 ---
@@ -488,3 +491,18 @@ last_updated: 2026-12-25
 - **GIVEN:** A class `OrderService` and fields `orderService` that hold it
 - **WHEN:** `search` runs for `OrderService`
 - **THEN:** The class is the first match
+
+#### Scenario AC-76: Search answers a whole question
+- **GIVEN:** A migration with a long call chain whose comments hold common words, and a class that removes expired sessions
+- **WHEN:** `search` runs for a full sentence about removing expired sessions
+- **THEN:** The class comes first and the migration is not next to it
+
+#### Scenario AC-77: Search matches forms of a word
+- **GIVEN:** A method `removeExpired`, a function `openDialog` and a function `writeLog`
+- **WHEN:** `search` runs for `expire removing` and for `write log`
+- **THEN:** The first finds `removeExpired`, and the second does not list `openDialog`
+
+#### Scenario AC-78: One file does not fill the answer
+- **GIVEN:** A class with nine methods named like the query and another file that also matches
+- **WHEN:** `search` runs with room for five matches
+- **THEN:** The other file is among them; when no other file is left, the remaining places go to the class

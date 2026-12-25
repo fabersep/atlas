@@ -2,7 +2,9 @@
 
 All measurements below were run on real open-source and production repositories. Every table in sections 1 to 5 counts **total** tokens, wall time, and accuracy across the full session — including any Scout subagent costs.
 
-**Key takeaway:** Atlas delivers the largest token and cost savings on **multi-turn sessions and multi-layer codebases**, where structural lookup (`search`, `flow`, `impact`) and enrich hooks replace repeated `Grep` + full-file `Read` loops. In Claude Code, adding a cheap Scout subagent lowered total cost by `17%` (n8n) and `37%` (Outline and a private app), at the trade-off of `1.4×` to `2×` the wall time while the main model waits. All numbers come from the versions named in each section. On tiny repos or single-file edits, plain `Grep` is already fast and gains are smaller.
+How Atlas is benchmarked, and what a result may be used for, is fixed in the [benchmark spec](features/04-bench-suite/prd.md). The sections below come from the studies it lists as closed.
+
+**Key takeaway:** Atlas delivers the largest token and cost savings on **multi-turn sessions and multi-layer codebases**, where structural lookup (`search`, `flow`, `impact`) and enrich hooks replace repeated `Grep` + full-file `Read` loops. In Claude Code, adding a cheap Scout subagent lowered total cost by `17%` (n8n) and `37%` (Outline and a private app), at the trade-off of `1.4×` to `2×` the wall time while the main model waits. All numbers come from the versions named in each section, from one or two runs of small, now closed studies; on n8n a cheap subagent without Atlas saved almost as much (section 4). On tiny repos or single-file edits, plain `Grep` is already fast and gains are smaller.
 
 ---
 
