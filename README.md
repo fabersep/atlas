@@ -1,4 +1,4 @@
-# FaberSEP Atlas
+<h1><img src="docs/assets/logo.svg" alt="" width="28" height="28" align="absmiddle"> FaberSEP Atlas</h1>
 
 [![npm](https://img.shields.io/npm/v/@fabersep/atlas.svg)](https://www.npmjs.com/package/@fabersep/atlas)
 [![Tests](https://github.com/fabersep/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/fabersep/atlas/actions/workflows/ci.yml)
@@ -85,8 +85,9 @@ You keep working as before. This happens in the background:
 - **Claude Code**, six questions in one session on [Immich](https://github.com/immich-app/immich): 19% lower cost, 21% less time, 1 file read instead of 9, all answers correct with and without Atlas.
 - **Antigravity**, four tasks in one session on two production apps: 21% to 46% fewer tokens.
 - **With the Scout** in Claude Code: 17% lower cost on [n8n](https://github.com/n8n-io/n8n) and 37% lower in an earlier test, but the work took about 1.4 to 2 times as long. With an already cheap main model, the Scout used more tokens in total.
+- **Long logs**, on this project's own test suite: a passing run of 64 KB became one line, and a failing run of 70 KB became a 1.1 KB preview with the first errors and the totals.
 
-These are small tests with earlier versions, so expect different numbers on your code. [Every table, setup and raw result](docs/benchmarks.md)
+The assistant tests are small and used earlier versions, so expect different numbers on your code. [Every table, setup and raw result](docs/benchmarks.md)
 
 ## Everyday commands
 

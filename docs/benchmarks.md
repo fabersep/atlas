@@ -1,6 +1,6 @@
 # FaberSEP Atlas — Benchmarks
 
-All measurements below were run on real open-source and production repositories. Every table counts **total** tokens, wall time, and accuracy across the full session — including any Scout subagent costs.
+All measurements below were run on real open-source and production repositories. Every table in sections 1 to 5 counts **total** tokens, wall time, and accuracy across the full session — including any Scout subagent costs.
 
 **Key takeaway:** Atlas delivers the largest token and cost savings on **multi-turn sessions and multi-layer codebases**, where structural lookup (`search`, `flow`, `impact`) and enrich hooks replace repeated `Grep` + full-file `Read` loops. In Claude Code, adding a cheap Scout subagent lowered total cost by `17%` (n8n) and `37%` (Outline and a private app), at the trade-off of `1.4×` to `2×` the wall time while the main model waits. All numbers come from the versions named in each section. On tiny repos or single-file edits, plain `Grep` is already fast and gains are smaller.
 
@@ -92,6 +92,22 @@ Suite harness: [bench/suite/README.md](../bench/suite/README.md).
   - Zero-LLM AST signals: 531 entrypoints, 221 thrown exceptions, 7 role tags.
   - Primary model (`gemini-4-hydrogen-low`) + Scout (`gemini-3.8-flash-low`) across 4 tasks: primary tokens **119,415 → 76,757 (-35.7%)**, primary latency **61.8 s → 31.5 s (-49.0%)**, accuracy **3/4 → 4/4**.
   - Raw tables: [Phase 1 summary](../bench/results/immich-server-7b27863-phase1-scout/SUMMARY.md) · [Phase 2 summary](../bench/results/immich-server-7b27863-phase2-flow-scout/SUMMARY.md).
+
+---
+
+## 7. Output Hygiene (log saver)
+
+Measured 2026-12-25 on this repository (315 tests, `node --test`, Node.js 22), one run each, no model involved. The passing run used 0.3.3; the failing runs used the build that adds `05/AC-47`. The errors were put in on purpose. The last column is what `faber-atlas hygiene run` prints to the assistant; the full output is saved on disk.
+
+| Run | Full output | Shown to the assistant |
+| :--- | ---: | ---: |
+| `npm test`, all tests pass | 1,596 lines, 64.0 KB | **1 line, 0.2 KB** |
+| `npm test`, 10 of 315 tests fail | 1,748 lines, 70.3 KB | **31 lines, 1.1 KB** |
+| `tsc` with 26 KB of type errors | 242 lines, 25.9 KB | **31 lines, 3.5 KB** |
+
+- **Limit:** the preview shows the first 10 matching error lines, here 2 of the 10 failed tests. The assistant reads the rest from the saved log, which costs tokens again.
+- **Small output gains nothing:** up to 40 lines and 4 KB it is printed unchanged.
+- This is the size of one command's output, not the cost of a whole session.
 
 To measure compression, scan latency, and Output Hygiene savings on your own repository, run:
 

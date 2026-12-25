@@ -155,6 +155,20 @@ test('05/AC-07: a large failure shows matching error lines and a 10-line tail', 
   assert.ok(r.stdout.includes('--- last 10 lines ---\nok 391\n'));
 });
 
+test('05/AC-47: a failing TAP run shows its failed tests, not an outline of its # lines', () => {
+  const p = project();
+  const r = gen(p, `for (let i = 1; i <= 300; i++) {
+    console.log('# Subtest: reports error ' + i);
+    console.log((i === 210 ? 'not ok ' : 'ok ') + i + ' - reports error ' + i);
+    if (i <= 20) console.log('\\u2714 rejects a failed login ' + i);
+  }
+  process.exitCode = 1;`);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^FAIL \(OFFLOADED\) \| exit=1 \| kind=text/);
+  assert.ok(r.stdout.includes('--- matching error lines (first 1) ---\nL440: not ok 210 - reports error 210\n'));
+  assert.ok(!r.stdout.includes('markdown outline'));
+});
+
 test('05/AC-08: large JSON on stdout gets a shape and sample card, stderr warnings still saved', () => {
   const p = project();
   const r = gen(p, `console.error('DeprecationWarning: old api'); console.error('  use the new one');
