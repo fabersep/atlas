@@ -8,12 +8,13 @@ import { PACKS } from '../../packs/index.js';
 import { rankHubs } from '../graph/topology.js';
 import { checkLimits, health } from '../health/health.js';
 import { recordMcpMetric } from '../metrics/log.js';
+import { cutAnswer, fitFlow, fitMap, MAX_ANSWER_TOKENS } from './fit.js';
 import { isHomeOrFsRoot, projectRootFrom } from '../projectRoot.js';
 import type { CodeMap, Topology } from '../model.js';
 import { readCodeMap, readTopology } from '../outputs.js';
-import { flow, impact, renderFlow } from '../queries/flow.js';
+import { flow, impact } from '../queries/flow.js';
 import { investigate, renderInvestigate } from '../queries/investigate.js';
-import { renderMap, type ZoomLevel } from '../queries/map.js';
+import type { ZoomLevel } from '../queries/map.js';
 import { neighborhood } from '../queries/neighborhood.js';
 import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
@@ -420,7 +421,7 @@ export class McpHandler {
         case 'map': {
           const z = (asNumber(args.zoom) ?? 1) as ZoomLevel;
           if (z !== 0 && z !== 1 && z !== 2) throw new Error('zoom must be 0, 1, or 2.');
-          text = renderMap(map, {
+          text = fitMap(map, {
             folder: typeof args.folder === 'string' ? args.folder : undefined,
             zoom: z,
             includeTests: args.includeTests === true,
@@ -433,25 +434,26 @@ export class McpHandler {
         }
         case 'brief': {
           const files = asStringArray(args.files, 'files');
-          text = briefsText(map, files);
+          text = cutAnswer(briefsText(map, files), 'ask for fewer files');
           break;
         }
         case 'neighborhood': {
           const files = asStringArray(args.files, 'files');
           const result = neighborhood(map, topology, files, { budget: asNumber(args.budget) });
-          text = args.list === true ? neighborhoodList(result) : neighborhoodText(result);
+          const budget = asNumber(args.budget) ?? 0;
+          text = cutAnswer(args.list === true ? neighborhoodList(result) : neighborhoodText(result), 'pass list=true for the paths only', Math.max(budget, MAX_ANSWER_TOKENS));
           break;
         }
         case 'flow': {
           if (typeof args.symbol !== 'string' || !args.symbol.trim()) throw new Error('symbol is required.');
           const result = flow(map, args.symbol, { depth: asNumber(args.depth), includeTests: args.includeTests === true });
-          text = renderFlow(result);
+          text = fitFlow(result);
           break;
         }
         case 'impact': {
           if (typeof args.symbol !== 'string' || !args.symbol.trim()) throw new Error('symbol is required.');
           const result = impact(map, args.symbol, { depth: asNumber(args.depth), includeTests: args.includeTests === true });
-          text = renderFlow(result);
+          text = fitFlow(result);
           break;
         }
         case 'hubs': {
@@ -469,7 +471,7 @@ export class McpHandler {
             minDuplicateLines: asNumber(args.minDuplicateLines),
           });
           const report = health(map, topology, root, limits, PACKS);
-          text = JSON.stringify(report, null, 2);
+          text = cutAnswer(JSON.stringify(report, null, 2), 'raise the limits to see the worst cases only');
           break;
         }
         default:

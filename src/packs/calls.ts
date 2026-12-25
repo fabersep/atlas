@@ -1,3 +1,4 @@
+import type { Node } from 'web-tree-sitter';
 import type { CallSite, ExternalBoundary, SymbolNode } from '../model.js';
 
 /** Shared helpers for static call & wiring extraction across TypeScript, C#, and Dart packs. */
@@ -66,6 +67,17 @@ export function isNoiseCall(receiver: string | undefined, receiverType: string |
   return false;
 }
 
+/**
+ * A method called on the result of another call (`ref.read(x).saveName()`): the type is unknown, so it only counts as
+ * a possible caller. One-word names are left out, they are mostly builders and chains (`z.string().min()`).
+ */
+export function chainedCall(inner: string, method: string, line: number): CallSite | undefined {
+  return /[a-z0-9][A-Z]|_/.test(method) && !COLLECTION_METHODS.has(method) ? { callee: `${inner}().${method}`, method, line, kind: 'calls' } : undefined;
+}
+
+/** Whether a call site came from `chainedCall`; Python's `super().run` states its type. */
+export const isChainedCall = (call: CallSite): boolean => !call.receiver && !call.receiverType && call.callee.includes('().');
+
 const DB_RX = /(db|database|prisma|kysely|knex|sequelize|mongoose|entityManager|dataSource|queryRunner|dbContext|sqlConnection|redis)$/i;
 const DB_METHODS = new Set(['query', 'execute', 'selectFrom', 'insertInto', 'updateTable', 'deleteFrom', 'saveChanges', 'saveChangesAsync', 'transaction']);
 const HTTP_RX = /(^|[\._])(http|axios|fetch|httpClient|got|superagent|undici|restClient|apiClient)$/i;
@@ -105,6 +117,30 @@ export function dedupeCalls(calls: CallSite[]): CallSite[] {
     out.push(c);
   }
   return out;
+}
+
+/** The parameters and local variables of one callable: their class when the code states it, else `undefined`. */
+export type LocalTypes = Map<string, string | undefined>;
+
+/**
+ * Collects the names one callable declares, nested closures included. `declared` reads the names a node declares with
+ * the type text next to them. A name declared twice with different types has no known type.
+ */
+export function localTypes(root: Node, start: number, end: number, declared: (node: Node) => Array<[name: string | undefined, type: string | undefined]>): LocalTypes {
+  const types: LocalTypes = new Map();
+  const walk = (node: Node): void => {
+    if (node.endIndex <= start || node.startIndex >= end) return;
+    if (node.startIndex >= start && node.endIndex <= end) {
+      for (const [name, raw] of declared(node)) {
+        if (!name) continue;
+        const type = cleanTypeName(raw);
+        types.set(name, types.has(name) && types.get(name) !== type ? undefined : type);
+      }
+    }
+    for (const c of node.children) if (c) walk(c);
+  };
+  walk(root);
+  return types;
 }
 
 /** Builds a field-name -> simple-type map for a class/container's declared fields. */

@@ -201,9 +201,11 @@
                 {
                   "callee": "res.status",
                   "receiver": "res",
+                  "receiverType": "Response",
                   "method": "status",
                   "line": 11,
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": "express"
                 }
               ]
             },
@@ -221,9 +223,11 @@
                 {
                   "callee": "res.status",
                   "receiver": "res",
+                  "receiverType": "Response",
                   "method": "status",
                   "line": 15,
-                  "kind": "calls"
+                  "kind": "calls",
+                  "via": "express"
                 }
               ]
             }
@@ -1395,9 +1399,11 @@
             {
               "callee": "controller.show",
               "receiver": "controller",
+              "receiverType": "OrderController",
               "method": "show",
               "line": 8,
-              "kind": "calls"
+              "kind": "calls",
+              "via": "../controllers/OrderController"
             },
             {
               "callee": "router.post",
@@ -1409,9 +1415,11 @@
             {
               "callee": "controller.create",
               "receiver": "controller",
+              "receiverType": "OrderController",
               "method": "create",
               "line": 9,
-              "kind": "calls"
+              "kind": "calls",
+              "via": "../controllers/OrderController"
             }
           ]
         }

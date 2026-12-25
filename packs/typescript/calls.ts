@@ -1,6 +1,6 @@
 import type { Node } from 'web-tree-sitter';
 import type { CallKind, CallSite } from '../../src/model.js';
-import { cleanTypeName, dedupeCalls, detectBoundary, isNoiseCall } from '../../src/packs/calls.js';
+import { chainedCall, cleanTypeName, dedupeCalls, detectBoundary, isNoiseCall, localTypes, type LocalTypes } from '../../src/packs/calls.js';
 import { CONTAINER_KINDS, FUNCTION_KINDS, type Declared } from '../../src/packs/symbols.js';
 
 /** Static call and async/indirect wiring extraction for TypeScript/JavaScript. */
@@ -117,6 +117,24 @@ function enclosingContainer(item: Declared, containers: Declared[]): Declared | 
   return best;
 }
 
+/** The class in `Container.get(Store)` or `moduleRef.get(Store)`. */
+function containerClass(call: Node): string | undefined {
+  const args = call.childForFieldName('arguments')?.namedChildren ?? [];
+  const isGet = call.childForFieldName('function')?.childForFieldName('property')?.text === 'get';
+  return isGet && args[0]?.type === 'identifier' && /^[A-Z]/.test(args[0].text) ? args[0].text : undefined;
+}
+
+/** Parameters, `const s: Store = ...` and `const s = new Store()`. */
+function declaredNames(node: Node): Array<[string | undefined, string | undefined]> {
+  const isParameter = node.type === 'required_parameter' || node.type === 'optional_parameter';
+  if (!isParameter && node.type !== 'variable_declarator') return [];
+  const name = node.childForFieldName(isParameter ? 'pattern' : 'name');
+  if (name?.type !== 'identifier') return [];
+  const value = node.childForFieldName('value');
+  const type = node.childForFieldName('type')?.text.replace(/^:\s*/, '');
+  return [[name.text, type ?? (value?.type === 'new_expression' ? value.childForFieldName('constructor')?.text : undefined)]];
+}
+
 function extractCallsInRange(
   root: Node,
   start: number,
@@ -124,6 +142,8 @@ function extractCallsInRange(
   ownerName: string | undefined,
   fieldTypes: Map<string, string>,
   imported: Map<string, ImportedName>,
+  locals: LocalTypes,
+  ownTypes: Set<string>,
 ): CallSite[] {
   const sites: CallSite[] = [];
   const walk = (node: Node): void => {
@@ -150,10 +170,22 @@ function extractCallsInRange(
             isThisMember = true;
           } else if (obj.type === 'identifier') {
             receiver = obj.text;
-            receiverType = fieldTypes.get(receiver);
+            const local = locals.get(receiver);
+            // Any other type is a global one (`Request`) or renamed by its import: a project class of that name may be another.
+            if (!locals.has(receiver)) receiverType = fieldTypes.get(receiver);
+            else if (local && (ownTypes.has(local) || imported.has(local))) receiverType = local;
           } else if (obj.type === 'member_expression') {
             receiver = obj.childForFieldName('property')?.text;
             callee = `${obj.text}.${method}`;
+          }
+
+          // `Container.get(Store).save()`: the container returns an instance of the class it is asked for.
+          const asked = obj.type === 'call_expression' ? containerClass(obj) : undefined;
+          if (asked && imported.has(asked)) {
+            sites.push({ callee: `${asked}.${method}`, receiver: asked, receiverType: asked, method, line, kind: 'calls', via: imported.get(asked)!.specifier });
+          } else if (obj.type === 'call_expression') {
+            const site = chainedCall(obj.childForFieldName('function')?.childForFieldName('property')?.text ?? '', method, line);
+            if (site) sites.push(site);
           }
 
           if (receiver && !isNoiseCall(receiver, receiverType, method, isThisMember)) {
@@ -173,10 +205,12 @@ function extractCallsInRange(
               if (key) { kind = 'queues'; targetKey = key; }
             }
             const boundary = detectBoundary(kind, receiver, receiverType, method);
-            const source = kind === 'calls' && obj.type === 'identifier' && !receiverType ? imported.get(receiver) : undefined;
+            const isLocal = obj.type === 'identifier' && locals.has(receiver);
+            const importedName = isLocal ? receiverType : receiverType ? undefined : receiver;
+            const source = kind === 'calls' && obj.type === 'identifier' && importedName ? imported.get(importedName) : undefined;
             const via = source?.specifier;
             // A named import is a class or value, never a module: the graph must not look for a top-level function in it.
-            if (source && !source.isNamespace) receiverType = receiver;
+            if (source && !source.isNamespace) receiverType = importedName;
             sites.push({
               callee,
               receiver,
@@ -217,11 +251,12 @@ export function withTypeScriptCalls(items: Declared[], root: Node): Declared[] {
   const containers = items.filter((d) => CONTAINER_KINDS.has(d.kind));
   const fieldTypeMaps = buildOwnerFieldTypes(items, root);
   const imported = importedNames(root);
+  const ownTypes = new Set(containers.map((c) => c.name));
   return items.map((item) => {
     if (!FUNCTION_KINDS.has(item.kind)) return item;
     const owner = enclosingContainer(item, containers);
     const fieldTypes = owner ? (fieldTypeMaps.get(`${owner.start}:${owner.end}`) ?? new Map()) : new Map();
-    const calls = extractCallsInRange(root, item.start, item.end, owner?.name, fieldTypes, imported);
+    const calls = extractCallsInRange(root, item.start, item.end, owner?.name, fieldTypes, imported, localTypes(root, item.start, item.end, declaredNames), ownTypes);
     return calls.length ? { ...item, calls } : item;
   });
 }
