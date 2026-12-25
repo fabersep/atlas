@@ -54,6 +54,10 @@ interface SimpleCommand {
 /** Words that may stand before a command inside a loop or condition. */
 const KEYWORDS = new Set(['do', 'then', 'else', 'if', 'while', 'until', '!', '{', 'time']);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+/** Stands for an option whose text only the shell knows; `readSearch` knows no such option. */
+const UNKNOWN_OPTION = '--?';
+/** A longer value is no path or name; the limit keeps `A=$A$A` from growing without end. */
+const MAX_VALUE_CHARS = 4096;
 /** Longer commands are scripts; reading stops there, so the hook's work stays bounded. */
 const MAX_COMMAND_CHARS = 20_000;
 
@@ -85,19 +89,37 @@ function simpleCommands(text: string, userHome: string): SimpleCommand[] {
   let word = '';
   let inWord = false;
   let known = true;
+  /** How many characters of the word came before its first quote. */
+  let plainChars = Infinity;
+  /** The assignments of the command being read; `undefined` for a value only the shell knows. */
+  let assigned: Array<[name: string, value: string | undefined]> = [];
   let quote: '"' | "'" | null = null;
   const endWord = () => {
-    const assigned = ASSIGNMENT.exec(word)?.[0].slice(0, -1);
-    if (assigned && known) vars.set(assigned, word.slice(assigned.length + 1));
-    else if (assigned) vars.delete(assigned);
-    if (words.length === 1 && words[0] === 'for') vars.delete(word);
-    if (inWord) words.push(known || assigned ? word : null);
+    const name = ASSIGNMENT.exec(word)?.[0] ?? '';
+    // `A=x` assigns only before the command name and with an unquoted `A=`; elsewhere it is an argument.
+    if (name && name.length <= plainChars && words.every((w) => w !== null && (KEYWORDS.has(w) || w === 'export' || ASSIGNMENT.test(w)))) {
+      assigned.push([name.slice(0, -1), known ? word.slice(name.length) : undefined]);
+      words.push(name);
+    } else if (inWord) {
+      if (words.length === 1 && words[0] === 'for') vars.delete(word);
+      // An option the shell completes (`--file=$F`) is not understood; any other word may still be a path.
+      words.push(known ? word : word.startsWith('-') ? UNKNOWN_OPTION : null);
+    }
     word = '';
     inWord = false;
     known = true;
+    plainChars = Infinity;
   };
   const endCommand = (nextPiped: boolean) => {
     endWord();
+    // Before a command (`A=x grep ...`) an assignment holds for that command only.
+    if (words.length === assigned.length + words.filter((w) => w === 'export' || KEYWORDS.has(w ?? '')).length) {
+      for (const [name, value] of assigned) {
+        if (value === undefined || value.length > MAX_VALUE_CHARS) vars.delete(name);
+        else vars.set(name, value);
+      }
+    }
+    assigned = [];
     // Nothing between two operators (`|&`, a pipe at the end of a line): the pipe still feeds the next command.
     if (words.length) {
       done.push({ words, piped });
@@ -141,6 +163,7 @@ function simpleCommands(text: string, userHome: string): SimpleCommand[] {
     } else if (c === '"' || c === "'") {
       quote = c;
       inWord = true;
+      plainChars = Math.min(plainChars, word.length);
     } else if (c === '\\') {
       i++;
       if (next !== '\n' && next !== undefined) {
@@ -166,8 +189,12 @@ function simpleCommands(text: string, userHome: string): SimpleCommand[] {
         inWord = false;
       }
       endWord();
-      while (command[i + 1] === '>' || command[i + 1] === '&' || command[i + 1] === ' ') i++;
-      while (i + 1 < command.length && !/[\s|;&<>()`]/.test(command[i + 1])) i++;
+      while (i + 1 < command.length && '>& \t'.includes(command[i + 1])) i++;
+      for (let q = ''; i + 1 < command.length && (q || !/[\s|;&<>()`]/.test(command[i + 1])); i++) {
+        const t = command[i + 1];
+        if (q) q = t === q ? '' : q;
+        else if (t === '"' || t === "'") q = t;
+      }
     } else if (c === '|' || c === ';' || c === '&' || c === '\n') {
       const double = next === c && (c === '|' || c === '&');
       endCommand(c === '|' && !double);

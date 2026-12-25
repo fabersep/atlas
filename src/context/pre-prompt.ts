@@ -4,6 +4,7 @@ import path from 'node:path';
 import { HYGIENE_BLOCK_START, HYGIENE_HOOK_REMINDER } from '../hygiene/assets.js';
 import { claudeRulesPath } from '../init/init.js';
 import { renderSearch, search } from '../queries/search.js';
+import { GENERATOR_VERSION, OUTPUT_FILES } from '../version.js';
 import { startBackgroundScan, type StartScan } from './background-scan.js';
 import { readStored } from './fresh-index.js';
 import { hookProjectRoot } from './pre-grep.js';
@@ -43,9 +44,12 @@ export async function prePromptEnrich(
     const hasHygiene = fs.existsSync(rulesFile) && fs.readFileSync(rulesFile, 'utf8').includes(HYGIENE_BLOCK_START);
 
     const query = extractPromptKeywords(prompt);
-    const stored = readStored(path.join(root, '.faber-atlas'));
-    // A first scan can outlast the hook's timeout, so it runs in the background for the next prompt (02/AC-33).
-    if (!stored) (options.startScan ?? startBackgroundScan)(root);
+    const out = path.join(root, '.faber-atlas');
+    // The index of a large project takes long to read: a prompt without keywords only checks that there is one.
+    const stored = query ? readStored(out) : undefined;
+    const isUsable = query ? stored?.generatorVersion === GENERATOR_VERSION : fs.existsSync(path.join(out, OUTPUT_FILES.codeMap));
+    // A full scan can outlast the hook's timeout, so it runs in the background for the next prompt (02/AC-42).
+    if (!isUsable) (options.startScan ?? startBackgroundScan)(root);
     const result = query && stored ? search(stored, query, { limit: 6, specs: false }) : null;
     if (!result || result.hits.length === 0) {
       if (!hasHygiene) return '{}';

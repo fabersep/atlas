@@ -37,9 +37,10 @@ export function fitMap(map: CodeMap, options: MapOptions): string {
   const text = renderMap(map, options);
   if (fits(text, MAX_ANSWER_TOKENS)) return text;
   const advice = 'pass folder to see one part in full';
+  let less = text;
   for (let depth = Math.min(options.depth ?? 6, 6) - 1; depth >= 0; depth--) {
-    const less = renderMap(map, { ...options, depth });
+    less = renderMap(map, { ...options, depth });
     if (fits(less, MAX_ANSWER_TOKENS)) return `${less}\n(deeper folders left out to keep the answer short; ${advice})`;
   }
-  return cutAnswer(text, advice);
+  return cutAnswer(less, advice);
 }

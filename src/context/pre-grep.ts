@@ -115,7 +115,7 @@ function answers(hit: SearchHit, name: string, totalMatches: number): boolean {
 export async function preGrepEnrich(
   input: PreToolUseInput,
   userHome = os.homedir(),
-  { tool, loadIndex = hookIndex }: { tool?: SearchTool; loadIndex?: (root: string) => Promise<HookIndex | undefined> } = {},
+  { tool, loadIndex = hookIndex }: { tool?: SearchTool; loadIndex?: (root: string, options: { readOnly: boolean }) => Promise<HookIndex | undefined> } = {},
 ): Promise<string> {
   try {
     const searches = searchesOf(input, userHome, tool).map((s) => ({ ...s, names: searchedNames(s.pattern) })).filter((s) => s.names.length > 0);
@@ -125,7 +125,8 @@ export async function preGrepEnrich(
     if (!root) return '{}';
     const names = [...new Set(searches.filter((s, i) => i === 0 || hookProjectRoot(s.folder, userHome) === root).flatMap((s) => s.names))].slice(0, MAX_NAMES);
 
-    const index = await loadIndex(root);
+    const isOwn = root === hookProjectRoot(input.cwd, userHome);
+    const index = await loadIndex(root, { readOnly: !isOwn });
     if (!index) return '{}';
     const perName = names.length === 1 ? 4 : 2;
     const hits = new Map<string, SearchHit>();
@@ -142,7 +143,7 @@ export async function preGrepEnrich(
 
     const additionalContext = [
       renderSearch({ query: names.join(' | '), totalMatches: hits.size, hits: shown, coverage }),
-      ...(root === hookProjectRoot(input.cwd, userHome) ? [] : [`Project of these matches: ${root}`]),
+      ...(isOwn ? [] : [`Project of these matches: ${root}`]),
       ...(index.stale > 0
         ? [`Note: the Atlas index may be old (${index.stale} file${index.stale === 1 ? '' : 's'} changed since the last scan); run "faber-atlas scan" to refresh it.`]
         : []),

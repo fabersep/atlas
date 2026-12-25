@@ -95,6 +95,12 @@ function normKey(key: string): string {
   return target.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 }
 
+/** Whether the receiver can be a field of the calling class: `store.save()` or `this.store.save()`, not `deps.store.save()`. */
+function isOwnMember(call: CallSite): boolean {
+  const path = call.callee.replace(/\s+/g, '').split('.');
+  return !call.local && (path.length <= 2 || (path.length === 3 && /^(?:this|self|cls|base|super)$/.test(path[0])));
+}
+
 function simpleType(ref: string): string {
   return ref.replace(/<.*$/s, '').split('.').pop()!.trim();
 }
@@ -397,7 +403,7 @@ class FlowGraph {
     // 2. Direct member call: resolve receiverType (local, inherited field, or static class name)
     if (call.receiver) {
       const ownerContainer = from.owner ? this.containersByFileAndName.get(`${from.file}#${from.owner}`) : undefined;
-      const statedType = call.receiverType ?? (call.receiver === 'this' ? from.owner : this.resolveFieldType(ownerContainer, call.receiver));
+      const statedType = call.receiverType ?? (call.receiver === 'this' ? from.owner : isOwnMember(call) ? this.resolveFieldType(ownerContainer, call.receiver) : undefined);
       const receiverType = statedType ?? cleanTypeName(call.receiver);
 
       if (receiverType) {

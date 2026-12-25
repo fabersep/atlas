@@ -1,6 +1,6 @@
 import type { Node } from 'web-tree-sitter';
 import type { CallSite } from '../../src/model.js';
-import { chainedCall, cleanTypeName, dedupeCalls, detectBoundary, isNoiseCall, localTypes, type LocalTypes } from '../../src/packs/calls.js';
+import { chainedCall, cleanTypeName, dedupeCalls, detectBoundary, isNoiseCall, LocalTypes, type DeclaredNames } from '../../src/packs/calls.js';
 import { CONTAINER_KINDS, FUNCTION_KINDS, type Declared } from '../../src/packs/symbols.js';
 
 /** Static call extraction for Dart/Flutter. */
@@ -45,12 +45,14 @@ function isCallSelector(selector: Node): boolean {
   return selector.namedChildren.some((c) => c?.type === 'argument_part');
 }
 
+const CLOSURES = new Set(['function_expression', 'local_function_declaration']);
 const DECLARING = new Set(['formal_parameter', 'initialized_variable_definition', 'for_loop_parts']);
 
 /** Parameters, `Store s = ...`, `for (final Store s in ...)` and `final s = Store()`, whose call starts with a capital. */
-function declaredNames(node: Node): Array<[string | undefined, string | undefined]> {
+function declaredNames(node: Node): DeclaredNames {
   if (!DECLARING.has(node.type)) return [];
-  const name = node.childForFieldName('name')?.text;
+  // `(a) => ...`: a parameter without a type has no name field.
+  const name = (node.childForFieldName('name') ?? node.namedChildren.find((c) => c?.type === 'identifier'))?.text;
   const type = node.namedChildren.find((c) => c?.type === 'type_identifier')?.text;
   if (type) return [[name, type]];
   const value = node.namedChildren.filter((_, i) => node.fieldNameForNamedChild(i) === 'value');
@@ -92,6 +94,7 @@ function extractCallsInRange(
             let receiver: string;
             let receiverType: string | undefined;
             let isThisMember = false;
+            let isLocal = false;
             if (chain[0] === 'this' && chain.length === 2) {
               receiver = 'this';
               receiverType = ownerName;
@@ -102,7 +105,10 @@ function extractCallsInRange(
               isThisMember = true;
             } else {
               receiver = chain[chain.length - 2];
-              receiverType = chain.length === 2 && locals.has(receiver) ? locals.get(receiver) : fieldTypes.get(receiver);
+              // `a.store.save()` calls a member of `a`, not the field `store` of this class.
+              const local = chain.length === 2 ? locals.at(receiver, head.startIndex) : undefined;
+              receiverType = local ? local.type : chain.length === 2 ? fieldTypes.get(receiver) : undefined;
+              isLocal = !!local;
               isThisMember = receiver.startsWith('_') || receiverType !== undefined;
             }
             if (!isNoiseCall(receiver, receiverType, method, isThisMember)) {
@@ -111,6 +117,7 @@ function extractCallsInRange(
                 callee: chain.join('.'),
                 receiver,
                 ...(receiverType ? { receiverType } : {}),
+                ...(isLocal && !receiverType ? { local: true as const } : {}),
                 method,
                 line,
                 kind: 'calls',
@@ -150,7 +157,7 @@ export function withDartCalls(items: Declared[], root: Node): Declared[] {
     if (!FUNCTION_KINDS.has(item.kind)) return item;
     const owner = enclosingContainer(item, containers);
     const fieldTypes = owner ? (fieldTypeMaps.get(`${owner.start}:${owner.end}`) ?? new Map()) : new Map();
-    const calls = extractCallsInRange(root, item.start, item.end, owner?.name, fieldTypes, localTypes(root, item.start, item.end, declaredNames));
+    const calls = extractCallsInRange(root, item.start, item.end, owner?.name, fieldTypes, new LocalTypes(root, item.start, item.end, CLOSURES, declaredNames));
     return calls.length ? { ...item, calls } : item;
   });
 }

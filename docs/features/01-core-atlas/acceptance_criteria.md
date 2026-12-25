@@ -472,7 +472,7 @@ last_updated: 2026-12-25
 #### Scenario AC-72: A call on a typed parameter or local variable links to the method
 - **GIVEN:** TypeScript, Dart and C# functions that call a method on a typed parameter (also inside a closure), on a variable created with its constructor, on an annotated variable and on a loop variable; a local that hides a field; a name declared with two types; TypeScript parameters whose type is global or comes from a package while the project has a class of that name
 - **WHEN:** `impact` runs on the method
-- **THEN:** Every typed call is a caller; the hidden field, the name with two types and the global or external types give no link
+- **THEN:** Every typed call is a caller; the hidden field, the name with two types, a member of another object, a name of another closure and the global or external types give no link
 
 #### Scenario AC-73: Impact names the callers it cannot link
 - **GIVEN:** A method that a function calls on a value of unknown type (`deps.store.save()`), a method nobody calls, and a function of the same name

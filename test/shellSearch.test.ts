@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { PACKS } from '../packs/index.js';
 import { hookIndex } from '../src/context/fresh-index.js';
 import { preGrepEnrich, searchedNames } from '../src/context/pre-grep.js';
-import { startBackgroundScan } from '../src/context/background-scan.js';
+import { COOLDOWN_MS, lockFile, startBackgroundScan } from '../src/context/background-scan.js';
+import { preInvokeEnrich } from '../src/context/pre-invoke.js';
 import { prePromptEnrich } from '../src/context/pre-prompt.js';
 import { parseShellSearches } from '../src/context/shell-search.js';
 import { hygieneHookOutput } from '../src/hygiene/hook.js';
@@ -67,6 +68,16 @@ test('02/AC-32: the shell parser finds searches inside compound commands and fol
   assert.deepEqual(patterns(`${'x '.repeat(20_000)}; grep foo src`), [], 'a very long script is not read to its end');
 });
 
+test('02/AC-32: only a real assignment sets a variable, and unknown options or odd redirections are read safely', () => {
+  assert.deepEqual(found('W=/other/repo; grep -n "W=fake" a.ts; cd "$W" && grep foo lib').map((x) => x.dir), ['/work', '/other/repo']);
+  assert.deepEqual(found('W=/a grep foo x; cd $W; grep bar x'), [{ pattern: 'foo', dir: '/work' }], 'it holds for that command only');
+  assert.deepEqual(found('export W=/a; cd $W; grep bar x'), [{ pattern: 'bar', dir: '/a' }]);
+  for (const c of ['grep -rn "name=$UNKNOWN" src', 'grep -rn src/upload.ts --file=$P', 'grep -rn src/upload.ts -e$PAT']) assert.deepEqual(patterns(c), [], c);
+  assert.deepEqual(patterns('echo hi > "my log.txt" && grep foo src'), ['foo']);
+  assert.deepEqual(patterns("echo hi >\t'a b' 2>&1; grep foo src"), ['foo']);
+  assert.deepEqual(patterns(`A=xxxxxxxxxx;${'A=$A$A;'.repeat(60)} grep foo src; grep $A src`), ['foo'], 'a value does not grow without end');
+});
+
 test('02/AC-32: a pattern is split into the names it looks for', () => {
   assert.deepEqual(searchedNames('export function getUser\\|class UserStore|\\bsave_all\\('), ['getUser', 'UserStore', 'save_all']);
   assert.deepEqual(searchedNames('could not open the file'), [], 'plain text');
@@ -110,6 +121,61 @@ test('02/AC-32: the project the search looks in answers, and is named when it is
   }
 });
 
+test('02/AC-42: a project the session only searches is read, never written or scanned', async () => {
+  const { home, root } = await project();
+  const other = fs.realpathSync(tempDir());
+  writeFiles(other, { '.git/HEAD': '', 'lib/pay.ts': 'export function chargeCard(): void {}\n' });
+  const search = () => preGrepEnrich(bash(root, `grep -rn chargeCard ${other}/lib`), home);
+  assert.equal(await search(), '{}');
+  assert.deepEqual(fs.readdirSync(other).sort(), ['.git', 'lib']);
+
+  await scan({ root: other, packs: PACKS });
+  const file = path.join(other, '.faber-atlas', OUTPUT_FILES.codeMap);
+  const before = fs.readFileSync(file, 'utf8');
+  writeFiles(other, { 'lib/new.ts': 'export const later = 1;\n' });
+  assert.match(await search(), /chargeCard.*may be old \(1 file changed/);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.ok(!fs.existsSync(lockFile(path.join(other, '.faber-atlas'))));
+});
+
+test('02/AC-42: an index of another Atlas version is renewed in the background, also when no file changed', async () => {
+  const { home, root } = await project();
+  const file = path.join(root, '.faber-atlas', OUTPUT_FILES.codeMap);
+  fs.writeFileSync(file, JSON.stringify({ ...(JSON.parse(fs.readFileSync(file, 'utf8')) as object), generatorVersion: '0.0.0-old' }));
+  const started: string[] = [];
+  const startScan = (r: string) => started.push(r);
+  assert.equal((await hookIndex(root, { startScan }))?.stale, 0);
+  assert.match(await prePromptEnrich({ cwd: root, prompt: 'Where is getUploadFolder defined?' }, { userHome: home, startScan }), /getUploadFolder/);
+  assert.deepEqual(started, [root, root]);
+});
+
+test('02/AC-42: a prompt without keywords does not read the index, but starts a missing one', async () => {
+  const { home, root } = await project();
+  const file = path.join(root, '.faber-atlas', OUTPUT_FILES.codeMap);
+  const started: string[] = [];
+  const ask = () => prePromptEnrich({ cwd: root, prompt: 'ok' }, { userHome: home, startScan: (r) => started.push(r) });
+  fs.writeFileSync(file, 'not read');
+  assert.equal(await ask(), '{}');
+  assert.deepEqual(started, [], 'reading it would have found it broken');
+  fs.rmSync(file);
+  await ask();
+  assert.deepEqual(started, [root]);
+});
+
+test('02/AC-42: the Antigravity hook scans a small project itself and leaves a large one to the background', async () => {
+  const { home, root } = await project();
+  const ask = async (budgetMs: number) => {
+    fs.rmSync(path.join(root, '.faber-atlas'), { recursive: true, force: true });
+    const started: string[] = [];
+    const answer = await preInvokeEnrich({ workspacePaths: [root], lastUserInput: 'Where is getUploadFolder defined?' }, { userHome: home, stateDir: tempDir(), budgetMs, startScan: (r) => started.push(r) });
+    return { answer, started };
+  };
+  const small = await ask(6000);
+  assert.match(small.answer, /getUploadFolder/);
+  assert.deepEqual(small.started, []);
+  assert.deepEqual(await ask(0), { answer: '{}', started: [root] });
+});
+
 test('02/AC-41: a command is answered once although Claude Code starts every handler for it', async () => {
   const { home, root } = await project();
   const input = bash(root, 'echo $HOME; grep -rn getUploadFolder src; rg UploadService');
@@ -142,9 +208,9 @@ test('02/AC-33: a changed file is refreshed before answering; many changes answe
 
   for (let i = 0; i < 45; i++) fs.writeFileSync(path.join(root, 'src', `bulk${i}.ts`), `export function bulk${i}(): number { return ${i}; }\n`);
   const started: string[] = [];
-  const stale = await hookIndex(root, undefined, (r) => started.push(r));
+  const stale = await hookIndex(root, { startScan: (r) => started.push(r) });
   assert.deepEqual(started, [root], 'a full scan is left to the background');
-  fs.writeFileSync(path.join(root, '.faber-atlas', 'background-scan.lock'), ''); // Keeps the next call from starting one.
+  fs.writeFileSync(lockFile(path.join(root, '.faber-atlas')), ''); // Keeps the next call from starting one.
   assert.equal(stale?.stale, 45);
   const out = JSON.parse(await preGrepEnrich(bash(root, 'grep -rn getUploadFolder src'), home)) as Out;
   assert.match(out.hookSpecificOutput?.additionalContext ?? '', /may be old \(45 files changed/);
@@ -155,7 +221,7 @@ test('02/AC-33: a refresh that runs out of time leaves the stored index as it wa
   const file = path.join(root, '.faber-atlas', OUTPUT_FILES.codeMap);
   const before = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(path.join(root, 'src', 'later.ts'), 'export function addedAfterScan(): number { return 1; }\n');
-  const late = await hookIndex(root, 0, () => undefined);
+  const late = await hookIndex(root, { budgetMs: 0, startScan: () => undefined });
   assert.equal(late?.stale, 1);
   assert.ok(!late?.map.files.some((f) => f.path === 'src/later.ts'));
   assert.equal(fs.readFileSync(file, 'utf8'), before);
@@ -168,14 +234,14 @@ test('02/AC-33: an index from another Atlas version is not refreshed by the hook
   const old = JSON.stringify({ ...(JSON.parse(fs.readFileSync(file, 'utf8')) as object), generatorVersion: '0.0.0-old' });
   fs.writeFileSync(file, old);
   fs.writeFileSync(path.join(root, 'src', 'later.ts'), 'export const later = 1;\n');
-  assert.equal((await hookIndex(root, undefined, () => undefined))?.stale, 1);
+  assert.equal((await hookIndex(root, { startScan: () => undefined }))?.stale, 1);
   assert.equal(fs.readFileSync(file, 'utf8'), old);
 });
 
 test('02/AC-33: a refresh that only drops deleted files also stops at its deadline', async () => {
   const { root } = await project();
   fs.rmSync(path.join(root, 'src', 'upload.ts'));
-  assert.equal((await hookIndex(root, 0, () => undefined))?.stale, 1);
+  assert.equal((await hookIndex(root, { budgetMs: 0, startScan: () => undefined }))?.stale, 1);
   await assert.rejects(scan({ root, packs: PACKS, deadline: 0 }), /ran out of time/);
 });
 
@@ -199,23 +265,52 @@ test('02/AC-42: a missing index is left to one background scan, which the next s
   assert.ok(answer.includes('UploadService.getUploadFolder'));
 });
 
-test('02/AC-42: no scan starts within the cooldown, for a plain folder or through a linked index folder', () => {
-  const lock = (root: string) => path.join(root, '.faber-atlas', 'background-scan.lock');
+test('02/AC-42: no scan starts within the cooldown, for a plain folder or through links', () => {
+  const index = (root: string) => path.join(root, '.faber-atlas');
   const plain = tempDir();
   startBackgroundScan(plain);
-  assert.ok(!fs.existsSync(path.join(plain, '.faber-atlas')));
+  assert.ok(!fs.existsSync(index(plain)));
 
-  const recent = tempDir();
-  writeFiles(recent, { '.git/HEAD': '', '.faber-atlas/background-scan.lock': 'mine' });
-  startBackgroundScan(recent);
-  assert.equal(fs.readFileSync(lock(recent), 'utf8'), 'mine', 'the turn of a moment ago still counts');
+  // Taken a moment ago, in this period or at the end of the one before.
+  for (const at of [Date.now(), Date.now() - COOLDOWN_MS]) {
+    const recent = tempDir();
+    writeFiles(recent, { '.git/HEAD': '' });
+    fs.mkdirSync(index(recent));
+    fs.writeFileSync(lockFile(index(recent), at), 'mine');
+    startBackgroundScan(recent);
+    const locks = fs.readdirSync(index(recent)).filter((f) => f.endsWith('.lock'));
+    assert.deepEqual(locks, [path.basename(lockFile(index(recent), at))]);
+    assert.equal(fs.readFileSync(path.join(index(recent), locks[0]), 'utf8'), 'mine');
+  }
 
   const linked = tempDir();
   const target = tempDir();
   writeFiles(linked, { '.git/HEAD': '' });
-  fs.symlinkSync(target, path.join(linked, '.faber-atlas'));
+  fs.symlinkSync(target, index(linked));
   startBackgroundScan(linked);
   assert.deepEqual(fs.readdirSync(target), []);
+
+  const planted = tempDir();
+  writeFiles(planted, { '.git/HEAD': '' });
+  fs.mkdirSync(index(planted));
+  fs.writeFileSync(lockFile(index(planted)), ''); // Keeps the scan itself from starting.
+  fs.symlinkSync(path.join(target, 'outside'), path.join(index(planted), '.gitignore'));
+  startBackgroundScan(planted);
+  assert.deepEqual(fs.readdirSync(target), [], 'a broken link is not followed');
+});
+
+test('02/AC-42: after the cooldown one scan starts again and old locks go', () => {
+  const root = tempDir();
+  const out = path.join(root, '.faber-atlas');
+  writeFiles(root, { '.git/HEAD': '' });
+  fs.mkdirSync(out);
+  const old = lockFile(out, Date.now() - COOLDOWN_MS);
+  fs.writeFileSync(old, '');
+  const past = new Date(Date.now() - COOLDOWN_MS - 1000);
+  fs.utimesSync(old, past, past);
+  startBackgroundScan(root);
+  assert.ok(!fs.existsSync(old));
+  assert.equal(fs.readdirSync(out).filter((f) => f.endsWith('.lock')).length, 1);
 });
 
 test('02/AC-41 & 02/AC-27: setup upgrades an older Grep-only hook once, undo keeps the user\'s own hooks, and doctor reports the state', async () => {

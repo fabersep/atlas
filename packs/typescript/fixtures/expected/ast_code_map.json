@@ -639,6 +639,7 @@
                 {
                   "callee": "fs.existsSync",
                   "receiver": "fs",
+                  "local": true,
                   "method": "existsSync",
                   "line": 33,
                   "kind": "calls",

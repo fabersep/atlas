@@ -21,6 +21,8 @@ export interface CallSite {
   receiver?: string;
   /** Resolved receiver type name if locally known from class fields/params (e.g. `AlbumRepository`). */
   receiverType?: string;
+  /** The receiver is a plain name that is no field of the class, and its type is not known. */
+  local?: true;
   /** Method or function name (e.g. `delete`, `helperFn`). */
   method: string;
   /** 1-based line number of the call expression. */

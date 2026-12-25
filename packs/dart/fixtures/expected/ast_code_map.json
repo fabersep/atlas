@@ -1800,6 +1800,7 @@
             {
               "callee": "value.toStringAsFixed",
               "receiver": "value",
+              "local": true,
               "method": "toStringAsFixed",
               "line": 6,
               "kind": "calls"

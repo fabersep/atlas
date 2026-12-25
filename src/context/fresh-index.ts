@@ -43,18 +43,26 @@ function changedFiles(root: string, stored: CodeMap): number {
   return changed + stored.files.filter((f) => !livePaths.has(f.path)).length;
 }
 
-export async function hookIndex(root: string, budgetMs = RESCAN_BUDGET_MS, startScan: StartScan = startBackgroundScan): Promise<HookIndex | undefined> {
+export interface HookIndexOptions {
+  budgetMs?: number;
+  startScan?: StartScan;
+  /** For a project the session only searched: read what is there, write nothing and start no scan. */
+  readOnly?: boolean;
+}
+
+export async function hookIndex(root: string, { budgetMs = RESCAN_BUDGET_MS, startScan = startBackgroundScan, readOnly = false }: HookIndexOptions = {}): Promise<HookIndex | undefined> {
   const deadline = Date.now() + budgetMs;
   const out = path.join(root, '.faber-atlas');
   const stored = readStored(out);
   if (!stored) {
-    startScan(root);
+    if (!readOnly) startScan(root);
     return undefined;
   }
   const stale = changedFiles(root, stored);
-  if (stale === 0) return { map: stored, stale };
   // An index from another Atlas version cannot be refreshed file by file: the scan would parse the whole project.
-  if (stale <= QUICK_RESCAN_FILES && stored.generatorVersion === GENERATOR_VERSION) {
+  const isCurrent = stored.generatorVersion === GENERATOR_VERSION;
+  if (readOnly || (stale === 0 && isCurrent)) return { map: stored, stale };
+  if (isCurrent && stale <= QUICK_RESCAN_FILES) {
     try {
       return { map: (await scan({ root, out, packs: PACKS, deadline })).map, stale: 0 };
     } catch {

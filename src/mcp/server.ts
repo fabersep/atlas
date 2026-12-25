@@ -10,6 +10,7 @@ import { checkLimits, health } from '../health/health.js';
 import { recordMcpMetric } from '../metrics/log.js';
 import { cutAnswer, fitFlow, fitMap, MAX_ANSWER_TOKENS } from './fit.js';
 import { isHomeOrFsRoot, projectRootFrom } from '../projectRoot.js';
+import type { HealthReport } from '../health/types.js';
 import type { CodeMap, Topology } from '../model.js';
 import { readCodeMap, readTopology } from '../outputs.js';
 import { flow, impact } from '../queries/flow.js';
@@ -471,7 +472,9 @@ export class McpHandler {
             minDuplicateLines: asNumber(args.minDuplicateLines),
           });
           const report = health(map, topology, root, limits, PACKS);
-          text = cutAnswer(JSON.stringify(report, null, 2), 'raise the limits to see the worst cases only');
+          // A cut answer keeps its start, so the totals come first.
+          const totalsFirst: Partial<HealthReport> = { totals: report.totals };
+          text = cutAnswer(JSON.stringify({ ...totalsFirst, ...report }, null, 2), 'raise the limits to see the worst cases only');
           break;
         }
         default:

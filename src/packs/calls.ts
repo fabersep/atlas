@@ -106,12 +106,12 @@ export function detectBoundary(
   return undefined;
 }
 
-/** Deduplicates calls per callable symbol (same kind + callee + targetKey), preserving first line order. */
+/** Deduplicates calls per callable symbol (same kind, callee, receiver type and target), preserving first line order. */
 export function dedupeCalls(calls: CallSite[]): CallSite[] {
   const seen = new Set<string>();
   const out: CallSite[] = [];
   for (const c of calls) {
-    const key = `${c.kind}|${c.callee}|${c.targetKey ?? ''}|${c.via ?? ''}`;
+    const key = `${c.kind}|${c.callee}|${c.receiverType ?? ''}|${c.local ?? ''}|${c.targetKey ?? ''}|${c.via ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(c);
@@ -119,28 +119,46 @@ export function dedupeCalls(calls: CallSite[]): CallSite[] {
   return out;
 }
 
-/** The parameters and local variables of one callable: their class when the code states it, else `undefined`. */
-export type LocalTypes = Map<string, string | undefined>;
+/** Names a node declares with the type text next to them. */
+export type DeclaredNames = Array<[name: string | undefined, type: string | undefined]>;
 
-/**
- * Collects the names one callable declares, nested closures included. `declared` reads the names a node declares with
- * the type text next to them. A name declared twice with different types has no known type.
- */
-export function localTypes(root: Node, start: number, end: number, declared: (node: Node) => Array<[name: string | undefined, type: string | undefined]>): LocalTypes {
-  const types: LocalTypes = new Map();
-  const walk = (node: Node): void => {
-    if (node.endIndex <= start || node.startIndex >= end) return;
-    if (node.startIndex >= start && node.endIndex <= end) {
-      for (const [name, raw] of declared(node)) {
-        if (!name) continue;
-        const type = cleanTypeName(raw);
-        types.set(name, types.has(name) && types.get(name) !== type ? undefined : type);
+/** The parameters and local variables of one callable, each known only inside the closure that declares it. */
+export class LocalTypes {
+  private readonly scopes: Array<{ start: number; end: number; types: Map<string, string | undefined> }> = [];
+
+  /** `closures` are the node types with names of their own; `declared` reads the names a node declares. */
+  constructor(root: Node, start: number, end: number, closures: ReadonlySet<string>, declared: (node: Node) => DeclaredNames) {
+    const outer = { start, end, types: new Map<string, string | undefined>() };
+    this.scopes.push(outer);
+    const walk = (node: Node, scope: typeof outer): void => {
+      if (node.endIndex <= start || node.startIndex >= end) return;
+      let current = scope;
+      if (node.startIndex >= start && node.endIndex <= end) {
+        if (closures.has(node.type)) {
+          current = { start: node.startIndex, end: node.endIndex, types: new Map() };
+          this.scopes.push(current);
+        }
+        for (const [name, raw] of declared(node)) {
+          if (!name) continue;
+          const type = cleanTypeName(raw);
+          // Declared twice with different types: the type depends on the place, so none is known.
+          current.types.set(name, current.types.has(name) && current.types.get(name) !== type ? undefined : type);
+        }
       }
+      for (const c of node.children) if (c) walk(c, current);
+    };
+    walk(root, outer);
+  }
+
+  /** What `name` is at `index`: `undefined` when no parameter or local has that name, else its type if the code states it. */
+  at(name: string, index: number): { type: string | undefined } | undefined {
+    // Inner closures come after the ones around them.
+    for (let i = this.scopes.length - 1; i >= 0; i--) {
+      const scope = this.scopes[i];
+      if (index >= scope.start && index < scope.end && scope.types.has(name)) return { type: scope.types.get(name) };
     }
-    for (const c of node.children) if (c) walk(c);
-  };
-  walk(root);
-  return types;
+    return undefined;
+  }
 }
 
 /** Builds a field-name -> simple-type map for a class/container's declared fields. */

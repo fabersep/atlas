@@ -190,7 +190,7 @@ last_updated: 2026-12-25
 - **WHEN** `faber-atlas pre-grep --tool <grep|rg>` runs on it and the pattern names symbols in the index
 - **THEN** it returns one `additionalContext` with short matches for the names in all those searches (up to 8 names and 6 matches), and never a `permissionDecision` or `updatedInput`, so the command is neither allowed, changed nor delayed beyond the lookup
 - **AND** each alternative of a pattern (`a\|b`, `a|b`, several `-e`) is looked up on its own; a name written like code (`getUser`, `user_id`) also matches as part of a longer name, an ordinary word only as the exact name of a type, function or method
-- **AND** the project is the one the search looks in: `cd` and path operands count, also with a variable the command itself set to plain text; matches from another project than the session's name its folder
+- **AND** the project is the one the search looks in: `cd` and path operands count, also with a variable the command itself set to plain text (`W=/repo; cd $W`, not `W=/repo cmd` or an argument that looks like it); matches from another project than the session's name its folder
 - **AND** it returns `{}` for a `grep` behind a pipe (it filters another command's output), `-v`, a pattern from a file or an unset variable, a file listing such as `rg --files`, a long option it does not know, other commands, documents, data and logs as the only targets, `node_modules`, misses and folders outside a project
 - **AND** the output hook of `05/FR-07`, which also matches `Bash`, and this hook both act on one command without clashing: one only rewrites it, the other only adds context.
 
@@ -208,10 +208,12 @@ last_updated: 2026-12-25
 - **AND** an index written by another Atlas version is not refreshed file by file; it answers as in the last case above.
 
 ### 02/AC-42: The hooks start a missing or outdated index in the background
-- **GIVEN** a git project without a readable index, or one the search hook could not refresh in time (`02/AC-33`)
+- **GIVEN** a git project without a readable index, with an index of another Atlas version, or with one the search hook could not refresh in time (`02/AC-33`)
 - **WHEN** the search hook or Claude Code's prompt hook (`03/AC-08`) runs
 - **THEN** it answers at once, without matches when there is no index, and starts one full scan in the background that the next searches use
 - **AND** no second scan of the project starts within 5 minutes, also when several hooks run at the same time, and a folder without `.git`, the home folder and a linked index folder are never scanned this way
+- **AND** in a project the session only searched (through `cd` or a path) the hook reads an existing index, writes nothing and starts no scan
+- **AND** a prompt without keywords only checks that an index exists, because reading the one of a large project takes long
 - **AND** Antigravity's prompt hook scans a missing index itself for up to 6 s and hands a larger project to the background scan.
 
 ### 02/AC-34: Codex setup prints exact steps and never edits its config

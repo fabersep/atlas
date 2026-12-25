@@ -1,6 +1,6 @@
 import type { Node } from 'web-tree-sitter';
 import type { CallKind, CallSite } from '../../src/model.js';
-import { cleanTypeName, dedupeCalls, detectBoundary, isNoiseCall, localTypes, type LocalTypes } from '../../src/packs/calls.js';
+import { cleanTypeName, dedupeCalls, detectBoundary, isNoiseCall, LocalTypes, type DeclaredNames } from '../../src/packs/calls.js';
 import { CONTAINER_KINDS, FUNCTION_KINDS, type Declared } from '../../src/packs/symbols.js';
 
 /** Static call and MediatR/async wiring extraction for C#. */
@@ -65,8 +65,11 @@ function firstNewObjectType(argsNode: Node | null | undefined): string | undefin
   return undefined;
 }
 
+const CLOSURES = new Set(['lambda_expression', 'anonymous_method_expression', 'local_function_statement']);
+
 /** Parameters, `Store s = ...`, `var s = new Store()` and `foreach (Store s in ...)`. */
-function declaredNames(node: Node): Array<[string | undefined, string | undefined]> {
+function declaredNames(node: Node): DeclaredNames {
+  if (node.type === 'implicit_parameter') return [[node.text, undefined]];
   const type = node.childForFieldName('type')?.text;
   if (node.type === 'parameter') return [[node.childForFieldName('name')?.text, type]];
   if (node.type === 'foreach_statement') return [[node.childForFieldName('left')?.text, type]];
@@ -100,6 +103,7 @@ function extractCallsInRange(
           let receiver: string | undefined;
           let receiverType: string | undefined;
           let isThisMember = false;
+          let isLocal = false;
           const callee = `${expr.text}.${method}`;
           if (expr.type === 'this_expression' || expr.text === 'this') {
             receiver = 'this';
@@ -111,11 +115,12 @@ function extractCallsInRange(
             isThisMember = true;
           } else if (expr.type === 'identifier') {
             receiver = expr.text;
-            receiverType = locals.has(receiver) ? locals.get(receiver) : fieldTypes.get(receiver);
+            const local = locals.at(receiver, expr.startIndex);
+            receiverType = local ? local.type : fieldTypes.get(receiver);
+            isLocal = !!local;
             isThisMember = receiver.startsWith('_') || receiverType !== undefined;
           } else if (expr.type === 'member_access_expression') {
             receiver = expr.childForFieldName('name')?.text;
-            receiverType = receiver ? fieldTypes.get(receiver) : undefined;
           }
 
           if (receiver && !isNoiseCall(receiver, receiverType, method, isThisMember)) {
@@ -133,6 +138,7 @@ function extractCallsInRange(
               callee,
               receiver,
               ...(receiverType ? { receiverType } : {}),
+              ...(isLocal && !receiverType ? { local: true as const } : {}),
               method,
               line,
               kind,
@@ -169,7 +175,7 @@ export function withCSharpCalls(items: Declared[], root: Node): Declared[] {
     if (!FUNCTION_KINDS.has(item.kind)) return item;
     const owner = enclosingContainer(item, containers);
     const fieldTypes = owner ? (fieldTypeMaps.get(`${owner.start}:${owner.end}`) ?? new Map()) : new Map();
-    const calls = extractCallsInRange(root, item.start, item.end, owner?.name, fieldTypes, localTypes(root, item.start, item.end, declaredNames));
+    const calls = extractCallsInRange(root, item.start, item.end, owner?.name, fieldTypes, new LocalTypes(root, item.start, item.end, CLOSURES, declaredNames));
     return calls.length ? { ...item, calls } : item;
   });
 }
