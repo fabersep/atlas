@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.4](https://github.com/fabersep/atlas/compare/v0.3.3...v0.3.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* show the failed tests in the preview of a failing run ([#48](https://github.com/fabersep/atlas/issues/48)) ([dd8517b](https://github.com/fabersep/atlas/commit/dd8517b3fc7959892ac45c5b69442a68dc7d4678))
+
 ## [0.3.3](https://github.com/fabersep/atlas/compare/v0.3.2...v0.3.3) (2026-12-25)
 
 
