@@ -51,12 +51,17 @@ last_updated: 2026-12-25
 | `AC-33` | `FR-08` | Edge Case | Failed or invalid run is run again on the next start | `Pending` |
 | `AC-34` | `FR-07` | Happy Path | Cache-neutral cost uses base input price for all input tokens | `Passing` (`bench/suite/test_suite.py`) |
 | `AC-35` | `FR-04` | Happy Path | Setups A and D load no tool servers | `Passing` (`bench/suite/test_suite.py`) |
-| `AC-36` | `FR-03` | Edge Case | A path named by the question is not scored | `Passing` (`bench/suite/test_suite.py`) |
-| `AC-37` | `FR-10` | Happy Path | Retrieval scores the place and number of key files | `Passing` (`test/bench.test.ts`) |
-| `AC-38` | `FR-10` | Validation | Every task has its fixed query forms | `Passing` (`test/bench.test.ts`) |
-| `AC-39` | `FR-10` | Validation | Retrieval stops on a project at another commit | `Passing` (`test/bench.test.ts`) |
-| `AC-40` | `FR-11` | Happy Path | Real-use check counts searches, matches and Atlas calls once each | `Passing` (`test/bench.test.ts`) |
-| `AC-41` | `FR-11` | Edge Case | Real-use output holds no prompt, path or command | `Passing` (`test/bench.test.ts`) |
+| `AC-36` | `FR-03` | Edge Case | A path named by the question is not scored | `Verified` (`bench/suite/test_suite.py`) |
+| `AC-37` | `FR-10` | Happy Path | Retrieval scores the place and number of key files | `Verified` (`test/bench.test.ts`) |
+| `AC-38` | `FR-10` | Validation | Every task has its fixed query forms | `Verified` (`test/bench.test.ts`) |
+| `AC-39` | `FR-10` | Validation | Retrieval stops on a project at another commit | `Verified` (`test/bench.test.ts`) |
+| `AC-40` | `FR-11` | Happy Path | Real-use check counts searches, matches and Atlas calls once each | `Verified` (`test/bench.test.ts`) |
+| `AC-41` | `FR-11` | Edge Case | Real-use output holds no prompt, path or command | `Verified` (`test/bench.test.ts`) |
+| `AC-42` | `FR-08` | Happy Path | A changed Atlas starts a new set of results | `Pending` |
+| `AC-43` | `FR-04` | Happy Path | Without a named setup only C runs | `Pending` |
+| `AC-44` | `FR-10` | Validation | Small losses of the short form do not add up | `Pending` |
+| `AC-45` | `FR-11` | Happy Path | Real-use check counts the sessions Atlas took part in | `Pending` |
+| `AC-46` | `FR-12` | Edge Case | A small or single difference is called directional | `Pending` |
 
 ---
 
@@ -73,12 +78,12 @@ last_updated: 2026-12-25
 ### Group A: Suite definition
 
 #### Scenario AC-01: Suite file pins a project and records prices
-- **GIVEN:** the v1 suite file
+- **GIVEN:** the suite file
 - **WHEN:** the maintainer reads it
-- **THEN:** it names the suite version, the public repository, an exact commit, the language, the folder to scan, and the per-model token prices
+- **THEN:** it names the suite version, the public repository, an exact commit, the language, the folder to scan, and the per-model token prices of every engine profile that reports cost
 
 #### Scenario AC-03: Ten categorized tasks
-- **GIVEN:** the v1 TypeScript project
+- **GIVEN:** a project of the suite
 - **WHEN:** its tasks are listed
 - **THEN:** there are ten tasks, two in each of the five categories, and each shows its expected routing
 
@@ -142,7 +147,7 @@ last_updated: 2026-12-25
 - **THEN:** the suite stops before any session and says the index must be rebuilt at the pinned commit
 
 #### Scenario AC-02: Changed task under the same major version
-- **GIVEN:** recorded results for suite version 1.0 and a task whose prompt has since changed while the version still says 1.0
+- **GIVEN:** recorded results for a suite version, 1.0 for example, and a task whose prompt has since changed while the version still says 1.0
 - **WHEN:** the suite starts
 - **THEN:** the suite stops before any session and asks for a major version bump
 
@@ -290,3 +295,30 @@ last_updated: 2026-12-25
 - **GIVEN:** the transcripts of `AC-40`
 - **WHEN:** the real-use check runs
 - **THEN:** its output holds no prompt, path, symbol or command from them
+
+### Group I: Rules of a run
+
+#### Scenario AC-42: New results after Atlas changed
+- **GIVEN:** finished setup C runs of one Atlas commit, and a newer Atlas commit
+- **WHEN:** the suite is started for setup C at the newer commit
+- **THEN:** every task runs again, and the results of the earlier commit are unchanged
+
+#### Scenario AC-43: Setup C first
+- **GIVEN:** a project without results
+- **WHEN:** the suite is started without naming a setup
+- **THEN:** only setup C runs
+
+#### Scenario AC-44: Losses that add up
+- **GIVEN:** a best recorded result with 10 of 10 `short` queries in the first five and a last recorded result with 9 of 10
+- **WHEN:** a change brings 8 of 10
+- **THEN:** it is not accepted
+
+#### Scenario AC-45: Sessions Atlas took part in
+- **GIVEN:** three stored sessions with a code search, two of them in a project with an Atlas index, and Atlas matches in one of these two
+- **WHEN:** the real-use check runs
+- **THEN:** it reports one of three sessions for all projects and one of two for projects with an index
+
+#### Scenario AC-46: Difference too small
+- **GIVEN:** one run of setups A and C in each project, with C 4% cheaper in both
+- **WHEN:** the result is described in a report or document
+- **THEN:** it is called directional, not a gain
