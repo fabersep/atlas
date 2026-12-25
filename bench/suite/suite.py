@@ -3,8 +3,9 @@
 
   suite.py prepare <project> <checkout>          check pin, build Atlas, scan, stamp the index, baseline type check
   suite.py plan    <project> [<checkout>]        list tasks, setups and run counts (no sessions)
-  suite.py run     <project> <checkout> [--dry] [--only t1,t2] [--setups A,C] [--allow-dirty-atlas]
-  suite.py report  <project>                     write REPORT.md from finished runs
+  suite.py run     <project> <checkout> [--dry] [--only t1,t2] [--setups A] [--allow-dirty-atlas]
+                                                 without --setups only setup C runs
+  suite.py report  <project>                     write REPORT.md from the finished runs of the current Atlas commit
 
 Every run is a fresh `claude -p` session in its own temporary home with a clean environment; B and C are installed
 by the local `faber-atlas init`. `--dry` stops each session right after its start event (setup guard only).
@@ -28,6 +29,7 @@ sys.path.insert(0, HERE)
 import scoring  # noqa: E402
 
 STAMP = os.path.join(".faber-atlas", "bench-stamp.json")
+DEFAULT_SETUPS = "C"  # FR-04: every other setup is asked for by name
 ENV_KEEP = ("PATH", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "TMPDIR")
 
 
@@ -72,15 +74,24 @@ def load_tasks(project):
     return json.load(open(os.path.join(HERE, "tasks", f"{project}.json")))
 
 
-def results_dir(suite, project, dry=False, engine=None):
+def results_dir(suite, project, engine=None):
+    """One folder per project and major version; it holds the fingerprints and one folder per Atlas commit."""
     major = suite["suite_version"].split(".")[0]
     default_prof = suite.get("default_profile", "claude-code")
     prof_name = engine or default_prof
     if prof_name == default_prof:
-        d = os.path.join(ATLAS_ROOT, "bench", "results", f"suite-{major}", project)
-    else:
-        d = os.path.join(ATLAS_ROOT, "bench", "results", f"suite-{major}", prof_name, project)
+        return os.path.join(ATLAS_ROOT, "bench", "results", f"suite-{major}", project)
+    return os.path.join(ATLAS_ROOT, "bench", "results", f"suite-{major}", prof_name, project)
+
+
+def runs_dir(project_dir, atlas_sha, atlas_dirty=False, dry=False):
+    """The runs of one Atlas commit (FR-08), so a changed Atlas never meets results of the one before."""
+    d = os.path.join(project_dir, atlas_sha[:10] + ("-dirty" if atlas_dirty else ""))
     return os.path.join(d, "dry") if dry else d
+
+
+def is_finished(path):
+    return os.path.exists(path) and json.load(open(path)).get("status") == "ok"
 
 
 def atlas_state():
@@ -651,14 +662,8 @@ def run_list(suite, tasks, only, setups):
 def cmd_plan(a):
     suite, tasks = load_suite(), load_tasks(a.project)
     prof_name, profile = resolve_profile(suite, getattr(a, "engine", None))
-    out_dir = results_dir(suite, a.project, engine=prof_name)
-    pairs = run_list(suite, tasks, None, None)
-
-    def finished(t, s):
-        f = os.path.join(out_dir, f"{t['id']}__{s}.json")
-        return os.path.exists(f) and json.load(open(f)).get("status") == "ok"
-
-    done = sum(1 for t, s in pairs if finished(t, s))
+    atlas_sha, atlas_dirty = atlas_state()
+    out_dir = runs_dir(results_dir(suite, a.project, engine=prof_name), atlas_sha, atlas_dirty)
     pin = suite["projects"][a.project]
     main_m = profile["main"]
     sub_m = profile["subagent"]
@@ -667,7 +672,9 @@ def cmd_plan(a):
     print(f"Setups: " + "; ".join(f"{k} {v['label']}" for k, v in suite["setups"].items()))
     for t in tasks["tasks"]:
         print(f"  [{t['category']}] {t['id']:<22} expected: {scoring.EXPECTED_ROUTING[t['category']]:<26} {t['prompt'][:90]}")
-    print(f"Runs: {len(tasks['tasks'])} tasks x {len(suite['setups'])} setups = {len(pairs)}; finished {done}, left {len(pairs) - done}")
+    done = {s: sum(is_finished(os.path.join(out_dir, f"{t['id']}__{s}.json")) for t in tasks["tasks"]) for s in suite["setup_order"]}
+    print(f"Finished at Atlas {os.path.basename(out_dir)}: " + ", ".join(f"{s} {n}/{len(tasks['tasks'])}" for s, n in done.items())
+          + f" (run starts only {DEFAULT_SETUPS} unless --setups names others)")
     try:
         check_keys(tasks)
         print("Answer keys: complete and checked")
@@ -676,7 +683,7 @@ def cmd_plan(a):
     if a.checkout:
         try:
             check_project(a.checkout, pin)
-            check_index(a.checkout, pin, atlas_state()[0])
+            check_index(a.checkout, pin, atlas_sha)
             print("Project and index: ready")
         except Stop as e:
             print(f"Project and index: {e}")
@@ -710,8 +717,8 @@ def cmd_run(a):
     prof_name, _ = resolve_profile(suite, getattr(a, "engine", None))
     pin = suite["projects"][a.project]
     only = set(a.only.split(",")) if a.only else None
-    setups = set(a.setups.split(",")) if a.setups else None
-    out_dir = results_dir(suite, a.project, a.dry, engine=prof_name)
+    setups = set((a.setups or DEFAULT_SETUPS).split(","))
+    project_dir = results_dir(suite, a.project, engine=prof_name)
     try:
         atlas_sha, atlas_dirty = atlas_state()
         if atlas_dirty and not (a.dry or a.allow_dirty_atlas):
@@ -719,16 +726,17 @@ def cmd_run(a):
         check_keys(tasks) if not a.dry else None
         check_project(a.checkout, pin)
         check_index(a.checkout, pin, atlas_sha)
-        check_fingerprints(results_dir(suite, a.project, engine=prof_name),
-                           setup_fingerprints(suite, a.project, tasks, engine=prof_name), write=not a.dry)
+        check_fingerprints(project_dir, setup_fingerprints(suite, a.project, tasks, engine=prof_name), write=not a.dry)
     except Stop as e:
         print(f"STOP: {e}", file=sys.stderr)
         sys.exit(2)
+    out_dir = runs_dir(project_dir, atlas_sha, atlas_dirty, a.dry)
     os.makedirs(out_dir, exist_ok=True)
     tracked = git(a.checkout, "ls-files").splitlines()
     for task, s in run_list(suite, tasks, only, setups):
         path = os.path.join(out_dir, f"{task['id']}__{s}.json")
-        if os.path.exists(path) and json.load(open(path)).get("status") in ("ok",) and not a.dry:
+        # Uncommitted Atlas changes have no name, so their runs are never taken as finished.
+        if is_finished(path) and not a.dry and not atlas_dirty:
             print(f"skip {task['id']} {s} (finished)")
             continue
         rec = do_run(suite, a.project, tasks, task, s, a.checkout, out_dir, a.dry, tracked, atlas_sha, atlas_dirty,
@@ -742,7 +750,7 @@ def cmd_run(a):
               f"{rec.get('wall_s', 0)}s turns={rec.get('turns')} "
               f"deleg={rec.get('diagnostics', {}).get('delegations')}", flush=True)
     if not a.dry:
-        cmd_report(a)
+        write_report(suite, tasks, a.project, prof_name, out_dir)
 
 
 def fmt_frac(x):
@@ -750,9 +758,16 @@ def fmt_frac(x):
 
 
 def cmd_report(a):
-    suite, tasks = load_suite(), load_tasks(a.project)
-    prof_name, profile = resolve_profile(suite, getattr(a, "engine", None))
-    out_dir = results_dir(suite, a.project, engine=prof_name)
+    suite = load_suite()
+    prof_name, _ = resolve_profile(suite, getattr(a, "engine", None))
+    out_dir = runs_dir(results_dir(suite, a.project, engine=prof_name), *atlas_state())
+    if not os.path.isdir(out_dir):
+        raise Stop(f"no runs of Atlas {os.path.basename(out_dir)} for {a.project}")
+    write_report(suite, load_tasks(a.project), a.project, prof_name, out_dir)
+
+
+def write_report(suite, tasks, project, prof_name, out_dir):
+    _, profile = resolve_profile(suite, prof_name)
     recs = []
     for t in tasks["tasks"]:
         for s in suite["setup_order"]:
@@ -760,9 +775,9 @@ def cmd_report(a):
             if os.path.exists(p):
                 recs.append(json.load(open(p)))
     ok = [r for r in recs if r["status"] == "ok"]
-    pin = suite["projects"][a.project]
+    pin = suite["projects"][project]
     has_prices = bool(profile.get("prices_usd_per_mtok"))
-    L = [f"# Suite {suite['suite_version']} · {prof_name} · {a.project} ({pin['tag']}, `{pin['commit'][:10]}`)", "",
+    L = [f"# Suite {suite['suite_version']} · {prof_name} · {project} ({pin['tag']}, `{pin['commit'][:10]}`)", "",
          f"Runs: {len(ok)} ok of {len(recs)} recorded. One repetition each: every difference below is **directional**.", ""]
     if ok:
         m = ok[0]["manifest"]

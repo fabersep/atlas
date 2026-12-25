@@ -32,8 +32,30 @@ export function classify(name, input = {}) {
 
 const sizeOf = (content) => (typeof content === 'string' ? content.length : (content ?? []).reduce((n, part) => n + (part.text?.length ?? 0), 0));
 
+/** Whether the project of a folder has an Atlas index: looks up to the nearest Git root, as Atlas's own hook does. */
+export function hasIndex(cwd) {
+  if (!cwd || !fs.existsSync(cwd)) return false; // a deleted worktree says nothing about the project around it
+  for (let dir = cwd; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, '.faber-atlas', 'ast_code_map.json'))) return true;
+    if (fs.existsSync(path.join(dir, '.git'))) return false;
+  }
+  return false;
+}
+
+/** Sessions with a code search or an Atlas call, and those Atlas took part in (it added matches or was called). */
+export function participation(calls, answered) {
+  const sessions = new Map();
+  for (const [id, call] of calls) {
+    if (!call.isSearch && call.kind !== 'atlas') continue;
+    const session = sessions.get(call.session) ?? { atlas: false, cwd: call.cwd };
+    session.atlas ||= call.kind === 'atlas' || answered.has(id);
+    sessions.set(call.session, session);
+  }
+  return [...sessions.values()];
+}
+
 /** Collects the calls of one transcript; a call repeated in a resumed session counts once. */
-export function readEvent(event, since, seen) {
+export function readEvent(event, since, seen, file) {
   if (event.type === 'attachment' && JSON.stringify(event.attachment ?? '').includes(HOOK_MARK) && event.attachment.toolUseID) {
     seen.answered.add(event.attachment.toolUseID);
   }
@@ -41,7 +63,7 @@ export function readEvent(event, since, seen) {
   for (const part of event.message.content) {
     if (part.type === 'tool_use' && !seen.calls.has(part.id)) {
       const isSearch = part.name === 'Grep' || (part.name === 'Bash' && SEARCH.test(String(part.input?.command ?? '')));
-      seen.calls.set(part.id, { kind: classify(part.name, part.input), isSearch, chars: 0 });
+      seen.calls.set(part.id, { kind: classify(part.name, part.input), isSearch, chars: 0, session: event.sessionId ?? file, cwd: event.cwd });
     } else if (part.type === 'tool_result' && seen.calls.has(part.tool_use_id)) {
       seen.calls.get(part.tool_use_id).chars = sizeOf(part.content);
     }
@@ -66,7 +88,7 @@ async function main(argv) {
     files++;
     for await (const line of readline.createInterface({ input: fs.createReadStream(file) })) {
       try {
-        readEvent(JSON.parse(line), since, seen);
+        readEvent(JSON.parse(line), since, seen, file);
       } catch {
         // A line still being written is not JSON yet.
       }
@@ -80,6 +102,11 @@ async function main(argv) {
   console.log(`Searches (grep, rg, Grep):      ${searches.length}`);
   console.log(`  with Atlas matches added:     ${searches.filter(([id]) => seen.answered.has(id)).length}`);
   console.log(`Atlas tools or Scout called:    ${calls.filter(([, c]) => c.kind === 'atlas').length}\n`);
+  const sessions = participation(seen.calls, seen.answered);
+  const share = (list) => `${list.filter((s) => s.atlas).length} of ${list.length}`;
+  console.log('Sessions with a code search or an Atlas call that Atlas took part in:');
+  console.log(`  all projects:                 ${share(sessions)}`);
+  console.log(`  projects with an index now:   ${share(sessions.filter((s) => hasIndex(s.cwd)))}\n`);
   console.log('| Tool output | Calls | Share of characters |\n| :--- | ---: | ---: |');
   for (const kind of ['code search', 'code reading', 'documents and data', 'tests and builds', 'atlas', 'other']) {
     const own = calls.filter(([, c]) => c.kind === kind);

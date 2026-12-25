@@ -44,6 +44,38 @@ test('04/AC-39: retrieval stops on a project at another commit', () => {
   assert.deepEqual(fs.readdirSync(root), ['.git']);
 });
 
+test('04/AC-45: the real-use check counts the sessions Atlas took part in', () => {
+  const dir = tempDir();
+  const project = (name: string, indexed: boolean) => {
+    const root = path.join(dir, name);
+    fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+    if (indexed) {
+      fs.mkdirSync(path.join(root, '.faber-atlas'));
+      fs.writeFileSync(path.join(root, '.faber-atlas', 'ast_code_map.json'), '{}');
+    }
+    return root;
+  };
+  const indexed = project('indexed', true);
+  // A worktree without an index inside an indexed project is a project of its own.
+  const plain = project('indexed/worktree', false);
+  const timestamp = '2026-01-10T10:00:00.000Z';
+  const search = (id: string, sessionId: string, cwd: string) => ({
+    type: 'assistant', timestamp, sessionId, cwd, message: { content: [{ type: 'tool_use', id, name: 'Grep', input: { pattern: 'x' } }] },
+  });
+  const matches = { type: 'attachment', timestamp, attachment: { type: 'hook_additional_context', toolUseID: 's1', content: ['Tip: use mcp__faber-atlas__flow(symbol) or more'] } };
+  const sessions = path.join(dir, 'sessions');
+  fs.mkdirSync(sessions);
+  const write = (name: string, events: object[]) => fs.writeFileSync(path.join(sessions, name), `${events.map((e) => JSON.stringify(e)).join('\n')}\n`);
+  write('one.jsonl', [search('s1', 'one', indexed), matches]);
+  write('one-subagent.jsonl', [search('s2', 'one', indexed)]);
+  write('two.jsonl', [search('s3', 'two', indexed)]);
+  write('three.jsonl', [search('s4', 'three', plain)]);
+
+  const out = execFileSync('node', [path.join(SUITE, 'usage.mjs'), '--since', '2026-01-01', '--projects', sessions], { encoding: 'utf8' });
+  assert.match(out, /all projects: +1 of 3\n/);
+  assert.match(out, /projects with an index now: +1 of 2\n/);
+});
+
 test('04/AC-40, 04/AC-41: the real-use check counts each call once and prints counts only', () => {
   const dir = tempDir();
   const timestamp = '2026-01-10T10:00:00.000Z';

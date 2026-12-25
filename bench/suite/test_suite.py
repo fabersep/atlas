@@ -1,10 +1,14 @@
 """Unit tests for the benchmark suite (feature 04). Run: python3 -m unittest bench/suite/test_suite.py"""
+import argparse
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scoring  # noqa: E402
@@ -160,6 +164,46 @@ class Guards(unittest.TestCase):
             with self.assertRaises(suite.Stop):
                 suite.check_index(d, {"commit": "c"}, "new")
             suite.check_index(d, {"commit": "c"}, "old")
+
+
+class Runs(unittest.TestCase):
+    """`run` with the session itself replaced: which runs start, and where their results go."""
+
+    def start(self, results, atlas_sha, setups=None, dirty=()):
+        started = []
+
+        def fake_run(cfg, project, tasks, task, setup_id, *_args, **_kw):
+            started.append(setup_id)
+            return {"status": "ok", "by": atlas_sha}
+
+        args = argparse.Namespace(project="n8n", checkout="/none", engine=None, dry=False, only=None, setups=setups,
+                                  allow_dirty_atlas=bool(dirty))
+        with mock.patch.multiple(suite, results_dir=lambda *a, **k: results, atlas_state=lambda: (atlas_sha, list(dirty)),
+                                 check_project=mock.DEFAULT, check_index=mock.DEFAULT, git=lambda *a, **k: "",
+                                 do_run=fake_run, write_report=mock.DEFAULT), \
+                contextlib.redirect_stdout(io.StringIO()):
+            suite.cmd_run(args)
+        return started
+
+    def test_ac42_a_changed_atlas_starts_new_results(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(len(self.start(d, "a" * 40)), 10)
+            self.assertEqual(self.start(d, "a" * 40), [], "the same commit keeps its finished runs")
+            old = os.path.join(d, "a" * 10, "a-webhook-sanitizer__C.json")
+            before = open(old).read()
+            self.assertEqual(len(self.start(d, "b" * 40)), 10)
+            self.assertEqual(open(old).read(), before)
+
+    def test_ac42_uncommitted_changes_are_never_finished(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.start(d, "a" * 40)
+            for _ in range(2):
+                self.assertEqual(len(self.start(d, "a" * 40, dirty=[" M src/x.ts"])), 10)
+
+    def test_ac43_only_c_runs_without_a_named_setup(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(set(self.start(d, "a" * 40)), {"C"})
+            self.assertEqual(set(self.start(d, "a" * 40, setups="A")), {"A"})
 
 
 class Toolchain(unittest.TestCase):

@@ -57,10 +57,10 @@ last_updated: 2026-12-25
 | `AC-39` | `FR-10` | Validation | Retrieval stops on a project at another commit | `Verified` (`test/bench.test.ts`) |
 | `AC-40` | `FR-11` | Happy Path | Real-use check counts searches, matches and Atlas calls once each | `Verified` (`test/bench.test.ts`) |
 | `AC-41` | `FR-11` | Edge Case | Real-use output holds no prompt, path or command | `Verified` (`test/bench.test.ts`) |
-| `AC-42` | `FR-08` | Happy Path | A changed Atlas starts a new set of results | `Pending` |
-| `AC-43` | `FR-04` | Happy Path | Without a named setup only C runs | `Pending` |
+| `AC-42` | `FR-08` | Happy Path | A changed Atlas starts a new set of results | `Verified` (`bench/suite/test_suite.py`) |
+| `AC-43` | `FR-04` | Happy Path | Without a named setup only C runs | `Verified` (`bench/suite/test_suite.py`) |
 | `AC-44` | `FR-10` | Validation | Small losses of the short form do not add up | `Pending` |
-| `AC-45` | `FR-11` | Happy Path | Real-use check counts the sessions Atlas took part in | `Pending` |
+| `AC-45` | `FR-11` | Happy Path | Real-use check counts the sessions Atlas took part in | `Verified` (`test/bench.test.ts`) |
 | `AC-46` | `FR-12` | Edge Case | A small or single difference is called directional | `Pending` |
 
 ---

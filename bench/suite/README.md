@@ -5,7 +5,7 @@
 | Layer | Command |
 |---|---|
 | 1. Retrieval check, no model | `npm run build`, then `node bench/suite/retrieval.mjs <project> <checkout> [--index <dir>] [--detail]` |
-| 2. Task benchmark, model sessions | `python3 bench/suite/suite.py run <project> <checkout> --setups C`, then `--setups A` |
+| 2. Task benchmark, model sessions | `python3 bench/suite/suite.py run <project> <checkout>` (setup C only), then the same with `--setups A` |
 | 3. Real use, no model | `node bench/suite/usage.mjs [--since YYYY-MM-DD]` |
 
 `--index` keeps the index of the checkout for the next retrieval run. Delete that folder after a change to a language pack.
@@ -22,7 +22,7 @@ This harness is a maintainer tool outside the published package. It calls the ac
 - `suite.json`: suite version, engine profiles (`main` model + `subagent` model + optional prices), the four setups, the Explore agent, the pinned projects.
 - `tasks/<project>.json`: ten tasks (two per category a–e) with answer keys; `key_meta.checked_by` must be set.
 - `suite.py`: `prepare`, `plan`, `run`, `report` (pass `--engine claude-code|antigravity`, default `claude-code`). `scoring.py`: pure scoring rules. `test_suite.py`: unit tests.
-- Results: `bench/results/suite-<major>/<project>/` for `claude-code` and `bench/results/suite-<major>/<engine>/<project>/` for other engines (one `<task>__<setup>.json` and a gzipped transcript per run, `fingerprints.json`, `REPORT.md`); dry runs under `dry/`.
+- Results: `bench/results/suite-<major>/<project>/` for `claude-code` and `bench/results/suite-<major>/<engine>/<project>/` for other engines. It holds `fingerprints.json` and one folder per Atlas commit with one `<task>__<setup>.json` and a gzipped transcript per run and `REPORT.md`; dry runs under `dry/`. Run C and A at the same commit: commit the report only after both.
 
 ## Setups
 
@@ -47,7 +47,9 @@ cd $B/n8n && source ~/.nvm/nvm.sh && nvm use 24 && pnpm install --frozen-lockfil
 python3 bench/suite/suite.py prepare n8n $B/n8n
 python3 bench/suite/suite.py plan n8n $B/n8n
 python3 bench/suite/suite.py run n8n $B/n8n --dry   # setup guards only, no model calls
-python3 bench/suite/suite.py run n8n $B/n8n         # all four setups: 40 sessions, then REPORT.md
+python3 bench/suite/suite.py run n8n $B/n8n         # setup C only: 10 sessions, then REPORT.md
+# read the report, fix Atlas if needed (commit, prepare, run again), then the comparison:
+python3 bench/suite/suite.py run n8n $B/n8n --setups A
 ```
 
 ### Immich (suite 1.1, Flutter app in `mobile/`)
@@ -72,9 +74,9 @@ dart run drift_dev schema generate --data-classes --companions drift_schemas/mai
 flutter analyze --no-fatal-infos --no-fatal-warnings                # baseline: No issues found
 ```
 
-Then `prepare`, `plan` and `run` as above with `immich <bench>/immich` (add `--engine antigravity` to run the Antigravity profile).
+Then `prepare`, `plan` and `run` as above with `immich <bench>/immich` (`--engine antigravity` selects the Antigravity profile, which FR-04 excludes until its shell and web tools can be turned off).
 
-`run` stops before any session when the project is off its pin or dirty, the index is missing or built at another commit, a key is missing or unchecked, the Atlas tree is dirty, or a task/setup changed under existing results of the same major version. Finished runs are skipped on a rerun; failed and invalid runs run again. `--only` and `--setups` narrow a run.
+`run` stops before any session when the project is off its pin or dirty, the index is missing or built at another commit, a key is missing or unchecked, the Atlas tree is dirty, or a task/setup changed under existing results of the same major version. Finished runs of the same Atlas commit are skipped on a rerun; failed and invalid runs run again. `--only` and `--setups` narrow a run.
 
 ## Known limits (v1)
 

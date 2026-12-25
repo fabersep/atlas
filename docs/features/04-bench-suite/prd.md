@@ -30,11 +30,11 @@ The same 20 questions serve layers 1 and 2. A new idea is tested with them first
 | :--- | :--- | :--- | :--- | :--- |
 | **Versioned suite: pinned projects, categorized tasks, answer keys** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
 | **Four setups in isolated, installed-as-shipped homes** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
-| **Results kept per Atlas commit, setup C first** | `v0.3` | `P0 (Must Have)` | Atlas maintainer | `Planned` |
+| **Results kept per Atlas commit, setup C first** | `v0.3` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
 | **Full run record and routing diagnostics** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
 | **Deterministic scoring and comparison report** | `v0.2` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
 | **Retrieval check without a model** | `v0.3` | `P0 (Must Have)` | Atlas maintainer | `Implemented` |
-| **Real-use check on stored sessions** | `v0.3` | `P1 (Should Have)` | Atlas maintainer | `In Progress` |
+| **Real-use check on stored sessions** | `v0.3` | `P1 (Should Have)` | Atlas maintainer | `Implemented` |
 | **Rules text without Scout when Scout is not installed** | `v0.2` | `P0 (Must Have)` | Claude Code user running `faber-atlas init --no-scout` | `Implemented` |
 
 ---
