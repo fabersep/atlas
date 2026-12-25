@@ -1,6 +1,6 @@
 # Does Atlas pay off in Claude Code? Review and measurements, 2026-11-28
 
-Written at the end of a Claude Code session (Brain card #404) so another session can check the work. Short version: **in Claude Code, Atlas did not lower the cost of answering code questions in any setup measured.** Its best setup cut tool calls and tokens read, but cost stayed flat. The README's headline numbers count only the main model and leave out the Scout's own cost.
+Written at the end of a Claude Code session so another session can check the work. Short version: **in Claude Code, Atlas did not lower the cost of answering code questions in any setup measured.** Its best setup cut tool calls and tokens read, but cost stayed flat. The README's headline numbers count only the main model and leave out the Scout's own cost.
 
 ## 1. What this session changed
 
@@ -10,9 +10,9 @@ Written at the end of a Claude Code session (Brain card #404) so another session
 | [#2](https://github.com/fabersep/atlas/pull/2) | One-time `init` for every project: one global entry per tool with no `--root`; the server finds the project (client `roots/list`, else the git root above its start folder) and refuses the home folder and `/`; Scout moved to `~/.claude/agents` and `~/.gemini/GEMINI.md` | merged, in npm 0.1.0 |
 | [#3](https://github.com/fabersep/atlas/pull/3) | Every MCP tool takes an optional `root`, because the Antigravity app starts MCP servers in `/`; the server asks for roots again; stderr diagnostics; version 0.1.1 | merged, **not published** |
 | [#4](https://github.com/fabersep/atlas/pull/4) | `init` adds an Atlas block to `~/.claude/CLAUDE.md` and `mcp__faber-atlas` to `permissions.allow` | merged, **not published** |
-| [#5](https://github.com/fabersep/atlas/pull/5) | Session-start hook that shows the zoom 0 map (Claude Code and Antigravity), MCP `instructions`, `alwaysLoad` on `map`/`flow`/`impact` | **draft, owner said do not merge** |
+| [#5](https://github.com/fabersep/atlas/pull/5) | Session-start hook that shows the zoom 0 map (Claude Code and Antigravity), MCP `instructions`, `alwaysLoad` on `map`/`flow`/`impact` | **draft, not to be merged** |
 
-npm: `@fabersep/atlas@0.1.0` was published 2026-11-28 10:25 UTC from main after #2. `main` is 0.1.1 (#3, #4). The owner's Mac ran `init` with 0.1.0.
+npm: `@fabersep/atlas@0.1.0` was published 2026-11-28 10:25 UTC from main after #2. `main` is 0.1.1 (#3, #4). The test computer ran `init` with 0.1.0.
 
 ## 2. The README benchmark, re-read
 
@@ -29,7 +29,7 @@ The README's "-36% tokens, -49% time" is the primary column only. In total the g
 
 ## 3. Measurements in Claude Code
 
-All runs were fresh `claude -p` sessions (Claude Code 2.1.330) with the owner's real user settings, no "Atlas" in the prompt, Atlas tools pre-allowed (`--allowedTools ... mcp__faber-atlas`), one run per cell. Correctness was graded by keywords checked against the code (`analyze.py`, `KEYS`).
+All runs were fresh `claude -p` sessions (Claude Code 2.1.330) with real user settings, no "Atlas" in the prompt, Atlas tools pre-allowed (`--allowedTools ... mcp__faber-atlas`), one run per cell. Correctness was graded by keywords checked against the code (`analyze.py`, `KEYS`).
 
 ### 3a. Small repository (a copy of this repo, ~5k lines of TypeScript), Sonnet, default effort
 
@@ -63,7 +63,7 @@ A first large run was **discarded**: the shell loop fed `questions.tsv` into `cl
 
 - Repeat runs (n = 1 per cell; differences of a few tool calls are noise-sized).
 - Edit tasks (all large-repo questions were questions, not changes) and longer sessions where the map is reused across many turns.
-- Cost per correct answer with a Sonnet main model that delegates to a Haiku Scout on purpose. The owner suggested "Sonnet low + Haiku low"; both were measured as main models, the delegation pair was not, since Claude Code never delegated on its own.
+- Cost per correct answer with a Sonnet main model that delegates to a Haiku Scout on purpose. Sonnet low and Haiku low were measured as main models; the delegation pair was not, since Claude Code never delegated on its own.
 - Antigravity: only checked that `~/.gemini/config/hooks.json` SessionStart hooks run and the model sees the text (temporary probe, removed). No Antigravity cost measurement.
 
 ## 5. Re-running

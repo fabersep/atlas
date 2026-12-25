@@ -3,7 +3,7 @@ id: feature.output_hygiene.acceptance_criteria
 type: acceptance_criteria
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 ---
 
 # Output Hygiene — Acceptance Criteria (BDD)
@@ -60,6 +60,7 @@ last_updated: 2026-12-24
 | `AC-42` | `FR-04` | Happy Path | Built-in multi-token `check_commands` defaults match `cargo test` and colon-suffixed `npm run test:unit` | `Passing` |
 | `AC-43` | `FR-01` | Edge Case | Running in the home directory with no Git repo prints in-memory Preview Card + warning and creates no `~/.faber-atlas/` | `Passing` |
 | `AC-46` | `FR-07` | Edge Case | The opt-in hook and the Codex/Cursor rules text start Atlas through the global command only; an installed hook with the `npx` form is upgraded, and undo removes both forms | `Passing` |
+| `AC-47` | `FR-02` | Edge Case | A large failing test run with `#` lines (TAP) shows its failed tests instead of a Markdown outline | `Passing` |
 
 ---
 
@@ -99,6 +100,11 @@ last_updated: 2026-12-24
 - **GIVEN:** Default `preview_tail` of `5` and a fixture test script emitting `400` lines where lines `210` and `215` contain failure assertions and exiting with status `1`
 - **WHEN:** `faber-atlas hygiene run` executes that fixture script
 - **THEN:** The full output is saved to `.faber-atlas/logs/`, stdout prints a `FAIL (OFFLOADED)` Preview Card showing the first `5` lines, a Matching Error Lines section citing `L210` and `L215`, the last `10` lines (`max(10, preview_tail)`), and the log path, exiting with status `1`
+
+#### Scenario AC-47: A failing test run with `#` lines shows its failed tests
+- **GIVEN:** A fixture script emitting `300` TAP results, each after a `# Subtest:` line and each with `error` in its name, where only test `210` is `not ok`, plus passed `✔` lines with `failed` in their names, and exiting with status `1`
+- **WHEN:** `faber-atlas hygiene run` executes that fixture script
+- **THEN:** Stdout prints a `FAIL (OFFLOADED)` Preview Card with content kind `text` whose Matching Error Lines section cites only the `not ok 210` line, with no Markdown outline
 
 #### Scenario AC-08: Large JSON output renders shape + sample Preview Card even with stderr warnings
 - **GIVEN:** A fixture script writing a `25 KB` JSON array to stdout and a `2`-line deprecation warning to stderr with exit code `0`

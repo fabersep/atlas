@@ -37,8 +37,15 @@ export interface NumberedLine {
   cut: boolean;
 }
 
-const ERROR_LINE = /error|fail|panic|exception|assert/i;
+const ERROR_LINE = /error|fail|panic|exception|assert|^\s*not ok\b/i;
+/** A passing or only announced test, whatever its name says (`ok 3 - reports an error`). */
+const PASSED_TEST = /^\s*(?:ok \d|# Subtest:|\u2714|\u2713)/;
 export const MAX_ERROR_LINES = 10;
+
+/** `latin1` is the raw line; its UTF-8 check marks are only readable after decoding. */
+function isErrorLine(latin1: string): boolean {
+  return ERROR_LINE.test(latin1) && !PASSED_TEST.test(Buffer.from(latin1, 'latin1').toString('utf8'));
+}
 
 /** Head, tail and matching error lines of the combined output. */
 export class OutputTracker {
@@ -55,7 +62,7 @@ export class OutputTracker {
   private add(text: string, cut: boolean): void {
     const line = { n: ++this.lines, text, cut };
     if (this.head.length < this.headCount) this.head.push(line);
-    if (this.errors.length < MAX_ERROR_LINES && ERROR_LINE.test(text)) this.errors.push(line);
+    if (this.errors.length < MAX_ERROR_LINES && isErrorLine(text)) this.errors.push(line);
     this.tail.push(line);
     if (this.tail.length > this.tailCount) this.tail.shift();
   }
@@ -170,8 +177,11 @@ export interface TextKind {
   json?: unknown;
 }
 
-/** JSON (whole stdout parses), NDJSON (every line a JSON value), Markdown (2+ ATX headings outside fences), else text. */
-export function detectTextKind(stdout: StdoutAnalyzer, truncated: boolean): TextKind {
+/**
+ * JSON (whole stdout parses), NDJSON (every line a JSON value), Markdown (2+ ATX headings outside fences), else text.
+ * A run that failed or was interrupted is never Markdown: `#` lines in a test log (TAP) look like headings, and an outline hides the errors.
+ */
+export function detectTextKind(stdout: StdoutAnalyzer, truncated: boolean, failed: boolean): TextKind {
   const json = truncated ? '' : stdout.json;
   if (/^\s*[{[]/.test(json)) {
     try {
@@ -181,6 +191,6 @@ export function detectTextKind(stdout: StdoutAnalyzer, truncated: boolean): Text
     }
   }
   if (stdout.records >= 2 && stdout.allRecordsJson) return { kind: 'ndjson' };
-  if (stdout.headingCount >= 2) return { kind: 'markdown' };
+  if (!failed && stdout.headingCount >= 2) return { kind: 'markdown' };
   return { kind: 'text' };
 }

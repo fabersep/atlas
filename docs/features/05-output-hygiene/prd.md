@@ -3,7 +3,7 @@ id: feature.output_hygiene.prd
 type: prd
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 ---
 
 # Output Hygiene (Quiet Tests, Lossless Log Wrapper & Log Scout) — Product Requirements Document (PRD)
@@ -73,10 +73,10 @@ Even when code discovery is optimized by Atlas, primary AI models still suffer s
     - Content-aware body:
       - **JSON:** Compact schema/shape summary capped at `30` lines plus a bounded sample (first array item or compact top-level snippet, clamped). Falls back to plain text if truncated at the capture cap or malformed.
       - **NDJSON:** First-line parsed shape/sample plus total record count.
-      - **Markdown** (detected when stdout has at least `2` ATX `#` headings outside fenced code blocks): Heading outline plus a bounded snippet of the opening section.
+      - **Markdown** (detected when the run exited `0` and stdout has at least `2` ATX `#` headings outside fenced code blocks; a failed or interrupted run gets the plain-text body, because `#` lines in a test log look like headings and an outline would hide the errors): Heading outline plus a bounded snippet of the opening section.
       - **Binary:** Never prints raw bytes; reports detected media/file type (or `binary`), byte size, and saved file path; saved verbatim without UTF-8 replacement or text redaction.
       - **Plain text / logs (exit `0`):** First `preview_head` lines (default `5`), omitted line count, and last `preview_tail` lines (default `5`).
-      - **Plain text / logs (non-zero exit):** First `preview_head` lines (default `5`), a bounded generic **Matching Error Lines** section (first `10` lines matching generic `error|fail|panic|exception|assert` indicators with `L`-prefixed 1-based line numbers), omitted line count, and a failure tail of `max(10, preview_tail)` lines.
+      - **Plain text / logs (non-zero exit):** First `preview_head` lines (default `5`), a bounded generic **Matching Error Lines** section (first `10` lines matching generic `error|fail|panic|exception|assert` indicators or a TAP `not ok`, leaving out lines of passed tests such as `ok 3 - reports an error`, with `L`-prefixed 1-based line numbers), omitted line count, and a failure tail of `max(10, preview_tail)` lines.
     - Every displayed preview line is clamped to `preview_line_chars` (default `200` characters) with an explicit truncation indicator.
     - A one-line next-step hint directing the agent to targeted grep/read or cheap `log-scout` delegation.
 

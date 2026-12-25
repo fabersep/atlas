@@ -128,7 +128,7 @@ const EXT: Record<ContentKind, string> = { text: 'log', json: 'json', ndjson: 'j
 type Outcome = HygieneMetricEvent['outcome'];
 
 function report(req: RunRequest, capture: Capture, done: Finished): { text: string; outcome: Outcome; kind: ContentKind; lines: number } {
-  const text = capture.binary ? null : detectTextKind(capture.analyzer, capture.truncated);
+  const text = capture.binary ? null : detectTextKind(capture.analyzer, capture.truncated, Boolean(done.interrupted) || done.exitCode !== 0);
   const kind: ContentKind = text?.kind ?? 'binary';
   const { savedPath, stderrSavedPath } = finishLogs(capture, capture.binary?.ext ?? EXT[kind], req.config);
   const isCheck = req.mode === 'check' || (req.mode === 'auto' && isCheckCommand(req.argv, req.config.check_commands));
