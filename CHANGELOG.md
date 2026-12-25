@@ -2,6 +2,16 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.3](https://github.com/fabersep/atlas/compare/v0.3.2...v0.3.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* add Atlas matches to the searches agents really write ([17cc752](https://github.com/fabersep/atlas/commit/17cc752a125a7a043be28b3394bf9e0f7bf14c36))
+* find callers through typed parameters and keep MCP answers short ([7aac02a](https://github.com/fabersep/atlas/commit/7aac02aad94ac47f0de26c740158e0db12bdefb2))
+* keep wrong callers, foreign projects and double scans out of answers ([d08ac01](https://github.com/fabersep/atlas/commit/d08ac01804fb0c365b55b2195e7cb62bb084e676))
+* make the search hook, impact and answer sizes work on real projects ([2f38ad6](https://github.com/fabersep/atlas/commit/2f38ad630b39ab275633ce81e7ffec73e2a66089))
+
 ## [0.3.2](https://github.com/fabersep/atlas/compare/v0.3.1...v0.3.2) (2026-12-24)
 
 
