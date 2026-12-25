@@ -129,7 +129,11 @@ function stemOf(word: string): string {
 
 function queryTerms(cleaned: string): Term[] {
   const words = cleaned.split(/\s+/).filter(Boolean);
-  const telling = words.filter((w) => !QUESTION_WORDS.has(w.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')));
+  const isQuestionWord = (w: string) => {
+    const parts = w.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    return parts.length === 1 && QUESTION_WORDS.has(parts[0]);
+  };
+  const telling = words.filter((w) => !isQuestionWord(w));
   return tokenize((telling.length ? telling : words).join(' ')).map((text) => ({ text, stem: stemOf(text) }));
 }
 
