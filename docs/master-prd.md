@@ -1,8 +1,8 @@
 ---
 id: atlas.master_prd
 type: master_prd
-status: verified
-last_updated: 2026-12-25
+status: in_review
+last_updated: 2026-12-26
 ---
 
 # FaberSEP Atlas — Master Product Requirements Document (PRD)
@@ -58,19 +58,13 @@ flowchart LR
 ## 4. Core User Journeys
 
 ### Journey 1: Setup & First Value (Onboarding)
-1. **Install / Run:** Developer runs `npm install -g @fabersep/atlas`, then `faber-atlas init` once per computer.
-2. **Apply once:** `init` applies directly (with backups; `--preview` writes nothing) and serves every project from then on; the MCP server finds the project the tool has open.
-3. **First Value:** Next agent session automatically has `faber-atlas` MCP tools (`map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`) and auto-scans on first query; developer can run `faber-atlas stats` to verify token reduction immediately.
+One-time machine setup (`npm install -g @fabersep/atlas`, `faber-atlas init`), first auto-scanned MCP query, and local savings verification are mapped step by step in [docs/flows.md](flows.md) (`F-08`, `F-01`, `F-05`, and section `2.3`).
 
 ### Journey 2: Daily AI Coding Loop (Zero Prompt Overhead)
-1. **Trigger:** Developer asks their AI agent a normal task (bug fix, refactor, feature).
-2. **Execution:** Agent (or an optional cheap read-only scout subagent) calls `map` (`zoom=0` then `zoom=1`), `flow`/`impact`, and `brief`/`neighborhood` via MCP; incremental freshness keeps results current after every edit.
-3. **Outcome:** Agent locates exact `file:line` targets and callers with fewer tokens, lower latency, and fewer hallucinations.
+Routine codebase exploration and refactor impact checks — letting agents locate exact targets and callers with fewer tokens, lower latency, and fewer hallucinations — are mapped in [docs/flows.md](flows.md) (`F-01`, `F-02`, and `F-04`).
 
 ### Journey 3: Failure Modes, Diagnostics & Recovery
-1. **Degraded State:** Syntax error in a source file, unsupported file extension, missing index, or misconfigured `.gitignore`.
-2. **Safe Behavior:** Broken files are recorded without aborting the scan; unsupported files are listed honestly without guessing; `faber-atlas doctor` reports clear `PASS / WARN / FAIL` checks.
-3. **Recovery:** Re-running `faber-atlas scan` or querying with `--fresh` refreshes the index; `faber-atlas init --undo` cleanly reverts setup changes.
+Degraded index/parse states, `faber-atlas doctor` checks, index refresh (`scan`, `--fresh`), and clean removal (`init --undo`) are mapped in [docs/flows.md](flows.md) (`F-06`, `F-01`, `F-02`, and section `2.1`). Unsupported file handling is specified in [docs/architecture.md](architecture.md) (§6).
 
 ---
 

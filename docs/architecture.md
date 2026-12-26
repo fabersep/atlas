@@ -1,8 +1,8 @@
 ---
 id: atlas.architecture
 type: architecture
-status: verified
-last_updated: 2026-12-24
+status: in_review
+last_updated: 2026-12-26
 ---
 
 # FaberSEP Atlas — Architecture Guide
@@ -60,6 +60,8 @@ flowchart TD
 ---
 
 ## 3. Core Data & Execution Flows
+
+> User-facing flows, observable states, and decision owners live in [docs/flows.md](flows.md); the subsections below describe the internal components and data pipelines that run them.
 
 ### Flow 1: Incremental Scan & Index Persistence
 
