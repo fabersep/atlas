@@ -1,8 +1,8 @@
 ---
 id: atlas.master_prd
 type: master_prd
-status: verified
-last_updated: 2026-12-25
+status: in_review
+last_updated: 2026-12-26
 ---
 
 # FaberSEP Atlas — Master Product Requirements Document (PRD)
@@ -58,19 +58,13 @@ flowchart LR
 ## 4. Core User Journeys
 
 ### Journey 1: Setup & First Value (Onboarding)
-1. **Install / Run:** Developer runs `npm install -g @fabersep/atlas`, then `faber-atlas init` once per computer.
-2. **Apply once:** `init` applies directly (with backups; `--preview` writes nothing) and serves every project from then on; the MCP server finds the project the tool has open.
-3. **First Value:** Next agent session automatically has `faber-atlas` MCP tools (`map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`) and auto-scans on first query; developer can run `faber-atlas stats` to verify token reduction immediately.
+A developer installs `@fabersep/atlas` globally and runs `faber-atlas init` once per computer to wire their AI tools across every project, then verifies token reduction with `faber-atlas stats`. See [F-05: Set up or remove Atlas for AI tools](flows.md#f-05-set-up-or-remove-atlas-for-ai-tools).
 
 ### Journey 2: Daily AI Coding Loop (Zero Prompt Overhead)
-1. **Trigger:** Developer asks their AI agent a normal task (bug fix, refactor, feature).
-2. **Execution:** Agent (or an optional cheap read-only scout subagent) calls `map` (`zoom=0` then `zoom=1`), `flow`/`impact`, and `brief`/`neighborhood` via MCP; incremental freshness keeps results current after every edit.
-3. **Outcome:** Agent locates exact `file:line` targets and callers with fewer tokens, lower latency, and fewer hallucinations.
+A developer asks their AI agent a normal coding task, and the agent uses Atlas's auto-fresh structural tools and optional Scout to locate exact targets and callers with fewer tokens and full-file reads. See [F-01: Ask how code works](flows.md#f-01-ask-how-code-works).
 
 ### Journey 3: Failure Modes, Diagnostics & Recovery
-1. **Degraded State:** Syntax error in a source file, unsupported file extension, missing index, or misconfigured `.gitignore`.
-2. **Safe Behavior:** Broken files are recorded without aborting the scan; unsupported files are listed honestly without guessing; `faber-atlas doctor` reports clear `PASS / WARN / FAIL` checks.
-3. **Recovery:** Re-running `faber-atlas scan` or querying with `--fresh` refreshes the index; `faber-atlas init --undo` cleanly reverts setup changes.
+Broken source files are recorded without aborting a scan and unsupported files are listed honestly without guessing, while `faber-atlas doctor`, `scan`, and `init --undo` let developers diagnose issues and recover safely. See [F-04: Diagnose and repair setup or index](flows.md#f-04-diagnose-and-repair-setup-or-index).
 
 ---
 
