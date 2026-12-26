@@ -2,7 +2,7 @@
 id: atlas.architecture
 type: architecture
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-26
 ---
 
 # FaberSEP Atlas — Architecture Guide
@@ -61,6 +61,8 @@ flowchart TD
 
 ## 3. Core Data & Execution Flows
 
+> Component wiring and runtime mechanics live below. User-visible steps, state transitions, and decision ownership live in [docs/flows.md](flows.md).
+
 ### Flow 1: Incremental Scan & Index Persistence
 
 ```mermaid
@@ -118,40 +120,29 @@ sequenceDiagram
 
 ### Flow 3: Output Hygiene (`faber-atlas hygiene run -- <command>`)
 
+> User-visible pass-through, `PASS`/Preview Card outcomes, and log states live in [docs/flows.md](flows.md#f-03-run-tests-builds-or-verbose-commands) and [Offloaded Command Log](flows.md#22-offloaded-command-log).
+
 ```mermaid
 sequenceDiagram
-    participant Agent as AI Agent / Developer
+    participant Caller as src/hygiene/cli.ts
     participant Run as src/hygiene/run.ts
     participant Cap as src/hygiene/capture.ts
-    participant Child as Command (no shell, stdin ignored)
-    participant Logs as .faber-atlas/logs/
+    participant Child as Child Process (no shell)
+    participant Logs as src/hygiene/logs.ts (.faber-atlas/logs/)
 
-    Agent->>Run: hygiene run [flags] -- cmd args
-    Run->>Run: Resolve git root (null for the home folder), load and validate config (flags > .faber-atlas.json > global > defaults)
-    Run->>Child: spawn
-    loop Each stdout/stderr chunk (arrival order)
-        Child-->>Cap: bytes
-        Cap->>Cap: First 8 KB of stdout: binary (magic bytes or NUL) or text
-        Cap->>Cap: Text: cut into lines (16 KB segments for long lines), strip ANSI, redact, feed head/tail/error-line and stdout-kind trackers
-        alt Still small (<= max_lines and <= max_bytes)
-            Cap->>Cap: Keep in memory
-        else Large or binary
-            Cap->>Logs: .gitignore first, then append to <name>.part (stop at max_capture_mb, keep draining)
-        end
-    end
+    Caller->>Run: loadHygieneConfig() + hygieneProjectRoot()
+    Run->>Child: spawnTarget() (stdin ignored)
+    Child-->>Cap: stdout/stderr chunks
+    Cap->>Cap: First 8 KB binary probe, 16 KB line segments, stripAnsi(), Redactor, OutputTracker, StdoutAnalyzer
+    Cap->>Logs: ensureLogsDir() + write <name>.part (capped at max_capture_mb)
     Child-->>Run: close (exit code or signal)
-    alt Never offloaded
-        Run-->>Agent: The cleaned output, exactly
-    else Offloaded
-        Run->>Logs: Rename .part to <name>.<log|json|md|ext>, prune stale .part files and the oldest finished logs
-        Run->>Run: Append a closed-enum hygiene event to metrics.jsonl
-        Run-->>Agent: PASS line (check command, exit 0) or Preview Card
-    end
+    Run->>Logs: finishLogs() (rename .part, pruneLogs())
+    Run->>Caller: renderPassLine() / renderCard() + recordHygieneMetric()
 ```
 
 - **Streaming and memory:** each stream keeps one partial line (at most a 16 KB segment, cut at a delimiter that does not split a token); trackers keep only bounded line prefixes (head, a ring of the last `max(10, preview_tail)` lines, the first 10 error lines); the small-output buffer is at most `max_bytes` plus one segment; the JSON buffer is at most `min(2 MB, max_capture_mb)`. Past the capture cap only the first 4 KB of each line is decoded for the preview, and a garbage collection runs every 2 MB read, so pipe buffers do not pile up.
-- **Redaction:** text is handled as latin1 strings (one char per byte), so patterns never corrupt other bytes and logs keep the raw bytes; redaction happens before any write, so a `SIGKILL` leaves no unredacted secret on disk. A PEM block is masked line by line with per-stream state.
-- **`.part` lifecycle:** the log is written as `<UTC time>-<pid>-<seq>-<slug>.part` and renamed when the run ends (`SIGINT`/`SIGTERM` are forwarded to the child first). Pruning never touches another run's `.part`; a `.part` whose process is dead, or unchanged for an hour, is stale and removed.
+- **Redaction:** text is handled as latin1 strings (one char per byte), so patterns never corrupt other bytes and logs keep the raw bytes; redaction happens in `Capture.emit()` before any disk write, and PEM blocks are masked line by line with per-stream state.
+- **File naming:** active logs are created as `<UTC time>-<pid>-<seq>-<slug>.part` and renamed on exit (`<name>.<log|json|md|ext>`); see [Offloaded Command Log](flows.md#22-offloaded-command-log) for pruning and stale-log rules.
 - **`hygiene` metric event:** `{ ts, event: "hygiene", mode: check|general, outcome: pass_line|card|fail_card|interrupted, kind: text|json|ndjson|markdown|binary, rawLines, rawBytes, emittedLines, emittedBytes, redactions, durationMs }`; no command, path or output text.
 
 ---

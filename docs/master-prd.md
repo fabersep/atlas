@@ -2,7 +2,7 @@
 id: atlas.master_prd
 type: master_prd
 status: verified
-last_updated: 2026-12-25
+last_updated: 2026-12-26
 ---
 
 # FaberSEP Atlas — Master Product Requirements Document (PRD)
@@ -57,20 +57,11 @@ flowchart LR
 
 ## 4. Core User Journeys
 
-### Journey 1: Setup & First Value (Onboarding)
-1. **Install / Run:** Developer runs `npm install -g @fabersep/atlas`, then `faber-atlas init` once per computer.
-2. **Apply once:** `init` applies directly (with backups; `--preview` writes nothing) and serves every project from then on; the MCP server finds the project the tool has open.
-3. **First Value:** Next agent session automatically has `faber-atlas` MCP tools (`map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`) and auto-scans on first query; developer can run `faber-atlas stats` to verify token reduction immediately.
+> End-to-end steps, state transitions, and decision ownership live in [docs/flows.md](flows.md).
 
-### Journey 2: Daily AI Coding Loop (Zero Prompt Overhead)
-1. **Trigger:** Developer asks their AI agent a normal task (bug fix, refactor, feature).
-2. **Execution:** Agent (or an optional cheap read-only scout subagent) calls `map` (`zoom=0` then `zoom=1`), `flow`/`impact`, and `brief`/`neighborhood` via MCP; incremental freshness keeps results current after every edit.
-3. **Outcome:** Agent locates exact `file:line` targets and callers with fewer tokens, lower latency, and fewer hallucinations.
-
-### Journey 3: Failure Modes, Diagnostics & Recovery
-1. **Degraded State:** Syntax error in a source file, unsupported file extension, missing index, or misconfigured `.gitignore`.
-2. **Safe Behavior:** Broken files are recorded without aborting the scan; unsupported files are listed honestly without guessing; `faber-atlas doctor` reports clear `PASS / WARN / FAIL` checks.
-3. **Recovery:** Re-running `faber-atlas scan` or querying with `--fresh` refreshes the index; `faber-atlas init --undo` cleanly reverts setup changes.
+- **Journey 1 — Setup & First Value (Onboarding):** One global install and setup serves every repository on the machine with backups and clean undo; the first agent query builds the index automatically. See [F-04](flows.md#f-04-set-up-customize-upgrade-or-remove-atlas) and [AI Tool Setup](flows.md#23-ai-tool-setup-automated-tools).
+- **Journey 2 — Daily AI Coding Loop (Zero Prompt Overhead):** Developers ask normal coding, impact, and test questions while agents use Atlas structural tools, optional read-only scouts, enrich hooks, and Output Hygiene to keep context small and accurate. See [F-01](flows.md#f-01-ask-how-code-works-find-a-bug-or-look-up-a-spec-id), [F-02](flows.md#f-02-check-what-changing-a-symbol-breaks), and [F-03](flows.md#f-03-run-tests-builds-or-verbose-commands).
+- **Journey 3 — Failure Modes, Diagnostics & Recovery:** Syntax errors, unsupported languages, corrupted indexes, unwritable log folders, and broken tool paths degrade safely without corrupting user files or hiding errors; `faber-atlas doctor`, incremental rescans, and `init --undo` handle recovery. See [States](flows.md#2-states) and the recovery notes in [docs/flows.md](flows.md).
 
 ---
 
