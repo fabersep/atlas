@@ -110,7 +110,7 @@ The assistant tests are small and used earlier versions, so expect different num
 
 **Will it ask for permission all the time?** Not in Claude Code. In Antigravity, choose "Always allow" the first time.
 
-**Will it block my commands?** No. Your assistant is told to start noisy commands through Atlas; `faber-atlas init --output-hook` makes that automatic. [More questions](docs/how-it-works.md#common-questions)
+**Will it block my commands?** No. Your assistant is told to start noisy commands through Atlas; `faber-atlas init --output-hook` makes that automatic in Claude Code. [More questions](docs/how-it-works.md#common-questions)
 
 ---
 

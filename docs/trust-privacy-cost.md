@@ -68,7 +68,7 @@ These changes apply to **every project** you open in those tools. Three of them 
 
 - **Atlas's MCP tools** are allowed in Claude Code without a prompt. They cannot change your source files or run commands. `--no-allow` leaves this out.
 - **The search hook** in Claude Code adds Atlas matches to searches. It only adds context: it never answers "allow", so Claude Code asks about a search exactly as it would without the hook. `--no-hooks` leaves out all default hooks.
-- **The output hook** is off unless you add `--output-hook`. It rewrites single shell commands so that they run through Output Hygiene. It never answers "allow", so the tool asks as usual. In Antigravity it rewrites only well-known check commands such as `npm test` and leaves every other command untouched; Antigravity's documentation does not say whether a rewritten command is still confirmed, so check that on your setup.
+- **The output hook** is off unless you add `--output-hook`, and it exists for Claude Code only. It rewrites single shell commands so that they run through Output Hygiene. It never answers "allow", so Claude Code asks as usual. Antigravity gets no such hook, because a rewritten command could run there without asking you. Atlas 0.3.5 and earlier installed one in Antigravity with `--output-hook`; run `faber-atlas init` once to remove it.
 
 Before you set up:
 

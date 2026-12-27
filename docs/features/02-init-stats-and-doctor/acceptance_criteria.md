@@ -244,7 +244,7 @@ last_updated: 2026-12-25
 ### 02/AC-38: Running init again replaces the `npx` entries without duplicates; undo handles both kinds
 - **GIVEN** a home folder set up by 0.3.0, where every MCP entry and hook runs `npx -y @fabersep/atlas ...`, next to the user's own hooks, some in the same group as an Atlas hook
 - **WHEN** the user runs `faber-atlas init`
-- **THEN** each Atlas entry and hook is replaced by the new form, none is doubled, an installed `hygiene hook` stays installed in the new form, the user's own hooks and servers stay, and a second run changes nothing; `init --preview --details` shows an upgraded hook as updated
+- **THEN** each Atlas entry and hook is replaced by the new form, none is doubled, an installed `hygiene hook` of Claude Code stays installed in the new form (the one in Antigravity is removed, `05/AC-48`), the user's own hooks and servers stay, and a second run changes nothing; `init --preview --details` shows an upgraded hook as updated
 - **AND** `faber-atlas init --undo` removes Atlas's entries and hooks of both kinds, on a home folder that was never upgraded as well, and keeps the user's own
 - **AND** a command that only looks like Atlas's (`my-faber-atlas pre-grep`, `faber-atlas pre-grepper`) is never taken for it.
 

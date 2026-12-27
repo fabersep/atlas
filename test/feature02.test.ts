@@ -577,19 +577,18 @@ test('02/AC-27: undo leaves rules files without an Atlas block byte for byte, an
 test('02/AC-27: user commands in Antigravity\'s Atlas hooks survive a second setup and undo', () => {
   const home = tempDir();
   const file = path.join(home, '.gemini', 'config', 'hooks.json');
-  const options = { userHome: home, engines: ['antigravity' as const], outputHook: true };
+  const options = { userHome: home, engines: ['antigravity' as const] };
   planOrApplyInit(options);
   type Hooks = Record<string, Record<string, unknown[]>>;
   const read = () => JSON.parse(fs.readFileSync(file, 'utf8')) as Hooks;
   const mine = { type: 'command', command: 'my-own-check' };
   const cfg = read();
   cfg['faber-atlas'].PreInvocation.push(mine);
-  (cfg['faber-atlas-hygiene'].PreToolUse[0] as { hooks: unknown[] }).hooks.push(mine);
   writeFiles(home, { '.gemini/config/hooks.json': JSON.stringify(cfg) });
   planOrApplyInit(options);
   assert.deepEqual(read(), cfg, 'a second setup changes nothing');
   planOrApplyInit({ ...options, undo: true });
-  assert.deepEqual(read(), { 'faber-atlas': { PreInvocation: [mine] }, 'faber-atlas-hygiene': { PreToolUse: [{ matcher: 'run_command', hooks: [mine] }] } });
+  assert.deepEqual(read(), { 'faber-atlas': { PreInvocation: [mine] } });
 });
 
 test('02/AC-27: a link at the backup path is replaced, never written through', { skip: process.platform === 'win32' }, () => {
@@ -702,16 +701,6 @@ test('02/AC-29: --details never prints a line the user added inside an Atlas blo
   }
 });
 
-test('02/AC-27: the Antigravity output hook is added when its command only sits under another matcher', () => {
-  const home = tempDir();
-  const group = (matcher: string, command: string) => ({ matcher, hooks: [{ type: 'command', command, timeout: 10 }] });
-  const old = 'npx -y @fabersep/atlas hygiene hook';
-  writeFiles(home, { '.gemini/config/hooks.json': JSON.stringify({ 'faber-atlas-hygiene': { PreToolUse: [group('other_tool', old)] } }) });
-  planOrApplyInit({ userHome: home, engines: ['antigravity'], outputHook: true });
-  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.gemini', 'config', 'hooks.json'), 'utf8')) as Record<string, { PreToolUse: unknown[] }>;
-  assert.deepEqual(cfg['faber-atlas-hygiene'].PreToolUse, [group('other_tool', old), group('run_command', `${path.join(FAKE_BIN, 'faber-atlas')} hygiene hook`)]);
-});
-
 test('02/AC-30: --help and options Atlas does not know write nothing', () => {
   const home = tempDir();
   writeFiles(home, { '.claude/settings.json': '{}', '.claude.json': '{}' });
@@ -797,7 +786,6 @@ test('02/AC-36: a fresh setup starts Atlas through the global command, never npx
   for (const sub of ['pre-grep', 'pre-prompt', 'hygiene hook']) assert.ok(commands.includes(`"faber-atlas ${sub}"`), sub);
   const agy = readJson(path.join(home, '.gemini', 'config', 'hooks.json'));
   assert.equal(agy['faber-atlas'].PreInvocation[0].command, `${GLOBAL} pre-invoke`);
-  assert.equal(agy['faber-atlas-hygiene'].PreToolUse[0].hooks[0].command, `${GLOBAL} hygiene hook`);
 
   for (const file of ['.claude.json', '.gemini/config/mcp_config.json', '.cursor/mcp.json', '.claude/settings.json', '.gemini/config/hooks.json', '.claude/CLAUDE.md', '.gemini/GEMINI.md']) {
     assert.ok(!/npx/.test(fs.readFileSync(path.join(home, file), 'utf8')), `${file} mentions npx`);
@@ -873,7 +861,7 @@ test('02/AC-38: running init on 0.3.0 entries replaces them without duplicates a
   assert.deepEqual(settings.hooks.UserPromptSubmit[0], { hooks: [mine] });
   const agy = readJson(path.join(home, '.gemini', 'config', 'hooks.json'));
   assert.deepEqual(agy['faber-atlas'].PreInvocation, [mine, { type: 'command', command: `${GLOBAL} pre-invoke`, timeout: 15 }]);
-  assert.equal(agy['faber-atlas-hygiene'].PreToolUse.length, 1);
+  assert.equal(agy['faber-atlas-hygiene'], undefined, 'the Antigravity output hook is removed (05/AC-48)');
   assert.equal(readJson(path.join(home, '.claude.json')).mcpServers['faber-atlas'].command, 'faber-atlas');
   assert.equal(readJson(path.join(home, '.cursor', 'mcp.json')).mcpServers['faber-atlas'].command, GLOBAL);
   // The details line shows an upgraded hook as updated, not as added.
@@ -969,7 +957,6 @@ test('02/AC-40: a desktop app starts Atlas without Node on its PATH', () => {
   assert.deepEqual([desktop.command, ...desktop.args.slice(0, 3)], [node, command, 'mcp', '--root']);
   const agy = readJson(hooks);
   assert.deepEqual(agy['faber-atlas'].PreInvocation.map((h: any) => h.command), [`"${node}" "${command}" pre-invoke`]);
-  assert.equal(agy['faber-atlas-hygiene'].PreToolUse[0].hooks[0].command, `"${node}" "${command}" hygiene hook`);
   assert.ok(planOrApplyInit(options).plans.every((p) => !p.changed), 'a second run changes nothing');
 
   // Started as the app does it, with no Node on the PATH; the command's path alone fails there.
