@@ -50,7 +50,7 @@ A Python project gets the same map, brief, search, neighborhood, flow, impact an
 - **NG-03:** Notebooks, Cython and other Python-like formats.
 - **NG-04:** Declared dependencies from `requirements.txt` and `pyproject.toml`. TOML cannot be read safely without a new dependency, and a distribution's name often differs from its import name (`PyYAML` is imported as `yaml`), so the dependency audit would report used packages as dormant.
 - **NG-05:** Django `urls.py`. A route there names a view in another file, which needs a link across files that a language pack cannot make.
-- **NG-06:** Route prefixes. A route is shown as its decorator writes it; prefixes from routers, blueprints or application mounting are not added.
+- **NG-06:** Route prefixes. A route is shown as its decorator writes it (an empty path as `/`, FR-04); prefixes from routers, blueprints or application mounting are not added.
 - **NG-07:** Matching a protocol or abstract base class to the classes that satisfy it. A base class is recorded as a base.
 
 ---
@@ -85,8 +85,8 @@ A Python project gets the same map, brief, search, neighborhood, flow, impact an
 - Calls through an imported `requests`, `httpx`, `aiohttp` or `urllib` are marked as HTTP; `sqlite3`, `psycopg`, `psycopg2`, `asyncpg`, `pymongo` and `redis` as database; `shutil` and the built-in `open` as file access; queued Celery tasks as queue. The names Atlas already recognizes in other languages (such as a receiver called `db`) count too. A call marked as HTTP, database or file access never links to project code; a queued task links to the project's task.
 
 ### FR-04: Entry points and exceptions
-- FastAPI and Flask route decorators give one entry point per HTTP method with the path as written, and an empty path is shown as `/`; Flask's method list is honored and defaults to `GET`. When the methods or the kind of route (such as a websocket) cannot be stated as an HTTP method, the entry point is `route:` with the path.
-- A decorator is a route only when its path is a plain string that is empty or starts with `/`. When the same file constructs the decorating object, it must be an application, router or blueprint; `cache.get("/key")` on a `Cache()` is not a route. An imported object's class is not visible, so a decorator on it with a path that starts with `/` counts as a route.
+- FastAPI and Flask route decorators give one entry point per HTTP method with the path as written; Flask's method list is honored and defaults to `GET`. When the methods or the kind of route (such as a websocket) cannot be stated as an HTTP method, the entry point is `route:` with the path. An empty path is shown as `/` in both forms.
+- A decorator is a route only when its path is a plain string that is empty or starts with `/`. When the same file constructs the decorating object, it must be an application, router or blueprint; `cache.get("/key")` on a `Cache()` is not a route. An imported object's class is not visible, so a decorator on it with such a path counts as a route.
 - Celery task decorators (`shared_task`, or `task` on an application object) give a `job:` entry point with the function's name, and a second one with the explicit task name when it is stated. Queuing with `delay` or `apply_async` links by the function name, so every task with that function name is shown. Queuing with `send_task` links by the text given, so it reaches the tasks with that explicit name or function name.
 - Exceptions raised by class name are listed on the raising function. Re-raising a variable or a bare `raise` lists nothing.
 
@@ -145,7 +145,7 @@ flowchart TD
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **GAP-01** | Calls that name no import are linked by name, as in every language. Still open: (a) a method call on a value whose type is an imported class can link to a class of the same name in another file; (b) inherited methods are searched depth first; (c) job names are compared without punctuation, and tasks with the same function name in different modules are all linked. Calls through an import are not affected (feature 01 FR-04). | Wrong extra links in flow and impact when names collide | `Open` |
+| **GAP-01** | Some calls are still linked by name, as in every language. (a) A method call on a value, on a new instance or through `super()` whose class is imported looks for the class by name in the calling file, then in the files it imports, then anywhere, so it can link to a class of the same name in another file, also when the class comes from an external package. (b) A base class is found by name in the same way, also for a class reached through an import, and inherited methods are searched depth first. (c) A call through an import goes back to the name when the imported file does not define the function or class itself (a package that re-exports it), or when the import names a package of the project that resolves to no file (feature 01 FR-04). (d) Job names are compared without punctuation, and tasks with the same function name in different modules are all linked. | Wrong extra links in flow and impact when names collide | `Open` |
 | **GAP-02** | Calls through an absolute import of a module that lies outside the importing file's own folders (`from shop import services` in a script next to `src/`) produce no link when the function is called through the module. | Missing link, never a wrong one | `Closed`: the call site names the import (feature 01 FR-04), tested for the `from shop import services` form |
 
 ---
@@ -156,3 +156,4 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-22 | discussion | whole spec | claude-opus-5-6 | gpt-6.2-sol | done | `private` |
 | 2026-12-24 | approval | FR-03 calls through an imported module, GAP-01, GAP-02 (feature 01 FR-04) | claude-opus-5-6 | — | owner | `private` |
+| 2026-12-28 | discussion | NG-06, FR-04 (routes), GAP-01, AC-14, AC-41, target release, 2.1 Problem, "Keep the change inside the pack" decision | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |

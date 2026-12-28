@@ -56,6 +56,7 @@ last_updated: 2026-12-28
 | `07/AC-38` | `FR-02` | Imports | A name that no star import provides is unresolved | `Verified` | `test/python.test.ts` "07/AC-38" |
 | `07/AC-39` | `FR-02` | Imports | Star imports in a circle end as unresolved | `Verified` | `test/python.test.ts` "07/AC-39" |
 | `07/AC-40` | `FR-02` | Imports | An explicitly exported underscore name resolves through a star import | `Verified` | `test/python.test.ts` "07/AC-40" |
+| `07/AC-41` | `FR-04` | Entry points | An empty route path is shown as `/` | `Verified` | `test/python.test.ts` "07/AC-41" |
 
 ---
 
@@ -135,9 +136,9 @@ last_updated: 2026-12-28
 ### Group D: Entry points and exceptions
 
 #### Scenario 07/AC-14: Routes
-- **GIVEN:** FastAPI routes, one of them with an empty path, and a Flask route with a method list
+- **GIVEN:** FastAPI routes and a Flask route with a method list
 - **WHEN:** The project is scanned
-- **THEN:** Each function lists every HTTP method with the path as written, and the empty path is shown as `/`
+- **THEN:** Each function lists every HTTP method with the path as written
 
 #### Scenario 07/AC-15: Not a route
 - **GIVEN:** A function decorated with a lookup such as `cache.get("key")` on an imported object
@@ -272,3 +273,8 @@ last_updated: 2026-12-28
 - **GIVEN:** A module whose plain export list names `_internal`, which it defines, and a package whose `__init__` file has a star import of that module
 - **WHEN:** Another file imports `_internal` from the package and the project is scanned
 - **THEN:** The import links to the package's `__init__` file
+
+#### Scenario 07/AC-41: An empty route path
+- **GIVEN:** A FastAPI `GET` route and a websocket route, each with an empty path
+- **WHEN:** The project is scanned
+- **THEN:** The path of both entry points is shown as `/`: `GET /` and `route:/`
