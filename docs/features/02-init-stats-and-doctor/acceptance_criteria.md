@@ -272,3 +272,10 @@ last_updated: 2026-12-28
 - **THEN** the `installed-instructions` check is `WARN` when the text of one of them is not the one this version writes, or a block is there twice; one message names each tool concerned and says to run `faber-atlas init` with the options used before, and the check is `PASS` after that
 - **AND** it stays `PASS` for a chosen Scout model or effort, for a setup without the Scout, for Windows line endings, for a piece that is not installed, and for a file that Atlas did not write
 - **AND** it does not report hooks, MCP entries or a project's `AGENTS.md`, and never changes a file.
+
+### 02/AC-45: Codex setup says how Codex starts to use Atlas and how to turn its question off
+- **GIVEN** a home folder with a `~/.codex` folder
+- **WHEN** the user runs `faber-atlas init --engine codex`
+- **THEN** after the entry, the output names `faber-atlas init --agents-md`, to run in each project, as the way to make Codex use Atlas by itself
+- **AND** it names `default_tools_approval_mode = "approve"` as optional and says that Atlas can then read other projects on the computer, and write its index there, without a question
+- **AND** the TOML entry to copy does not hold that setting.
