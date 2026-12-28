@@ -366,3 +366,16 @@ test('02/AC-34: Codex config is never touched; setup and undo print the exact co
   assert.equal(fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8'), original);
   assert.deepEqual(fs.readdirSync(path.join(home, '.codex')), ['config.toml']);
 });
+
+test('02/AC-45: Codex setup says how Codex starts to use Atlas and how to turn its question off', () => {
+  const home = tempDir();
+  fs.mkdirSync(path.join(home, '.codex'));
+  const text = formatInitPlan(planOrApplyInit({ userHome: home, engines: ['codex'] }));
+  const entry = text.indexOf('args = ["mcp"]');
+  const project = text.indexOf('faber-atlas init --agents-md');
+  const setting = text.indexOf('default_tools_approval_mode = "approve"');
+  // Both notes come after the entry to copy, so the setting is no part of it.
+  assert.ok(entry > 0 && project > entry && setting > project, text);
+  assert.match(text, /in each project/);
+  assert.match(text, /Optional: [^]*default_tools_approval_mode[^]*other projects on this computer[^]*without a question/);
+});

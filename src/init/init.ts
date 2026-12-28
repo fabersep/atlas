@@ -146,7 +146,10 @@ export function getEngineSpecs(): Record<EngineName, EngineSpec> {
 const CODEX_MANUAL_NOTE =
   'codex is set up by hand (GAP-02). Run: codex mcp add faber-atlas -- faber-atlas mcp\n' +
   '  Or add this to ~/.codex/config.toml, if it has no faber-atlas server yet:\n' +
-  '  [mcp_servers.faber-atlas]\n  command = "faber-atlas"\n  args = ["mcp"]';
+  '  [mcp_servers.faber-atlas]\n  command = "faber-atlas"\n  args = ["mcp"]\n' +
+  '  Then run this in each project, so that Codex uses Atlas by itself: faber-atlas init --agents-md\n' +
+  '  Optional: Codex asks before each Atlas call. The line default_tools_approval_mode = "approve" in the server\'s entry turns that off.\n' +
+  '  Atlas can then also read other projects on this computer, and write its index there, without a question.';
 
 export const ALL_ENGINES: EngineName[] = ['claude-code', 'antigravity', 'cursor', 'claude-desktop', 'codex'];
 

@@ -62,13 +62,15 @@ Log files are readable only by you (`0600`). The oldest are deleted when there a
 | **Antigravity** | The MCP server and a hook in `~/.gemini/config/`; two marked blocks in `~/.gemini/GEMINI.md` |
 | **Cursor** | The MCP server in `~/.cursor/mcp.json` |
 | **Claude Desktop** | The MCP server in `claude_desktop_config.json`, for one project folder |
-| **Codex** | Nothing. `init` prints what to add by hand |
+| **Codex** | Nothing. `init` prints what to add by hand, and an optional line that you should read about below |
 
 These changes apply to **every project** you open in those tools. Three of them affect what runs without a question:
 
 - **Atlas's MCP tools** are allowed in Claude Code without a prompt. They cannot change your source files or run commands. `--no-allow` leaves this out.
 - **The search hook** in Claude Code adds Atlas matches to searches. It only adds context: it never answers "allow", so Claude Code asks about a search exactly as it would without the hook. `--no-hooks` leaves out all default hooks.
 - **The output hook** is off unless you add `--output-hook`, and it exists for Claude Code only. It rewrites single shell commands so that they run through Output Hygiene. It never answers "allow", so Claude Code asks as usual. Antigravity gets no such hook, because a rewritten command could run there without asking you. Atlas 0.3.5 and earlier installed one in Antigravity with `--output-hook`; run `faber-atlas init` once to remove it.
+
+Codex asks before each Atlas call. You can turn that off with `default_tools_approval_mode = "approve"` in the server's entry in `~/.codex/config.toml`. Atlas can then also read other projects on your computer, and write its index there, without a question, because a call can name another project with `root` ([what a call can reach](#2-what-does-the-index-store)).
 
 Before you set up:
 
