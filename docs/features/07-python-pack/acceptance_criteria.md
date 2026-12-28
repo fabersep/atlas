@@ -2,8 +2,8 @@
 id: feature.python_pack.acceptance_criteria
 type: acceptance_criteria
 feature: python_pack
-status: in_review
-last_updated: 2026-12-22
+status: verified
+last_updated: 2026-12-28
 ---
 
 # Python Language Pack — Acceptance Criteria (BDD)
@@ -56,6 +56,7 @@ last_updated: 2026-12-22
 | `07/AC-38` | `FR-02` | Imports | A name that no star import provides is unresolved | `Verified` | `test/python.test.ts` "07/AC-38" |
 | `07/AC-39` | `FR-02` | Imports | Star imports in a circle end as unresolved | `Verified` | `test/python.test.ts` "07/AC-39" |
 | `07/AC-40` | `FR-02` | Imports | An explicitly exported underscore name resolves through a star import | `Verified` | `test/python.test.ts` "07/AC-40" |
+| `07/AC-41` | `FR-04` | Entry points | An empty route path is shown as `/` | `Verified` | `test/python.test.ts` "07/AC-41" |
 
 ---
 
@@ -272,3 +273,8 @@ last_updated: 2026-12-22
 - **GIVEN:** A module whose plain export list names `_internal`, which it defines, and a package whose `__init__` file has a star import of that module
 - **WHEN:** Another file imports `_internal` from the package and the project is scanned
 - **THEN:** The import links to the package's `__init__` file
+
+#### Scenario 07/AC-41: An empty route path
+- **GIVEN:** A FastAPI `GET` route and a websocket route, each with an empty path
+- **WHEN:** The project is scanned
+- **THEN:** The path of both entry points is shown as `/`: `GET /` and `route:/`
