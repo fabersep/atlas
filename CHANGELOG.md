@@ -2,6 +2,18 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0](https://github.com/fabersep/atlas/compare/v0.3.6...v0.4.0) (2026-12-28)
+
+
+### Features
+
+* doctor reports instructions of an older version ([#60](https://github.com/fabersep/atlas/issues/60)) ([9182231](https://github.com/fabersep/atlas/commit/9182231e5324a09e0eb562cbb314727c883a079e))
+
+
+### Bug Fixes
+
+* keep the chosen Scout model when init runs again ([#58](https://github.com/fabersep/atlas/issues/58)) ([22a774e](https://github.com/fabersep/atlas/commit/22a774ec652b4447a7ac6638303e6263383e7212))
+
 ## [0.3.6](https://github.com/fabersep/atlas/compare/v0.3.5...v0.3.6) (2026-12-28)
 
 
