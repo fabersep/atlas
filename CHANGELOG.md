@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/atlas`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.6](https://github.com/fabersep/atlas/compare/v0.3.5...v0.3.6) (2026-12-28)
+
+
+### Bug Fixes
+
+* stop rewriting commands in Antigravity ([#55](https://github.com/fabersep/atlas/issues/55)) ([a2721d9](https://github.com/fabersep/atlas/commit/a2721d9555e51959b8a5d430c97d21db5079a183))
+
 ## [0.3.5](https://github.com/fabersep/atlas/compare/v0.3.4...v0.3.5) (2026-12-25)
 
 
