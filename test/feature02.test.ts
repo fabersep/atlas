@@ -112,6 +112,55 @@ test('02/AC-04: init --undo removes only Atlas MCP, Scout, and managed blocks', 
   assert.equal(fs.readFileSync(agentsPath, 'utf8').trim(), '# Custom Rules');
 });
 
+test('02/AC-44: doctor reports instructions of an older version, and init clears it', () => {
+  const home = tempDir();
+  const init = (extra = {}) => planOrApplyInit({ root: home, userHome: home, engines: ['claude-code', 'antigravity'], ...extra });
+  const check = () => runDoctor(home, undefined, home).checks.find((c) => c.id === 'installed-instructions')!;
+  const edit = (file: string, change: (text: string) => string) => fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8')));
+  const agents = path.join(home, '.claude', 'agents');
+  const claudeRules = path.join(home, '.claude', 'CLAUDE.md');
+  const gemini = path.join(home, '.gemini', 'GEMINI.md');
+  const logScout = path.join(agents, 'atlas-log-scout.md');
+  const skill = path.join(home, '.claude', 'skills', 'atlas-quiet-tests', 'SKILL.md');
+  assert.equal(check().status, 'PASS');
+
+  init({ scout: false });
+  assert.equal(check().status, 'PASS');
+  init();
+  setScoutConfig({ userHome: home, engine: 'claude-code', model: 'sonnet', effort: 'high' });
+  setScoutConfig({ userHome: home, engine: 'antigravity', model: 'pro' });
+  for (const file of [claudeRules, gemini, claudeScoutFilePath(home), logScout, skill]) edit(file, (t) => t.replace(/\n/g, '\r\n'));
+  assert.equal(check().status, 'PASS');
+
+  init();
+  const older: Array<[string, string, RegExp]> = [
+    [claudeRules, '## Code Navigation (FaberSEP Atlas)', /in Claude Code are/],
+    [claudeRules, '## Command Output Hygiene (FaberSEP Atlas)', /in Claude Code are/],
+    [claudeScoutFilePath(home), '## Protocol', /in Claude Code are/],
+    [logScout, 'Never edit files', /in Claude Code are/],
+    [skill, '# Atlas Quiet Tests', /in Claude Code are/],
+    [gemini, '## Atlas Scout (Code Discovery)', /in Antigravity are/],
+    [gemini, '## Command Output Hygiene (FaberSEP Atlas)', /in Antigravity are/],
+  ];
+  for (const [file, text, message] of older) {
+    edit(file, (t) => t.replace(text, 'older text'));
+    const before = fs.readFileSync(file, 'utf8');
+    assert.equal(check().status, 'WARN', text);
+    assert.match(check().message, message);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    init();
+    assert.equal(check().status, 'PASS', text);
+  }
+
+  edit(claudeRules, (t) => t + t);
+  edit(gemini, (t) => t.replace('## Atlas Scout', '## Old Scout'));
+  assert.match(check().message, /in Claude Code and Antigravity are/);
+  init();
+  fs.writeFileSync(claudeScoutFilePath(home), '---\nname: atlas-scout\n---\nMine\n');
+  fs.rmSync(logScout);
+  assert.equal(check().status, 'PASS');
+});
+
 test('02/AC-43: running init again keeps the chosen Scout model and effort', () => {
   const home = tempDir();
   const engines = ['claude-code', 'antigravity'] as const;

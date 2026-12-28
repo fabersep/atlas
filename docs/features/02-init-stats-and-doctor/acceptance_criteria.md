@@ -265,3 +265,10 @@ last_updated: 2026-12-28
 - **THEN** the entry runs the absolute path of the Node that ran init with the command's absolute path as its first argument, hook commands start with the same two paths, and Atlas starts
 - **AND** the Node path is the one on the `PATH` when it leads to the same Node, so it survives a Homebrew upgrade
 - **AND** a command that is not a Node script is started by its absolute path alone; an entry with only the command's path is replaced without a duplicate, a second run changes nothing, undo removes the entries and hooks, and doctor reports `FAIL` when the Node path or the command's path no longer exists.
+
+### 02/AC-44: Doctor reports instructions of an older version
+- **GIVEN** rules blocks, Scout files and the skill that init wrote into the home folder for Claude Code or Antigravity
+- **WHEN** the user runs `faber-atlas doctor`
+- **THEN** the `installed-instructions` check is `WARN` when the text of one of them is not the one this version writes, or a block is there twice; one message names each tool concerned and says to run `faber-atlas init` with the options used before, and the check is `PASS` after that
+- **AND** it stays `PASS` for a chosen Scout model or effort, for a setup without the Scout, for Windows line endings, for a piece that is not installed, and for a file that Atlas did not write
+- **AND** it does not report hooks, MCP entries or a project's `AGENTS.md`, and never changes a file.
