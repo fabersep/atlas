@@ -105,6 +105,9 @@ function simpleType(ref: string): string {
   return ref.replace(/<.*$/s, '').split('.').pop()!.trim();
 }
 
+/** How many files a re-exported name is followed through. */
+const MAX_REEXPORT_STEPS = 4;
+
 const MEDIATR_HANDLER_RX = /^I(?:Request|Notification)Handler<\s*([^,>\s]+)/;
 
 class FlowGraph {
@@ -113,6 +116,7 @@ class FlowGraph {
   readonly containersByName = new Map<string, ContainerEntry[]>();
   readonly containersByFileAndName = new Map<string, ContainerEntry>();
   readonly functionsByName = new Map<string, CallableEntry[]>();
+  private readonly recordsByPath = new Map<string, FileRecord>();
   readonly implsByInterface = new Map<string, ContainerEntry[]>();
   readonly eventHandlers = new Map<string, CallableEntry[]>();
   readonly jobHandlers = new Map<string, CallableEntry[]>();
@@ -127,6 +131,7 @@ class FlowGraph {
 
     // 1. Index all containers, callables, implements, and virtual handler entrypoints
     for (const record of files) {
+      this.recordsByPath.set(record.path, record);
       for (const sym of record.symbols) {
         if (CONTAINER_KINDS.has(sym.kind)) {
           this.indexContainer(record, sym);
@@ -304,26 +309,49 @@ class FlowGraph {
   }
 
   /**
-   * Resolves a call through the import it names. `linked`: an edge was added. `blocked`: the import leads to no project
-   * file, or the imported files do not settle on one target; the call links to no project symbol. `miss`: the imported
-   * files do not define the name, so the name lookup goes on (a re-export).
+   * The files that define a name the `start` files only pass on: those at the nearest step along their imports. The map
+   * does not say which names a file re-exports, so every import counts, one that lists its names only for those. When no
+   * step finds the name and a package of the project itself is involved, it is the only file of the project defining it.
    */
-  private resolveVia(from: CallableEntry, call: CallSite, files: Set<string>): 'linked' | 'blocked' | 'miss' {
-    if (files.size === 0) return 'blocked';
-    const className = call.receiverType;
-    const containers = className ? [...files].flatMap((f) => this.containersByFileAndName.get(`${f}#${className}`) ?? []) : [];
-    let targets: Array<{ container?: ContainerEntry; method: CallableEntry }>;
-    if (containers.length) {
-      targets = containers.flatMap((container) => {
-        const method = this.findMethodOnContainer(container, call.method);
-        return method ? [{ container, method }] : [];
-      });
-    } else if (call.receiverType) {
-      return 'miss';
-    } else {
-      targets = [...files].flatMap((f) => this.callables.get(`${f}#${call.method}`) ?? []).map((method) => ({ method }));
-      if (!targets.length) return 'miss';
+  private originFiles(start: Set<string>, name: string, definitions: Map<string, Array<{ file: string }>>): string[] {
+    const definers = new Set(definitions.get(name)?.map((d) => d.file));
+    if (!definers.size) return [];
+    const seen = new Set(start);
+    let files = [...start];
+    let isOwnPackage = false;
+    for (let step = 0; step <= MAX_REEXPORT_STEPS && files.length; step++) {
+      const found = files.filter((f) => definers.has(f));
+      if (found.length) return found;
+      const imports = files.flatMap((f) => this.recordsByPath.get(f)?.imports ?? []);
+      isOwnPackage ||= imports.some((i) => i.own);
+      files = [];
+      for (const { target, binds } of imports) {
+        if (!target || seen.has(target) || (binds && !binds.includes(name))) continue;
+        seen.add(target);
+        files.push(target);
+      }
     }
+    return isOwnPackage && definers.size === 1 ? [...definers] : [];
+  }
+
+  /**
+   * Resolves a call through the import it names. `linked`: an edge was added. `blocked`: the import leads to no project
+   * file, or the files it leads to do not settle on one target. `unknown`: the name is passed on by the imported files,
+   * and no file or several can be where it comes from. Only `linked` adds an edge to a project symbol.
+   */
+  private resolveVia(from: CallableEntry, call: CallSite, imported: Set<string>): 'linked' | 'blocked' | 'unknown' {
+    if (imported.size === 0) return 'blocked';
+    const className = call.receiverType;
+    const name = className ?? call.method;
+    const direct = [...imported].filter((f) => (className ? this.containersByFileAndName : this.callables).has(`${f}#${name}`));
+    const files = direct.length ? direct : this.originFiles(imported, name, className ? this.containersByName : this.functionsByName);
+    if (!direct.length && files.length !== 1) return 'unknown';
+
+    const targets = files.flatMap((f): Array<{ container?: ContainerEntry; method: CallableEntry }> => {
+      const container = className ? this.containersByFileAndName.get(`${f}#${className}`) : undefined;
+      const method = container ? this.findMethodOnContainer(container, call.method) : this.callables.get(`${f}#${call.method}`);
+      return method ? [{ container, method }] : [];
+    });
     if (targets.length !== 1 || targets[0].method.id === from.id) return 'blocked';
     const { container, method } = targets[0];
     if (container) this.linkMethod(from, container, method, call);
@@ -390,14 +418,13 @@ class FlowGraph {
     if (viaFiles) {
       const outcome = this.resolveVia(from, call, viaFiles);
       if (outcome === 'linked') return;
-      if (outcome === 'blocked') {
-        if (from.record.imports.some((i) => i.specifier === call.via && i.kind === 'unresolved')) this.addUnlinked(from, call);
-        if (call.boundary) {
-          const vid = this.ensureVirtual(`ext:${call.boundary}:${call.callee}`, `${call.callee}()`, call.boundary);
-          this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary });
-        }
-        return;
+      const isUnresolved = from.record.imports.some((i) => i.specifier === call.via && i.kind === 'unresolved');
+      if (outcome === 'unknown' || isUnresolved) this.addUnlinked(from, call);
+      if (call.boundary) {
+        const vid = this.ensureVirtual(`ext:${call.boundary}:${call.callee}`, `${call.callee}()`, call.boundary);
+        this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary });
       }
+      return;
     }
 
     // 2. Direct member call: resolve receiverType (local, inherited field, or static class name)

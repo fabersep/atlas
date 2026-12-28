@@ -3,7 +3,7 @@ id: feature.core_atlas.acceptance_criteria
 type: acceptance_criteria
 feature: core_atlas
 status: draft
-last_updated: 2026-12-25
+last_updated: 2026-12-28
 ---
 
 # Core Atlas Engine, Queries & MCP Server — Acceptance Criteria (BDD)
@@ -80,7 +80,7 @@ last_updated: 2026-12-25
 | `AC-60` | `FR-04` | Edge Case | A function imported from an external package links to no project function of that name | `Verified` | `test/via.test.ts`, `01/AC-60` and `01/AC-65` |
 | `AC-61` | `FR-04` | Edge Case | A class imported from an external package links to no project class of that name | `Verified` | `test/via.test.ts`, `01/AC-61` |
 | `AC-62` | `FR-04` | Edge Case | The same collisions in TypeScript, for a namespace call, a named import and a static class call | `Verified` | `test/via.test.ts`, `01/AC-62` |
-| `AC-63` | `FR-04` | Edge Case | A name no imported file defines, and a call without `via`, keep the old lookup | `Verified` | `test/via.test.ts`, `01/AC-63` |
+| `AC-63` | `FR-04` | Edge Case | A re-exported function links to its file; a call without `via` keeps the old lookup | `Verified` | `test/via.test.ts`, `01/AC-63` |
 | `AC-65` | `FR-04` | Edge Case | A call through an external or built-in import keeps its boundary node | `Verified` | `test/via.test.ts`, `01/AC-65` |
 | `AC-66` | `FR-04` | Edge Case | An unresolved import links to nothing; a found class without the method gives no link; one name in several imported files gives no link | `Verified` | `test/via.test.ts`, `01/AC-66` |
 | `AC-67` | `FR-04` | Edge Case | An import inside a Python function counts only in that function | `Verified` | `test/via.test.ts`, `01/AC-67` |
@@ -95,6 +95,10 @@ last_updated: 2026-12-25
 | `AC-76` | `FR-02` | Happy Path | Search answers a whole question by its telling words | `Verified` | `test/search.test.ts`, `01/AC-76` |
 | `AC-77` | `FR-02` | Edge Case | Search matches other forms of a word, not a short word inside a longer one | `Verified` | `test/search.test.ts`, `01/AC-77` |
 | `AC-78` | `FR-02` | Edge Case | One file does not fill the search answer | `Verified` | `test/search.test.ts`, `01/AC-78` |
+| `AC-79` | `FR-04` | Edge Case | A re-exported name links to the file it comes from, not to another file with the same name | `Verified` | `test/reexports.test.ts`, `01/AC-79` |
+| `AC-80` | `FR-04` | Edge Case | A re-exported name that no imported file defines links to nothing | `Verified` | `test/reexports.test.ts`, `01/AC-80` |
+| `AC-81` | `FR-04` | Edge Case | A name passed on from a package of the project itself links only when one file defines it | `Verified` | `test/reexports.test.ts`, `01/AC-81` |
+| `AC-82` | `FR-04` | Edge Case | Two files at the same step, a chain of more than 4 files and a circle give no link; an import counts only for the names it takes | `Verified` | `test/reexports.test.ts`, `01/AC-82` |
 | `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated; the golden files change only by `via`, `binds`, the `receiverType` of a static call on a named import and calls that `via` makes visible | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
 
 ---
@@ -427,7 +431,7 @@ last_updated: 2026-12-25
 - **WHEN:** `flow` and `impact` run
 - **THEN:** Each call links only to the module or class it goes through; the external calls link to no project symbol
 
-#### Scenario AC-63: A name the imported file does not define, and a call without `via`, keep the old lookup
+#### Scenario AC-63: A re-exported function links to its file, and a call without `via` keeps the old lookup
 - **GIVEN:** A package whose `__init__` re-exports a function defined in a submodule, imported and called by a user file; and a call from a map without `via`
 - **WHEN:** `flow` runs
 - **THEN:** The re-exported call still links to the function; the call without `via` links as before this change
@@ -506,3 +510,23 @@ last_updated: 2026-12-25
 - **GIVEN:** A class with nine methods named like the query and another file that also matches
 - **WHEN:** `search` runs with room for five matches
 - **THEN:** The other file is among them; when no other file is left, the remaining places go to the class
+
+#### Scenario AC-79: A re-exported name links to the file it comes from
+- **GIVEN:** A TypeScript folder whose `index.ts` has `export * from './client'` and a Python package whose `__init__` file has `from .client import Client, create`; each `client` file defines a class `Client` with a method and a function `create`; an earlier file in the alphabet defines the same names; a user file imports both names from the folder or package. A second `index.ts` passes the names on from the first
+- **WHEN:** `flow` runs on functions of the user files that make these calls: in TypeScript, the function, a static method of the class and a method on a parameter typed with the class (imported with `import type`), through the first and through the second `index.ts`; in Python, the function, the construction of the class and a static method of the class
+- **THEN:** Each of these calls links to the `client` file of that folder or package, and none to the other file
+
+#### Scenario AC-80: A re-exported name that no imported file defines links to nothing
+- **GIVEN:** A file with `export const { isArray } = Array` and a file with `export { make as create } from './impl'`, a user file that imports and calls `isArray` and `create` from them, and one unrelated project file that defines functions `isArray` and `create`
+- **WHEN:** `flow` runs on the user's function and `impact` on the unrelated functions
+- **THEN:** The calls link to no project function, and `impact` lists the user's function only as a possible caller
+
+#### Scenario AC-81: A name passed on from a package of the project itself
+- **GIVEN:** A workspace where a file re-exports `parse` and `format` from another package of the project by its package name; one project file defines `parse`, two define `format`; the same file re-exports a class `Reader` that one project file defines and a class `Writer` that two define
+- **WHEN:** `flow` runs on a function that calls `parse`, `format` and a static method of each class through the re-exporting file
+- **THEN:** The calls of `parse` and of `Reader` link to their only definition; the calls of `format` and of `Writer` link to nothing
+
+#### Scenario AC-82: Several candidates, limits and circles
+- **GIVEN:** An `index.ts` that re-exports from two files which both define `create`; a Python package whose `__init__` file takes `foo` from one module and `make` from another, where both modules define `make`; a name `far` defined 5 steps away; a re-exported class without the called method; two files that re-export everything from each other and define no `missing`
+- **WHEN:** `flow` runs on functions that call each of them, and `impact` on `create`
+- **THEN:** `make` links to the module it is taken from; the other calls link to no project function; `impact` lists the caller of `create` only as a possible caller; the command ends
