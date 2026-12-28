@@ -2,7 +2,7 @@
 id: feature.python_pack.acceptance_criteria
 type: acceptance_criteria
 feature: python_pack
-status: in_review
+status: verified
 last_updated: 2026-12-28
 ---
 

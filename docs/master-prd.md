@@ -82,7 +82,7 @@ flowchart LR
 | **Multi-Agent Init, Doctor & Privacy-First Stats/Share** | In Progress | `docs/features/02-init-stats-and-doctor/prd.md` | Preview/apply/undo `init`, read-only `doctor`, local `metrics.jsonl`, `stats`, and anonymized `stats --share` card |
 | **Output Hygiene (Wrapper, Log Scout, Quiet Tests)** | Implemented (spec in review) | `docs/features/05-output-hygiene/prd.md` | CLI-only `hygiene run` wrapper with lossless redacted logs, content-aware Preview Cards, `atlas-log-scout`, `atlas-quiet-tests`, opt-in Claude Code hook, `stats` savings and `doctor` checks |
 | **Spec Links (Markdown Pack, `search` by ID, Spec Lines in `investigate`)** | Implemented | `docs/features/06-spec-links/prd.md` | IDs that documents declare, linked to the files they name and the tests that name them; only from explicit text, with ambiguous and missing links shown as such |
-| **Python Language Pack** | Implemented (spec in review) | `docs/features/07-python-pack/prd.md` | Python declarations, package and relative import resolution, FastAPI/Flask routes, Celery tasks, raised exceptions, flow/impact |
+| **Python Language Pack** | Implemented | `docs/features/07-python-pack/prd.md` | Python declarations, package and relative import resolution, FastAPI/Flask routes, Celery tasks, raised exceptions, flow/impact |
 
 ---
 
