@@ -2,7 +2,7 @@
 id: feature.python_pack.prd
 type: prd
 feature: python_pack
-status: verified
+status: in_review
 last_updated: 2026-12-28
 ---
 
@@ -145,7 +145,7 @@ flowchart TD
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **GAP-01** | Some calls are still linked by name, as in every language. (a) A method call on a value, on a new instance or through `super()` whose class is imported looks for the class by name in the calling file, then in the files it imports, then anywhere, so it can link to a class of the same name in another file, also when the class comes from an external package. (b) A base class is found by name in the same way, also for a class reached through an import, and inherited methods are searched depth first. (c) A call through an import goes back to the name when the imported file does not define the function or class itself (a package that re-exports it), or when the import names a package of the project that resolves to no file (feature 01 FR-04). (d) Job names are compared without punctuation, and tasks with the same function name in different modules are all linked. | Wrong extra links in flow and impact when names collide | `Open` |
+| **GAP-01** | Some calls are still linked by name, as in every language. (a) A method call on a value, on a new instance or through `super()` whose class is imported looks for the class by name in the calling file, then in the files it imports, then anywhere, so it can link to a class of the same name in another file, also when the class comes from an external package. (b) A base class is found by name in the same way, also for a class reached through an import, and inherited methods are searched depth first. (c) A call through an import goes back to the name when the import names a package of the project that resolves to no file; a name that a package passes on is looked for in the files the package imports (feature 01 FR-04). (d) Job names are compared without punctuation, and tasks with the same function name in different modules are all linked. | Wrong extra links in flow and impact when names collide | `Open` |
 | **GAP-02** | Calls through an absolute import of a module that lies outside the importing file's own folders (`from shop import services` in a script next to `src/`) produce no link when the function is called through the module. | Missing link, never a wrong one | `Closed`: the call site names the import (feature 01 FR-04), tested for the `from shop import services` form |
 
 ---
@@ -158,3 +158,4 @@ flowchart TD
 | 2026-12-24 | approval | FR-03 calls through an imported module, GAP-01, GAP-02 (feature 01 FR-04) | claude-opus-5-6 | — | owner | `private` |
 | 2026-12-28 | discussion | NG-06, FR-04 (routes), GAP-01, AC-14, AC-41, target release, 2.1 Problem, "Keep the change inside the pack" decision | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
 | 2026-12-28 | approval | whole spec | claude-opus-5-6 | — | owner | `private` |
+| 2026-12-28 | discussion | GAP-01 (c), with feature 01 FR-04 | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
