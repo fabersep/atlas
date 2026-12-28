@@ -70,7 +70,7 @@ faber-atlas init      # once per computer; add --preview to see the changes firs
 faber-atlas doctor    # inside a project: checks the setup
 ```
 
-`init` sets up Claude Code, Antigravity, Cursor and Claude Desktop. For Codex it prints the one command to run.
+`init` sets up Claude Code, Antigravity, Cursor and Claude Desktop. For Codex it prints the steps to do by hand.
 
 Now open a **new** chat in one of your projects and ask a question that crosses files, for example *"What happens when a user signs up?"* The first question builds the map; there is nothing else to run.
 
@@ -119,6 +119,8 @@ The assistant tests are small and used earlier versions, so expect different num
 **Does it cost tokens?** Yes, a little: its instructions and tool descriptions are part of every chat. [See how much](docs/trust-privacy-cost.md#5-what-does-it-cost).
 
 **Will it ask for permission all the time?** Not in Claude Code. In Antigravity, choose "Always allow" the first time.
+
+**Which tools have you tried it with?** We use it daily in Claude Code and measured it in Antigravity. In Codex we tried a few questions: it worked, but Codex needs the project text from `faber-atlas init --agents-md` to use Atlas by itself. In Cursor and Claude Desktop, only the setup is tested, not a real session.
 
 **Does it run on Windows?** We have not tested it there. The tests run on Linux and macOS.
 
