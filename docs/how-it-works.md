@@ -68,7 +68,7 @@ The cheapest output is noise never printed in the first place. The `atlas-quiet-
 
 When your assistant runs a potentially noisy command as `faber-atlas hygiene run -- <command> [args...]`:
 
-- **Small output** (`<= 40` lines and `<= 4 KB`): printed directly (ANSI stripped, secrets redacted), zero disk writes.
+- **Small output** (`<= 40` lines and `<= 4 KB`, or a file read such as `cat` or `sed -n` of up to 30,000 bytes): printed directly (ANSI stripped, secrets redacted), zero disk writes.
 - **Large passing check command** (exit `0` on test/lint/build commands): full redacted log saved to `<git root>/.faber-atlas/logs/`, only a **1-line `PASS` summary** printed to chat.
 - **Large failure or general query**: full redacted log saved to `.faber-atlas/logs/`, and a compact **content-aware Preview Card** printed to chat (error lines + tail for failures; head/tail for text; top-level shape + sample for JSON/NDJSON; heading outline for Markdown; file type + size for binaries).
 

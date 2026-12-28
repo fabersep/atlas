@@ -133,7 +133,7 @@ sequenceDiagram
         Child-->>Cap: bytes
         Cap->>Cap: First 8 KB of stdout: binary (magic bytes or NUL) or text
         Cap->>Cap: Text: cut into lines (16 KB segments for long lines), strip ANSI, redact, feed head/tail/error-line and stdout-kind trackers
-        alt Still small (<= max_lines and <= max_bytes)
+        alt Still small (<= max_lines and <= max_bytes, or a file read <= max_read_bytes)
             Cap->>Cap: Keep in memory
         else Large or binary
             Cap->>Logs: .gitignore first, then append to <name>.part (stop at max_capture_mb, keep draining)
