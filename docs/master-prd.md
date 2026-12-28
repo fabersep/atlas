@@ -96,10 +96,10 @@ flowchart LR
 
 ## 7. Explicit Non-Goals (Scope Containment)
 
-A new tool belongs in Atlas only when it reduces what an agent has to read, runs locally, and calls no model.
+A new main tool belongs in Atlas only when it reduces what an agent has to read, runs locally, and calls no model itself. Setup, health and measurement commands support these tools.
 
 - **NG-01 (No Embeddings or Vector Store):** Fuzzy semantic search belongs to dedicated search tools; Atlas provides deterministic structural graphs.
-- **NG-02 (No LLM Inference):** Atlas never calls external or local LLM APIs during scanning or querying.
+- **NG-02 (No LLM Inference):** Atlas itself never calls an external or local model, in any command or hook. The optional Scouts are instructions that the user's own assistant runs with a model of its provider.
 - **NG-03 (No Hosted Telemetry or Cloud Sync):** All artifacts and metrics stay local on the developer's machine; benchmark sharing is strictly manual copy-paste of an anonymized summary.
 
 ---

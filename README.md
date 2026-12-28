@@ -45,7 +45,7 @@ Work mostly in small projects, or edit one file at a time? Then plain search is 
 
 ### Output hygiene
 
-The command runs in full on your computer, and the chat gets only what the assistant needs.
+Your assistant starts a noisy command through Atlas. The command runs in full on your computer, and the chat gets only what the assistant needs. `init` tells Claude Code and Antigravity to do this; for Cursor and Codex it prints a rule that you add by hand.
 
 <p align="center">
   <img src="docs/assets/output-hygiene.svg" alt="The assistant runs npm test through Atlas. Atlas keeps all 1,596 lines on your computer and returns one PASS line to the chat. Other long output, such as builds and CI logs, becomes one line or a short preview." width="920">

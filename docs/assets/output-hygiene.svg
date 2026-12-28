@@ -15,7 +15,7 @@ text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,san
 <text x="460" y="42" class="q" text-anchor="middle">“Run the tests.”</text><text x="460" y="64" class="muted sm" text-anchor="middle">The command runs in full. The chat gets one line.</text>
 <rect x="30" y="92" width="370" height="262" rx="14" class="panel"/><text x="52" y="124" class="ptitle">The chat</text><text x="52" y="143" class="muted sm">what your AI assistant has to read</text>
 <rect x="520" y="92" width="370" height="262" rx="14" class="panel"/><text x="542" y="124" class="ptitle kind">Atlas, on your computer</text><text x="542" y="143" class="muted sm">runs the command and keeps the output</text>
-<g style="animation:h1 14.0s linear infinite;opacity:0"><rect x="52" y="162" width="326" height="36" rx="8" class="cell"/><text x="66" y="185" class="code"><tspan class="muted">$</tspan> npm test</text></g>
+<g style="animation:h1 14.0s linear infinite;opacity:0"><rect x="52" y="162" width="326" height="36" rx="8" class="cell"/><text x="66" y="185" class="code">faber-atlas hygiene run -- npm test</text></g>
 <g style="animation:h2 14.0s linear infinite;opacity:0"><text x="460" y="170" class="muted sm" text-anchor="middle">command</text><path d="M414 184 H500" class="arrow"/><path d="M498 178 L508 184 L498 190 Z" class="head"/></g>
 <g style="animation:h3 14.0s linear infinite;opacity:0"><text x="542" y="174" class="code muted">✔ adds an item to the cart</text></g>
 <g style="animation:h4 14.0s linear infinite;opacity:0"><text x="542" y="194" class="code muted">✔ rejects an empty address</text></g>
