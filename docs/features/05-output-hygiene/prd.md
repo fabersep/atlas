@@ -3,7 +3,7 @@ id: feature.output_hygiene.prd
 type: prd
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 
 # Output Hygiene (Quiet Tests, Lossless Log Wrapper & Log Scout) — Product Requirements Document (PRD)
@@ -58,6 +58,7 @@ Even when code discovery is optimized by Atlas, primary AI models still suffer s
 - On `SIGINT` or `SIGTERM` sent to the wrapper: forwards the signal to the child, finalizes any partial log cleanly, emits an `INTERRUPTED` Preview Card with the log path, and exits with `128 + signal`.
 - Observable streaming and storage guarantees (internal buffering and atomic-rename mechanics are documented in `docs/architecture.md`):
   - **Small text pass-through:** When stdout is not binary and combined output finishes at or below **both** `max_lines` (default `40`) and `max_bytes` (default `4096`), strips ANSI escape sequences, applies secret redaction in memory (when enabled), prints stdout and stderr best-effort interleaved directly to stdout with no wrapper framing, and performs **zero disk writes**.
+  - **File reads:** in `auto` mode, output of a command whose executable is `cat`, `head`, `tail`, `nl` or `sed` is what the agent asked to read. It passes through as above up to `max_read_bytes` (default `30000`), or up to `max_bytes` when that is larger, whatever its number of lines. The executable is matched like a `check_commands` entry (file name, without `.exe`, `.cmd` or `.bat`), and the size is counted like for `max_bytes`: stdout and stderr together, after cleaning and redaction. A larger or binary file read, and any run with `--mode general` or `--mode check`, follows the usual rules.
   - **Bounded memory:** Large or single-line outputs never grow memory unboundedly during capture (peak resident memory stays under `64 MB` even for multi-megabyte single-line outputs).
   - **Git-safe project root:** Resolves the project root using Atlas's Git-root detection (never the user's home directory; falls back to the current working directory only when it is not the home directory) and ensures a self-ignoring `.faber-atlas/.gitignore` exists before writing any log file so logs are never tracked by Git. When there is no Git repository and the current working directory is the user's home directory, small output still passes through normally while large output uses the in-memory Preview Card fallback with a warning that no project root was found, writing nothing to `~/.faber-atlas/` and preserving the child's exit code.
   - **Collision-free deterministic naming:** Offloaded logs live in `.faber-atlas/logs/` under the project root with unique filenames combining a UTC timestamp, process ID, sequence counter, sanitized command slug, and content extension (`.log`, `.json`, `.md`, detected binary extension, or `.bin`), with deterministic timestamps supported for automated tests.
@@ -92,6 +93,7 @@ Even when code discovery is optimized by Atlas, primary AI models still suffer s
 - Output hygiene settings resolve in strict precedence order: **CLI flags > project config (repo-root `.faber-atlas.json`, commit-friendly and team-shareable) > global config (`$FABER_USER_HOME/.faber/atlas/config.json`, falling back to `~/.faber/atlas/config.json`) > built-in defaults**:
   - `max_lines` (positive integer, default `40`)
   - `max_bytes` (positive integer, default `4096`)
+  - `max_read_bytes` (positive integer, default `30000`): the limit for file reads (`FR-01`); a value up to `max_bytes` turns the longer limit off, and `max_lines` still does not count for file reads
   - `preview_head` / `preview_tail` (non-negative integers, default `5` each)
   - `preview_line_chars` (positive integer, default `200`)
   - `max_logs` (positive integer, default `20` files)
@@ -148,7 +150,7 @@ flowchart TD
     Valid --> Spawn["Spawn without shell, stdin ignored, classify first 8 KB of stdout"]
     Spawn --> Bin{"Binary (magic bytes or NUL)?"}
     Bin -->|Yes| BinStream["Ensure .gitignore, stream raw bytes (cap max_capture_mb), print Binary Preview Card"]
-    Bin -->|No| Small{"Finished & lines <= max_lines & bytes <= max_bytes?"}
+    Bin -->|No| Small{"Finished & lines <= max_lines & bytes <= max_bytes, or a file read <= max_read_bytes?"}
     Small -->|Yes| PassThrough["Strip ANSI, redact in memory, print stdout+stderr interleaved (0 disk writes)"]
     Small -->|No| TextStream["Ensure .gitignore, stream redacted text to log (drain past cap), prune finished logs"]
     TextStream --> CheckPass{"check mode (argv match) AND exit == 0?"}
@@ -179,6 +181,8 @@ flowchart TD
 | **Current working directory is home directory with no Git repo** | Small output passes through normally; large output prints the in-memory Preview Card plus a no-project-root warning, writes nothing to `~/.faber-atlas/`, and preserves the child process's exact exit code. |
 | **Invalid config (e.g., `max_lines: -5` or explicit `max_capture_mb > max_total_mb`)** | Fails fast with a clear validation error naming the invalid key; does not run the command or modify disk. |
 | **Opt-in Claude Code hook sees `FOO=1 cmd`, `cd x && cmd`, pipes, redirects, or already-wrapped cmd** | Passes the command through untouched. |
+| **File read of up to `max_read_bytes` (`sed -n 1,200p file`, `cat file`)** | Printed unchanged, except for redacted secrets and ANSI codes; nothing is saved. |
+| **File read above `max_read_bytes`, or of a binary file** | Saved, with a Preview Card, like any other command. |
 | **Unsupported or custom test runner** | `atlas-quiet-tests` reports what it detected honestly and suggests manual quiet flags rather than guessing edits. |
 
 ---
@@ -194,6 +198,14 @@ flowchart TD
 | **OQ-03** | Should a check command exiting `0` with warnings (e.g., lint warnings) still collapse to `PASS`? | Yes (use `--mode general` or linter strict flags when warnings matter) | `Resolved (Owner Approved)` |
 | **OQ-04** | Should runaway capture stop at a configurable `max_capture_mb` cap (`min(10, max_total_mb)` default) while keeping tail/exit code intact? | Yes (`min(10, max_total_mb)` default, configurable) | `Resolved (Owner Approved)` |
 | **OQ-05** | Should `log-scout` share the existing Scout model/effort default or have a separate default? | Share existing Scout default (overridable in config) | `Resolved (Owner Approved)` |
+
+### Decisions & Rejected Alternatives
+
+| Decision | Rejected alternative | Reason | Ledger |
+| :--- | :--- | :--- | :--- |
+| Print a file read of up to 30,000 bytes unchanged; the limit is a setting | Cut it like any other output | In real use since 2026-12-18, 82 file reads were cut; all 39 `sed` line ranges among them were under 27 KB, and a cut read shows 10 lines of what the agent asked for, so it has to ask again | `private` |
+| Keep a limit for file reads | Never cut a file read | A whole generated or log file can be very large, and one careless `cat` would fill the context. Claude Code itself cuts command output at 30,000 characters by default, so a higher limit would only move the cut | `private` |
+| Decide in `hygiene run` | Leave file reads out of the opt-in hook | Agents also wrap file reads themselves, and secrets stay redacted. Accepted: a line with a secret reads `[REDACTED]`, as in small output today; `--no-redact` or the agent's own file reader shows it | `private` |
 
 ### Verified Gaps & Document Dependencies
 
@@ -225,3 +237,5 @@ flowchart TD
 | 2026-12-24 | approval | FR-07, AC-34 (check commands only for Antigravity), AC-45, AC-46 | claude-sonnet | — | owner | private |
 | 2026-12-25 | approval | FR-02, AC-47 (a failing run is never shown as a Markdown outline) | claude-opus | — | owner, by merging the pull request | private |
 | 2026-12-27 | waiver | FR-07, AC-34, AC-36, AC-45, AC-46, AC-48 (no command hook in Antigravity) | claude-opus-5-6 | — | owner asked for the removal directly; approval is decided at the pull request | private |
+| 2026-12-28 | discussion | FR-01 (file reads), FR-04 (`max_read_bytes`), section 5 flowchart, edge cases and decisions on file reads, AC-49 to AC-52 | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
+| 2026-12-28 | approval | FR-01 (file reads), FR-04 (`max_read_bytes`), section 5 flowchart, edge cases and decisions on file reads, AC-49 to AC-52 | claude-opus-5-6 | — | owner | `private` |

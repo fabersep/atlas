@@ -9,7 +9,7 @@ import { recordHygieneMetric, type HygieneMetricEvent } from '../metrics/log.js'
 import { detectTextKind, type ContentKind } from './analyze.js';
 import { Capture } from './capture.js';
 import { displayLine, renderCard, renderPassLine, type RunFacts } from './card.js';
-import { isCheckCommand, type HygieneConfig } from './config.js';
+import { isCheckCommand, limitsFor, type HygieneConfig } from './config.js';
 import { atlasDir, logBaseName, PART_SUFFIX, pruneLogs } from './logs.js';
 import { Redactor } from './redact.js';
 
@@ -193,7 +193,7 @@ function recordRun(req: RunRequest, capture: Capture, out: ReturnType<typeof rep
 
 export async function runHygiene(req: RunRequest, io: RunIo): Promise<number> {
   const started = Date.now();
-  const capture = new Capture(req.config, req.projectRoot, logBaseName(req.argv));
+  const capture = new Capture(req.mode === 'auto' ? limitsFor(req.argv, req.config) : req.config, req.projectRoot, logBaseName(req.argv));
   const spawned = spawnTarget(req.argv);
   const result: ChildResult = 'error' in spawned ? { spawnError: spawned.error } : await watchChild(spawned.child, capture);
   if ('spawnError' in result) {

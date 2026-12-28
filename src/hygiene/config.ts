@@ -6,6 +6,8 @@ import path from 'node:path';
 export interface HygieneConfig {
   max_lines: number;
   max_bytes: number;
+  /** The limit for file reads such as `cat`; the larger of this and `max_bytes` counts. */
+  max_read_bytes: number;
   preview_head: number;
   preview_tail: number;
   preview_line_chars: number;
@@ -26,13 +28,13 @@ export const DEFAULT_CHECK_COMMANDS: readonly string[] = [
 ];
 
 const DEFAULTS: Omit<HygieneConfig, 'max_capture_mb' | 'check_commands'> = {
-  max_lines: 40, max_bytes: 4096, preview_head: 5, preview_tail: 5, preview_line_chars: 200,
+  max_lines: 40, max_bytes: 4096, max_read_bytes: 30_000, preview_head: 5, preview_tail: 5, preview_line_chars: 200,
   max_logs: 20, max_total_mb: 20, redact_secrets: true,
 };
 
 type Rule = 'positiveInt' | 'nonNegativeInt' | 'positiveNumber' | 'boolean' | 'stringList';
 const RULES: Record<keyof HygieneConfig, Rule> = {
-  max_lines: 'positiveInt', max_bytes: 'positiveInt', preview_head: 'nonNegativeInt', preview_tail: 'nonNegativeInt',
+  max_lines: 'positiveInt', max_bytes: 'positiveInt', max_read_bytes: 'positiveInt', preview_head: 'nonNegativeInt', preview_tail: 'nonNegativeInt',
   preview_line_chars: 'positiveInt', max_logs: 'positiveInt', max_total_mb: 'positiveNumber',
   max_capture_mb: 'positiveNumber', redact_secrets: 'boolean', check_commands: 'stringList',
 };
@@ -136,4 +138,12 @@ export function isCheckCommand(argv: string[], entries: readonly string[]): bool
     }
   }
   return candidates.some((c) => entries.some((e) => matchesEntry(c, e)));
+}
+
+const FILE_READERS = new Set(['cat', 'head', 'tail', 'nl', 'sed']);
+
+/** The limits for one command: a file read is what the agent asked to see, so only its size counts (05/FR-01). */
+export function limitsFor(argv: string[], config: HygieneConfig): HygieneConfig {
+  if (!FILE_READERS.has(exeName(argv[0]))) return config;
+  return { ...config, max_lines: Infinity, max_bytes: Math.max(config.max_read_bytes, config.max_bytes) };
 }

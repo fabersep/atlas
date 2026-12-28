@@ -3,7 +3,7 @@ id: feature.output_hygiene.acceptance_criteria
 type: acceptance_criteria
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 
 # Output Hygiene — Acceptance Criteria (BDD)
@@ -62,6 +62,10 @@ last_updated: 2026-12-27
 | `AC-46` | `FR-07` | Edge Case | The opt-in hook and the Codex/Cursor rules text start Atlas through the global command only; an installed hook with the `npx` form is upgraded, and undo removes both forms | `Passing` |
 | `AC-47` | `FR-02` | Edge Case | A large failing test run with `#` lines (TAP) shows its failed tests instead of a Markdown outline | `Passing` |
 | `AC-48` | `FR-07` | Edge Case | Setup removes the command hook an older Atlas installed in Antigravity and keeps the user's own hooks; doctor warns until then | `Passing` |
+| `AC-49` | `FR-01` | Happy Path | A file read is printed unchanged and not saved, whatever its number of lines | `Passing` |
+| `AC-50` | `FR-01` | Edge Case | A file read above the limit, or of a binary file, gets a Preview Card | `Passing` |
+| `AC-51` | `FR-04` | Edge Case | `max_read_bytes` moves the limit for file reads, and a larger `max_bytes` wins | `Passing` |
+| `AC-52` | `FR-01` | Edge Case | An explicit mode turns the rule for file reads off | `Passing` |
 
 ---
 
@@ -97,6 +101,26 @@ last_updated: 2026-12-27
 - **WHEN:** `faber-atlas hygiene run` executes that fixture script in default `auto` mode
 - **THEN:** The full cleaned output is saved to `.faber-atlas/logs/`, stdout prints an `OUTPUT OFFLOADED` Preview Card with content kind `text`, `exit=0`, total lines and bytes, first `5` lines, omitted count, last `5` lines, log file path, and next-step hint, exiting with status `0`
 
+#### Scenario AC-49: A file read is printed unchanged and not saved
+- **GIVEN:** A Markdown file of `300` lines and `20 KB` with one secret assignment on line `120` and one colored line
+- **WHEN:** `faber-atlas hygiene run` runs `sed -n 100,250p`, `cat`, `head -n 200`, `tail -n 200`, `nl` and `/bin/cat` on it
+- **THEN:** Each run prints what the command prints, with the secret replaced by `[REDACTED]` and without color codes, shows no Preview Card, exits with status `0` and writes no log file
+
+#### Scenario AC-50: A file read above the limit, or of a binary file, gets a Preview Card
+- **GIVEN:** Text files of `30,000` and `30,001` bytes and a PNG file of `10 KB`
+- **WHEN:** `faber-atlas hygiene run` runs `cat` on each
+- **THEN:** The first is printed unchanged and not saved; the other two give an `OUTPUT OFFLOADED` Preview Card and are saved in full
+
+#### Scenario AC-51: The limit for file reads is a setting
+- **GIVEN:** Text files of `300` lines with `20 KB` and `50 KB`
+- **WHEN:** `cat` runs through `faber-atlas hygiene run` on the first with `max_read_bytes` set to `5000` in the project config, and on the second with `--max-bytes 60000`
+- **THEN:** The first gives a Preview Card; the second is printed unchanged
+
+#### Scenario AC-52: An explicit mode turns the rule for file reads off
+- **GIVEN:** A text file of `300` lines and `20 KB`
+- **WHEN:** `faber-atlas hygiene run` runs `cat` on it with `--mode general`, and with `--mode check`
+- **THEN:** The first gives a Preview Card and the second a `PASS` line, and both save the full output
+
 #### Scenario AC-07: Large failing command returns FAIL Preview Card with matching error lines and expanded tail
 - **GIVEN:** Default `preview_tail` of `5` and a fixture test script emitting `400` lines where lines `210` and `215` contain failure assertions and exiting with status `1`
 - **WHEN:** `faber-atlas hygiene run` executes that fixture script
@@ -123,12 +147,12 @@ last_updated: 2026-12-27
 - **THEN:** The full document is saved to `.faber-atlas/logs/` and stdout prints an `OUTPUT OFFLOADED` Preview Card with content kind `markdown`, the heading outline, a bounded opening snippet, and the saved file path
 
 #### Scenario AC-15: Offloaded text logs and Preview Cards redact secrets and show redaction count
-- **GIVEN:** Default redaction enabled (`redact_secrets: true`) and a fixture script emitting `100` lines including a bearer token and `API_KEY=secret123`
+- **GIVEN:** Default redaction enabled (`redact_secrets: true`) and a fixture script emitting `100` lines including a bearer token and an `API_KEY` assignment with the value `secret123`
 - **WHEN:** `faber-atlas hygiene run` executes that fixture script
 - **THEN:** Both the saved file in `.faber-atlas/logs/` and the Preview Card replace sensitive values with `[REDACTED]`, and the Preview Card displays the non-zero redaction count
 
 #### Scenario AC-16: Small pass-through text output redacts secrets in memory with zero disk writes
-- **GIVEN:** Default redaction enabled (`redact_secrets: true`) and a fixture script emitting `3` lines including `API_KEY=secret123`
+- **GIVEN:** Default redaction enabled (`redact_secrets: true`) and a fixture script emitting `3` lines including an `API_KEY` assignment with the value `secret123`
 - **WHEN:** `faber-atlas hygiene run` executes that fixture script
 - **THEN:** Standard output prints `API_KEY=[REDACTED]` directly and zero files are created in `.faber-atlas/logs/`
 
@@ -222,7 +246,7 @@ last_updated: 2026-12-27
 - **THEN:** Every displayed line in the Preview Card is truncated to at most `200` characters with a truncation marker, while the saved log file retains full `500`-character lines
 
 #### Scenario AC-17: Forced mid-stream kill leaves zero unredacted secrets on disk
-- **GIVEN:** Default redaction enabled and a streaming fixture script emitting `API_KEY=topsecret999` across multiple flushed chunks
+- **GIVEN:** Default redaction enabled and a streaming fixture script emitting an `API_KEY` assignment with the value `topsecret999` across multiple flushed chunks
 - **WHEN:** The wrapper process is forcibly terminated with `SIGKILL` mid-stream
 - **THEN:** Zero occurrences of `topsecret999` exist in any file inside `.faber-atlas/logs/`
 
@@ -232,9 +256,9 @@ last_updated: 2026-12-27
 - **THEN:** Both `cache_key=abc123` and `PRIMARY_KEY=id` are preserved unmodified in the saved log and Preview Card
 
 #### Scenario AC-19: Redaction can be disabled explicitly via `--no-redact`
-- **GIVEN:** A fixture script emitting `100` lines containing `API_KEY=literal123`
+- **GIVEN:** A fixture script emitting `100` lines containing an `API_KEY` assignment with the value `literal123`
 - **WHEN:** `faber-atlas hygiene run --no-redact` executes that fixture script
-- **THEN:** The saved log file preserves `API_KEY=literal123` verbatim
+- **THEN:** The saved log file preserves an `API_KEY` assignment with the value `literal123` verbatim
 
 #### Scenario AC-21: Token-based `check_commands` never matches later arguments
 - **GIVEN:** Default `check_commands` containing `"test"` and a fixture command `git log --grep=test` emitting `200` lines with exit `0`

@@ -42,7 +42,7 @@ Command runs via: faber-atlas hygiene run -- <command> [args...]
   │    (human test scripts stay untouched)
   │
   ├─ Layer 2 (Deterministic Wrapper): faber-atlas hygiene run
-  │    ├─ Small output (<= 40 lines AND <= 4 KB)
+  │    ├─ Small output (<= 40 lines AND <= 4 KB), or a file read (cat, sed ...) <= 30,000 bytes
   │    │    → Pass through directly (ANSI stripped, secrets redacted, 0 disk writes)
   │    ├─ Large passing check command (exit 0, e.g. npm test / pytest / cargo test)
   │    │    → Full log on disk + 1-line PASS summary
@@ -75,7 +75,7 @@ The cheapest output is the noise never printed in the first place. When invoked 
 Run any noisy command through `faber-atlas hygiene run -- <command> [args...]`:
 
 #### 1. Small output → pass-through (zero friction)
-If stdout + stderr is at most `40` lines and `4 KB`, Atlas prints it directly (ANSI stripped, secrets redacted) and writes nothing to disk.
+If stdout + stderr is at most `40` lines and `4 KB`, Atlas prints it directly (ANSI stripped, secrets redacted) and writes nothing to disk. A file read (`cat`, `head`, `tail`, `nl`, `sed`) is printed this way up to 30,000 bytes, whatever its number of lines, because it is what your assistant asked to see.
 
 #### 2. Large passing check command → 1-line `PASS`
 When a recognized verification command (`npm test`, `vitest`, `jest`, `pytest`, `cargo test`, `go test`, `flutter test`, `tsc`, `eslint`, `ruff`, etc. — or any command matched by `check_commands` or `--mode check`) exits `0` with large output:
@@ -187,6 +187,7 @@ Example `.faber-atlas.json`:
 | :--- | :--- | :--- |
 | `max_lines` | `40` | Pass-through line ceiling (must satisfy both `max_lines` and `max_bytes`). |
 | `max_bytes` | `4096` | Pass-through byte ceiling. |
+| `max_read_bytes` | `30000` | Pass-through byte ceiling for file reads (`cat`, `head`, `tail`, `nl`, `sed`); the larger of this and `max_bytes` counts. |
 | `preview_head` | `5` | Leading lines shown in plain-text Preview Cards. |
 | `preview_tail` | `5` | Trailing lines shown in plain-text Preview Cards (`10` on failure). |
 | `preview_line_chars` | `200` | Per-line character clamp inside Preview Cards (disk logs are never clamped). |

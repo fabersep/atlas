@@ -155,6 +155,56 @@ test('05/AC-07: a large failure shows matching error lines and a 10-line tail', 
   assert.ok(r.stdout.includes('--- last 10 lines ---\nok 391\n'));
 });
 
+/** `count` lines of text that are exactly `bytes` long together. */
+function textFile(count: number, bytes: number, special: Record<number, string> = {}): string {
+  const all = Array.from({ length: count }, (_, i) => special[i + 1] ?? `# Part ${i + 1} `.padEnd(Math.floor(bytes / count) - 1, 'x'));
+  const text = `${all.join('\n')}\n`;
+  return `${text.slice(0, -1)}${'y'.repeat(bytes - text.length)}\n`;
+}
+
+test('05/AC-49: a file read is printed unchanged and not saved, whatever its number of lines', () => {
+  const file = textFile(300, 20_000, { 120: 'API_KEY=abc123def456', 130: '\u001b[31mred\u001b[0m' });
+  const p = project({ 'notes.md': file });
+  const cat = fs.existsSync('/bin/cat') ? '/bin/cat' : 'cat';
+  for (const command of [['sed', '-n', '100,250p'], ['cat'], ['head', '-n', '200'], ['tail', '-n', '200'], ['nl'], [cat]]) {
+    const direct = execFileSync(command[0], [...command.slice(1), 'notes.md'], { cwd: p.root, encoding: 'utf8' });
+    const r = hygiene(p, ['--', ...command, 'notes.md']);
+    // `nl` puts a number in front, so its line is no assignment at a line start; the redaction rule itself is AC-10's.
+    const expected = direct.replace('\u001b[31mred\u001b[0m', 'red').replace(/^API_KEY=.*$/m, 'API_KEY=[REDACTED]');
+    assert.equal(r.stdout, expected, command.join(' '));
+    assert.equal(r.status, 0);
+  }
+  assert.deepEqual(logsOf(p.root), []);
+});
+
+test('05/AC-50: a file read above the limit, or of a binary file, gets a Preview Card', () => {
+  const p = project({ 'fits.txt': textFile(300, 30_000), 'over.txt': textFile(300, 30_001) });
+  fs.writeFileSync(path.join(p.root, 'image.png'), Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(10_000)]));
+  assert.equal(hygiene(p, ['--', 'cat', 'fits.txt']).stdout, fs.readFileSync(path.join(p.root, 'fits.txt'), 'utf8'));
+  assert.deepEqual(logsOf(p.root), []);
+  for (const name of ['over.txt', 'image.png']) {
+    const r = hygiene(p, ['--', 'cat', name]);
+    assert.match(r.stdout, /^OUTPUT OFFLOADED/);
+    assert.deepEqual(fs.readFileSync(savedPath(r.stdout)!), fs.readFileSync(path.join(p.root, name)));
+  }
+});
+
+test('05/AC-51: max_read_bytes moves the limit for file reads, and a larger max_bytes wins', () => {
+  const p = project({ 'small.txt': textFile(300, 20_000), 'large.txt': textFile(300, 50_000), '.faber-atlas.json': '{ "max_read_bytes": 5000 }' });
+  assert.match(hygiene(p, ['--', 'cat', 'small.txt']).stdout, /^OUTPUT OFFLOADED/);
+  assert.equal(hygiene(p, ['--max-bytes', '60000', '--', 'cat', 'large.txt']).stdout, fs.readFileSync(path.join(p.root, 'large.txt'), 'utf8'));
+  assert.equal(hygiene(p, ['--max-read-bytes', '20000', '--', 'cat', 'small.txt']).stdout, fs.readFileSync(path.join(p.root, 'small.txt'), 'utf8'));
+});
+
+test('05/AC-52: an explicit mode turns the rule for file reads off', () => {
+  const p = project({ 'notes.txt': textFile(300, 20_000) });
+  for (const [mode, start] of [['general', /^OUTPUT OFFLOADED/], ['check', /^PASS/]] as const) {
+    const r = hygiene(p, ['--mode', mode, '--', 'cat', 'notes.txt']);
+    assert.match(r.stdout, start);
+    assert.equal(fs.readFileSync(savedPath(r.stdout)!, 'utf8'), fs.readFileSync(path.join(p.root, 'notes.txt'), 'utf8'));
+  }
+});
+
 test('05/AC-47: a failing TAP run shows its failed tests, not an outline of its # lines', () => {
   const p = project();
   const r = gen(p, `for (let i = 1; i <= 300; i++) {

@@ -46,7 +46,7 @@ Atlas never maps your home folder or the file system root. Any other folder can 
 
 ## 3. What do saved logs contain?
 
-`faber-atlas hygiene run -- <command>` runs the command you give it, with your permissions. Output of at most 40 lines and 4 KB is printed and not saved. Larger output is saved, and your assistant gets one line or a short preview.
+`faber-atlas hygiene run -- <command>` runs the command you give it, with your permissions. Output of at most 40 lines and 4 KB, and a file read such as `cat` of up to 30,000 bytes, is printed and not saved. Larger output is saved, and your assistant gets one line or a short preview.
 
 Before anything is printed or saved, known secret patterns are masked: common API keys and tokens, bearer tokens, private key blocks, passwords in URLs, and lines such as `API_TOKEN=...`. **This is a pattern scan and can miss values.** It does not mask personal data, customer records or internal names. Binary output is saved as it is. `--no-redact`, or `"redact_secrets": false` in a config file, turns masking off.
 
