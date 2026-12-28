@@ -1,7 +1,7 @@
 ---
 id: atlas.feature.01_core_atlas
 type: feature_prd
-status: in_review
+status: verified
 last_updated: 2026-12-28
 ---
 
@@ -90,3 +90,4 @@ Each requirement is covered by scenarios in [acceptance_criteria.md](acceptance_
 | 2026-12-25 | waiver | FR-03 (answer size), FR-04 (typed values, possible callers), AC-72 to AC-75 | claude-opus-5-6 | — | owner asked to fix what the feature check found; approval is decided at the pull request | `private` |
 | 2026-12-25 | waiver | FR-02 (search ranking), AC-76 to AC-78 | claude-opus-5-6 | — | owner asked to fix what the benchmark review found; approval is decided at the pull request | `private` |
 | 2026-12-28 | discussion | FR-04 (re-export, possible callers), NG-02, edge cases and decisions on re-exports, AC-63, AC-79 to AC-82 | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
+| 2026-12-28 | approval | FR-04 (re-export, possible callers), NG-02, edge cases and decisions on re-exports, AC-63, AC-79 to AC-82 | claude-opus-5-6 | — | owner | `private` |

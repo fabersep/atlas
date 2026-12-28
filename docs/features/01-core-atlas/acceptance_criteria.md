@@ -95,10 +95,10 @@ last_updated: 2026-12-28
 | `AC-76` | `FR-02` | Happy Path | Search answers a whole question by its telling words | `Verified` | `test/search.test.ts`, `01/AC-76` |
 | `AC-77` | `FR-02` | Edge Case | Search matches other forms of a word, not a short word inside a longer one | `Verified` | `test/search.test.ts`, `01/AC-77` |
 | `AC-78` | `FR-02` | Edge Case | One file does not fill the search answer | `Verified` | `test/search.test.ts`, `01/AC-78` |
-| `AC-79` | `FR-04` | Edge Case | A re-exported name links to the file it comes from, not to another file with the same name | `Pending` | — |
-| `AC-80` | `FR-04` | Edge Case | A re-exported name that no imported file defines links to nothing | `Pending` | — |
-| `AC-81` | `FR-04` | Edge Case | A name passed on from a package of the project itself links only when one file defines it | `Pending` | — |
-| `AC-82` | `FR-04` | Edge Case | Two files at the same step, a chain of more than 4 files and a circle give no link; an import counts only for the names it takes | `Pending` | — |
+| `AC-79` | `FR-04` | Edge Case | A re-exported name links to the file it comes from, not to another file with the same name | `Verified` | `test/reexports.test.ts`, `01/AC-79` |
+| `AC-80` | `FR-04` | Edge Case | A re-exported name that no imported file defines links to nothing | `Verified` | `test/reexports.test.ts`, `01/AC-80` |
+| `AC-81` | `FR-04` | Edge Case | A name passed on from a package of the project itself links only when one file defines it | `Verified` | `test/reexports.test.ts`, `01/AC-81` |
+| `AC-82` | `FR-04` | Edge Case | Two files at the same step, a chain of more than 4 files and a circle give no link; an import counts only for the names it takes | `Verified` | `test/reexports.test.ts`, `01/AC-82` |
 | `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated; the golden files change only by `via`, `binds`, the `receiverType` of a static call on a named import and calls that `via` makes visible | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
 
 ---

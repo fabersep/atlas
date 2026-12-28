@@ -2,7 +2,7 @@
 id: feature.python_pack.prd
 type: prd
 feature: python_pack
-status: in_review
+status: verified
 last_updated: 2026-12-28
 ---
 
@@ -159,3 +159,4 @@ flowchart TD
 | 2026-12-28 | discussion | NG-06, FR-04 (routes), GAP-01, AC-14, AC-41, target release, 2.1 Problem, "Keep the change inside the pack" decision | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
 | 2026-12-28 | approval | whole spec | claude-opus-5-6 | — | owner | `private` |
 | 2026-12-28 | discussion | GAP-01 (c), with feature 01 FR-04 | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
+| 2026-12-28 | approval | GAP-01 (c), with feature 01 FR-04 | claude-opus-5-6 | — | owner | `private` |
