@@ -82,3 +82,4 @@ Developers adopting Atlas need three things beyond the core engine:
 | 2026-12-28 | waiver | FR-01, AC-43 | claude-opus-5-6 | — | owner asked for the fix directly after a design discussion; approval is decided at the pull request | private |
 | 2026-12-28 | waiver | FR-02, AC-44 | claude-opus-5-6 | — | owner asked for the change directly after a design discussion; approval is decided at the pull request | private |
 | 2026-12-28 | discussion | FR-01 (Codex setup text, no read-only mark), AC-45 | claude-opus-5-6 | gemini-4-neon-medium | done | private |
+| 2026-12-28 | approval | FR-01 (Codex setup text, no read-only mark), AC-45 | claude-opus-5-6 | — | owner | private |
