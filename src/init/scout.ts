@@ -133,6 +133,21 @@ export function removeScoutBlock(existing: string): string {
   return removeBlock(existing, SCOUT_BLOCK_START, SCOUT_BLOCK_END);
 }
 
+/** The model and effort in an agent file Atlas wrote, so that init keeps the user's choice (02/AC-43); empty for any other file. */
+export function installedAgentSettings(content: string | null): { model?: string; effort?: EffortLevel } {
+  if (content === null || !isManagedFile(content)) return {};
+  return {
+    model: content.match(/^model:[ \t]*(\S.*)$/m)?.[1]?.trim(),
+    effort: content.match(/^effort:[ \t]*(low|medium|high)\s*$/m)?.[1] as EffortLevel | undefined,
+  };
+}
+
+/** The subagent model named in one of Atlas's blocks in Antigravity's global rules (02/AC-43). */
+export function installedBlockModel(content: string | null, start: string, end: string): string | undefined {
+  const block = content?.match(new RegExp(`${escapeRegex(start)}[\\s\\S]*?${escapeRegex(end)}`))?.[0];
+  return block?.match(/Model:\s*"([^"]+)"/)?.[1]?.trim();
+}
+
 export function readCurrentScoutConfigs(userHome: string = defaultUserHome()): ScoutConfig[] {
   const results: ScoutConfig[] = [];
 

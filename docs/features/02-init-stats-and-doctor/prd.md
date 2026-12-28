@@ -2,7 +2,7 @@
 id: atlas.feature.02_init_stats_and_doctor
 type: feature_prd
 status: in_review
-last_updated: 2026-12-25
+last_updated: 2026-12-28
 ---
 
 # Feature 02: Multi-Agent Init, Doctor & Privacy-First Stats/Share
@@ -22,7 +22,7 @@ Developers adopting Atlas need three things beyond the core engine:
   - The MCP server finds the project itself (`02/AC-18`): `--root` when given; else the nearest folder with `.git` at or above the client's workspace root from MCP `roots/list` (the one holding the start folder, or the first), or at or above the folder the tool started it in. It never maps the user's home folder or the file system root (`02/AC-19`), not even with `--root` (`02/AC-26`): such a call returns an error that tells the agent to call again with `root`.
   - Every MCP tool takes an optional `root` (absolute project path) for clients that start the server outside the project, such as the Antigravity app, which starts it in `/` (`02/AC-20`). It goes up to the git root like any other start folder and is refused when relative, missing, the home folder or `/`. When the client can list roots but none have given a project yet, the server asks again before the call. The server writes its start folder and the client's roots to stderr, which clients keep in their MCP logs. The Antigravity Scout block tells the agent to always pass `root`.
   - A config file that is not plain JSON (comments, a half-written file) is never rewritten: init leaves it as it is and prints the entry to add by hand (`02/AC-13`). The `.bak` backup keeps the original file's permissions (`02/AC-14`).
-  - Applies directly by default (creating a `<file>.faber-atlas.bak` backup on first edit of any existing file), wiring the `faber-atlas` MCP server and installing default read-only Scout configs in the user's own folders, so they apply in every project (`claude-code`: `~/.claude/agents/atlas-scout.md` with `model: haiku`, `effort: low`; `antigravity`: managed Scout block in its global rules `~/.gemini/GEMINI.md` with `Model: "flash"`). Pass `--no-scout` to skip Scout setup.
+  - Applies directly by default (creating a `<file>.faber-atlas.bak` backup on first edit of any existing file), wiring the `faber-atlas` MCP server and installing default read-only Scout configs in the user's own folders, so they apply in every project (`claude-code`: `~/.claude/agents/atlas-scout.md` with `model: haiku`, `effort: low`; `antigravity`: managed Scout block in its global rules `~/.gemini/GEMINI.md` with `Model: "flash"`). Pass `--no-scout` to skip Scout setup. Running init again keeps the model and effort that each installed Scout file or block has, unless `--scout-model` or `--scout-effort` is given (`02/AC-43`).
   - `--preview` (alias `--dry-run`) prints the planned changes without modifying files.
   - Output is one line per tool; `--details` lists every Atlas entry or line that changes. Neither these nor `--json` show other contents of the user's files, which can hold tokens; `--json` reports `engine`, `kind`, `filePath`, `changed` and `changes` per file (`02/AC-29`).
   - `--help` on any command prints the usage and changes nothing; `init` and `scout` reject unknown options, unknown tools and missing values before any write (`02/AC-30`).
@@ -60,7 +60,7 @@ Developers adopting Atlas need three things beyond the core engine:
 
 | Requirement | Acceptance Criteria |
 | :--- | :--- |
-| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20`, `02/AC-21`, `02/AC-22`, `02/AC-26`, `02/AC-27`, `02/AC-28`, `02/AC-29`, `02/AC-30`, `02/AC-31`, `02/AC-32`, `02/AC-33`, `02/AC-34`, `02/AC-35`, `02/AC-36`, `02/AC-37`, `02/AC-38`, `02/AC-40`, `02/AC-41`, `02/AC-42` |
+| FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20`, `02/AC-21`, `02/AC-22`, `02/AC-26`, `02/AC-27`, `02/AC-28`, `02/AC-29`, `02/AC-30`, `02/AC-31`, `02/AC-32`, `02/AC-33`, `02/AC-34`, `02/AC-35`, `02/AC-36`, `02/AC-37`, `02/AC-38`, `02/AC-40`, `02/AC-41`, `02/AC-42`, `02/AC-43` |
 | FR-01b | `02/AC-11` |
 | FR-02 | `02/AC-05`, `02/AC-06`, `02/AC-15`, `02/AC-39` |
 | FR-03 | `02/AC-07`, `02/AC-08`, `02/AC-16` |
@@ -78,3 +78,4 @@ Developers adopting Atlas need three things beyond the core engine:
 | 2026-12-24 | approval | FR-01, FR-02, AC-24 (no permission decision), AC-35 to AC-39 | claude-sonnet | — | owner | private |
 | 2026-12-24 | approval | FR-01, AC-40 | claude-opus-5-6 | — | owner | private |
 | 2026-12-25 | waiver | FR-01, AC-32, AC-33, AC-41, AC-42 | claude-opus-5-6 | — | owner asked for the fix directly; approval is decided at the pull request | private |
+| 2026-12-28 | waiver | FR-01, AC-43 | claude-opus-5-6 | — | owner asked for the fix directly after a design discussion; approval is decided at the pull request | private |

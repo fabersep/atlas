@@ -47,6 +47,8 @@ faber-atlas scout --engine antigravity --model flash_lite
 faber-atlas scout --discover
 ```
 
+Running `faber-atlas init` again, for example after an update, keeps your choice.
+
 ### Skipping Scout Setup (MCP-Only)
 
 If you want Atlas MCP without installing any Scout subagent file or rules block:

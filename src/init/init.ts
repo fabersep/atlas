@@ -11,6 +11,10 @@ import {
   renderClaudeScoutAgent,
   upsertScoutBlock,
   type EffortLevel,
+  installedAgentSettings,
+  installedBlockModel,
+  SCOUT_BLOCK_END,
+  SCOUT_BLOCK_START,
 } from './scout.js';
 import { ATLAS_BIN, desktopStart, findGlobalAtlas, MISSING_COMMAND_MESSAGE, quoteProgram, type StartWords } from './command.js';
 import { hygienePlans } from '../hygiene/initPlans.js';
@@ -541,15 +545,17 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
 
     if (includeScout && engineName === 'claude-code') {
       const scoutFile = claudeScoutFilePath(userHome);
+      const current = readOrNull(scoutFile);
+      const installed = installedAgentSettings(current);
       const content = renderClaudeScoutAgent(
-        options.scoutModel ?? defaultScoutModel('claude-code'),
-        options.scoutEffort ?? defaultScoutEffort('claude-code') ?? 'low',
+        options.scoutModel ?? installed.model ?? defaultScoutModel('claude-code'),
+        options.scoutEffort ?? installed.effort ?? defaultScoutEffort('claude-code') ?? 'low',
       );
       plans.push({
         filePath: scoutFile,
         kind: 'scout-agent',
         engine: 'claude-code',
-        ...managedFileEdit(scoutFile, readOrNull(scoutFile), content, undo, notes),
+        ...managedFileEdit(scoutFile, current, content, undo, notes),
       });
     }
 
@@ -611,11 +617,12 @@ export function planOrApplyInit(options: InitOptions = {}): InitResult {
     }
 
     if (includeScout && engineName === 'antigravity') {
-      const block = renderAntigravityScoutBlock(options.scoutModel ?? defaultScoutModel('antigravity'));
       plans.push(
-        blockPlan(antigravityRulesPath(userHome), 'scout-rules', 'antigravity', undo, (text) =>
-          undo ? removeScoutBlock(text) : upsertScoutBlock(text, block),
-        ),
+        blockPlan(antigravityRulesPath(userHome), 'scout-rules', 'antigravity', undo, (text) => {
+          if (undo) return removeScoutBlock(text);
+          const model = options.scoutModel ?? installedBlockModel(text, SCOUT_BLOCK_START, SCOUT_BLOCK_END) ?? defaultScoutModel('antigravity');
+          return upsertScoutBlock(text, renderAntigravityScoutBlock(model));
+        }),
       );
     }
     addHygiene(engineName);

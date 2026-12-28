@@ -2,7 +2,7 @@ import path from 'node:path';
 import { ATLAS_BIN, type StartWords } from '../init/command.js';
 import { antigravityHooksPath, parseConfig, upsertBlock, type EngineName, type FilePlan } from '../init/init.js';
 import { hasExactHook, hasHook, managedFileEdit, namedHookEvent, removeBlock, setNamedHookEvent, withoutHook } from '../init/ownership.js';
-import { defaultScoutEffort, defaultScoutModel } from '../init/scout.js';
+import { defaultScoutEffort, defaultScoutModel, installedAgentSettings, installedBlockModel } from '../init/scout.js';
 import {
   HYGIENE_BLOCK_END,
   HYGIENE_BLOCK_START,
@@ -22,7 +22,7 @@ export interface HygieneInitOptions {
   undo: boolean;
   rules: boolean;
   scout: boolean;
-  /** The Scout's model and effort, shared by the log scout (05/OQ-05); engine defaults when not given. */
+  /** The Scout's model and effort, shared by the log scout (05/OQ-05); when not given, the installed ones, else the engine defaults. */
   scoutModel?: string;
   scoutEffort?: string;
   outputHook: boolean;
@@ -73,7 +73,11 @@ export function editOutputHook(before: string | null, obj: Json, undo: boolean, 
 function claudePlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]): FilePlan[] {
   const plans: FilePlan[] = [];
   if (o.rules || o.undo) plans.push(blockPlan(path.join(o.userHome, '.claude', 'CLAUDE.md'), 'claude-code', o.undo, renderClaudeHygieneBlock({ scout: o.scout }), read));
-  if (o.scout || o.undo) plans.push(filePlan(logScoutPath(o.userHome), 'log-scout-agent', o.undo, renderLogScoutAgent(o.scoutModel ?? defaultScoutModel('claude-code'), o.scoutEffort ?? defaultScoutEffort('claude-code')), read, notes));
+  if (o.scout || o.undo) {
+    const installed = installedAgentSettings(read(logScoutPath(o.userHome)));
+    const content = renderLogScoutAgent(o.scoutModel ?? installed.model ?? defaultScoutModel('claude-code'), o.scoutEffort ?? installed.effort ?? defaultScoutEffort('claude-code'));
+    plans.push(filePlan(logScoutPath(o.userHome), 'log-scout-agent', o.undo, content, read, notes));
+  }
   plans.push(filePlan(quietTestsSkillPath(o.userHome), 'quiet-tests-skill', o.undo, renderQuietTestsSkill(), read, notes));
   const file = claudeSettingsFile(o.userHome);
   const before = read(file);
@@ -97,15 +101,9 @@ function removeAntigravityOutputHook(before: string | null, obj: Json): string {
 }
 
 function antigravityPlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]): FilePlan[] {
-  const plans: FilePlan[] = [
-    blockPlan(
-      path.join(o.userHome, '.gemini', 'GEMINI.md'),
-      'antigravity',
-      o.undo,
-      renderAntigravityHygieneBlock(o.scoutModel ?? defaultScoutModel('antigravity')),
-      read,
-    ),
-  ];
+  const rules = path.join(o.userHome, '.gemini', 'GEMINI.md');
+  const model = o.scoutModel ?? installedBlockModel(read(rules), HYGIENE_BLOCK_START, HYGIENE_BLOCK_END) ?? defaultScoutModel('antigravity');
+  const plans: FilePlan[] = [blockPlan(rules, 'antigravity', o.undo, renderAntigravityHygieneBlock(model), read)];
   if (o.outputHook && !o.undo) {
     notes.push('Antigravity: --output-hook does not apply, because a command rewritten by a hook could run there without asking you. The Output Hygiene rules tell the agent to wrap commands itself.');
   }
