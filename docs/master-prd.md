@@ -2,7 +2,7 @@
 id: atlas.master_prd
 type: master_prd
 status: verified
-last_updated: 2026-12-25
+last_updated: 2026-12-28
 ---
 
 # FaberSEP Atlas — Master Product Requirements Document (PRD)
@@ -14,7 +14,7 @@ last_updated: 2026-12-25
 ## 1. Executive Summary & Vision
 
 ### 1.1 What is FaberSEP Atlas?
-FaberSEP Atlas (`@fabersep/atlas`) is an open-source (Apache-2.0), local-only codebase intelligence engine, CLI (`faber-atlas`), and stdio MCP server for AI coding agents. It turns any supported repository into a deterministic, token-budgeted structural map: layered zoom views, declaration briefs, import neighborhoods, downstream execution flows, upstream impact trees, dependency hubs, code health reports, and privacy-first local efficiency stats. Alongside this code discovery, **Output Hygiene** keeps large command output (test runs, builds, CI logs, big query results) out of the agent's context: a deterministic wrapper saves it losslessly on disk and returns a one-line `PASS` or a short content-aware preview.
+FaberSEP Atlas (`@fabersep/atlas`) is an open-source (Apache-2.0) set of local-only tools that keep unneeded reading out of an AI coding agent's context, delivered as one CLI (`faber-atlas`) and a stdio MCP server. It has two tools today. The **code map** turns any supported repository into a deterministic, token-budgeted structural map: layered zoom views, declaration briefs, import neighborhoods, downstream execution flows, upstream impact trees, dependency hubs, code health reports, and privacy-first local efficiency stats. **Output Hygiene** keeps large command output (test runs, builds, CI logs, big query results) out of the agent's context: a deterministic wrapper saves it losslessly on disk and returns a one-line `PASS` or a short content-aware preview.
 
 ### 1.2 Core Value Proposition
 - **For AI Coding Agents & Developers:** Replaces noisy multi-turn grep loops and full-file reads with deterministic structural queries that cut primary-model token usage and latency while improving edit accuracy.
@@ -95,6 +95,8 @@ flowchart LR
 ---
 
 ## 7. Explicit Non-Goals (Scope Containment)
+
+A new tool belongs in Atlas only when it reduces what an agent has to read, runs locally, and calls no model.
 
 - **NG-01 (No Embeddings or Vector Store):** Fuzzy semantic search belongs to dedicated search tools; Atlas provides deterministic structural graphs.
 - **NG-02 (No LLM Inference):** Atlas never calls external or local LLM APIs during scanning or querying.

@@ -4,7 +4,7 @@
 [![Tests](https://github.com/fabersep/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/fabersep/atlas/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-**A map of your code for your AI coding assistant.** Claude Code, Antigravity, Cursor and Codex find the right code in one step instead of reading file after file, and long test and build logs stay out of the chat. Atlas runs on your computer, calls no model and sends your code nowhere.
+**Less noise for your AI coding assistant.** Atlas brings two local tools: a **code map** that finds the right code in one step instead of file after file, and **output hygiene** that keeps long test, build and CI logs out of the chat. It works with Claude Code, Antigravity, Cursor and Codex, runs on your computer, calls no model and sends your code nowhere.
 
 <p align="center">
   <img src="docs/assets/how-it-works.svg" alt="Without Atlas an assistant needs many search and read steps to answer a code question; with Atlas one call returns the whole call chain." width="920">
@@ -28,7 +28,9 @@ All of that stays in the conversation. Every next turn reads it again, so the wo
 | **A passing test run** | Hundreds of lines in the chat | One `PASS` line |
 | **A failing build** | Thousands of lines in the chat | The errors and the end of the log; the full log is saved on your disk |
 
-This is what your assistant gets back for the password question:
+### Code map
+
+Your assistant asks with small tools: `search` finds a symbol, `map` shows the layout, `flow` follows what a function calls, `impact` shows what a change can break, and `investigate` combines them. This is the answer to the password question:
 
 ```text
 AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /change-password]
@@ -40,6 +42,14 @@ AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /ch
 ```
 
 Work mostly in small projects, or edit one file at a time? Then plain search is already fast, and you gain little.
+
+### Output hygiene
+
+The command runs in full on your computer, and the chat gets only what the assistant needs.
+
+<p align="center">
+  <img src="docs/assets/output-hygiene.svg" alt="The assistant runs npm test through Atlas. Atlas keeps all 1,596 lines on your computer and returns one PASS line to the chat. Other long output, such as builds and CI logs, becomes one line or a short preview." width="920">
+</p>
 
 ## Why you can trust it
 
@@ -116,7 +126,7 @@ The assistant tests are small and used earlier versions, so expect different num
 
 ## Learn more
 
-- **[How it works](docs/how-it-works.md):** the map, the search tools, the hooks and the log saver, step by step.
+- **[How it works](docs/how-it-works.md):** the map, the search tools, the hooks and output hygiene, step by step.
 - **[Trust, privacy and cost](docs/trust-privacy-cost.md):** read this before you use it on a private repository.
 - **[Output Hygiene guide](docs/output-hygiene-guide.md)** and **[Scout guide](docs/scout-guide.md):** settings, models, and when to skip them.
 - **[Command, MCP and library reference](docs/cli-reference.md):** every command, option and tool, and setup by hand.
