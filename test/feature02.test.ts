@@ -112,6 +112,36 @@ test('02/AC-04: init --undo removes only Atlas MCP, Scout, and managed blocks', 
   assert.equal(fs.readFileSync(agentsPath, 'utf8').trim(), '# Custom Rules');
 });
 
+test('02/AC-43: running init again keeps the chosen Scout model and effort', () => {
+  const home = tempDir();
+  const engines = ['claude-code', 'antigravity'] as const;
+  const init = (extra = {}) => planOrApplyInit({ root: home, userHome: home, engines: [...engines], ...extra });
+  const scoutFile = claudeScoutFilePath(home);
+  const logScout = path.join(home, '.claude', 'agents', 'atlas-log-scout.md');
+  const gemini = path.join(home, '.gemini', 'GEMINI.md');
+  const read = (file: string) => fs.readFileSync(file, 'utf8');
+  const agyModels = () => [...read(gemini).matchAll(/Model: "([^"]+)"/g)].map((m) => m[1]);
+
+  init();
+  setScoutConfig({ userHome: home, engine: 'claude-code', model: 'sonnet', effort: 'high' });
+  setScoutConfig({ userHome: home, engine: 'antigravity', model: 'flash_lite' });
+  // An older text, with Windows line endings, is replaced and its settings stay.
+  fs.writeFileSync(scoutFile, read(scoutFile).replace('## Protocol', '## Old').replace(/\n/g, '\r\n'));
+  init();
+  assert.equal(read(scoutFile), renderClaudeScoutAgent('sonnet', 'high'));
+  assert.match(read(logScout), /^model: haiku\neffort: low$/m);
+  assert.deepEqual(agyModels(), ['flash_lite', 'flash']);
+  assert.ok(init().plans.every((p) => !p.changed));
+
+  init({ scoutModel: 'opus', scoutEffort: 'medium' });
+  assert.equal(read(scoutFile), renderClaudeScoutAgent('opus', 'medium'));
+  assert.deepEqual(agyModels(), ['opus', 'opus']);
+
+  fs.writeFileSync(scoutFile, '---\nname: atlas-scout\nmodel: mine\n---\n');
+  init();
+  assert.equal(read(scoutFile), renderClaudeScoutAgent());
+});
+
 test('02/AC-11: scout command updates model & effort per environment cleanly', () => {
   const home = tempDir();
   setScoutConfig({ userHome: home, engine: 'claude-code', model: 'sonnet', effort: 'medium' });

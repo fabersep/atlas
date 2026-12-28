@@ -2,7 +2,7 @@
 id: atlas.feature.02_init_stats_and_doctor.bdd
 type: acceptance_criteria
 status: in_review
-last_updated: 2026-12-25
+last_updated: 2026-12-28
 ---
 
 # Feature 02: Acceptance Criteria (BDD)
@@ -225,6 +225,12 @@ last_updated: 2026-12-25
 - **GIVEN** a scanned git project and a `PreToolUse` payload for the `Grep` tool or for a plain `grep`/`rg` shell command, with a pattern that has matches
 - **WHEN** `faber-atlas pre-grep` answers
 - **THEN** the output holds `additionalContext` and no `permissionDecision` and no `updatedInput`, so the AI tool's own permission rules decide whether the search runs.
+
+### 02/AC-43: Running init again keeps the chosen Scout model and effort
+- **GIVEN** a home folder where init ran and the user then chose another Scout model and effort, for Claude Code and for Antigravity
+- **WHEN** the user runs `faber-atlas init` again without Scout options, also after an upgrade that changes the text of the Scout files
+- **THEN** each Scout file and block gets the current text and keeps its own model and effort; a choice made for one tool never reaches the other
+- **AND** `--scout-model` and `--scout-effort` still replace them, and a Scout file that Atlas did not write gives no settings.
 
 ## Start through the global command (FR-01, FR-02)
 
