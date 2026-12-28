@@ -88,20 +88,11 @@ function claudePlans(o: HygieneInitOptions, read: PlannedReader, notes: string[]
   return plans;
 }
 
-/** The opt-in Antigravity `PreToolUse` hook for `run_command` in `~/.gemini/config/hooks.json`. */
-export function editAntigravityOutputHook(before: string | null, obj: Json, undo: boolean, program: StartWords = [ATLAS_BIN], install = true): string {
+/** Removes the `run_command` hook that releases up to 0.3.5 installed in Antigravity's hooks file (05/AC-48). */
+function removeAntigravityOutputHook(before: string | null, obj: Json): string {
   const groups = namedHookEvent(obj, ANTIGRAVITY_HYGIENE_HOOK_KEY, 'PreToolUse');
-  // Undo removes the command wherever it is; setup counts it only under the matcher that runs it.
-  const present = undo ? groups : groups.filter((g) => isObject(g) && g.matcher === 'run_command');
-  const has = hasHook(present, HYGIENE_HOOK_MARK);
-  const command = hookCommand(HYGIENE_HOOK_MARK, program);
-  if (undo ? !has || before === null : (!has && !install) || hasExactHook(present, HYGIENE_HOOK_MARK, command)) return before ?? '';
-  const want = { matcher: 'run_command', hooks: [{ type: 'command', command, timeout: 10 }] };
-  // Setup only replaces the command under the matcher that runs it; one under another matcher is left as it is.
-  const next = undo
-    ? withoutHook(groups, HYGIENE_HOOK_MARK)
-    : [...groups.flatMap((g) => (isObject(g) && g.matcher === 'run_command' ? withoutHook([g], HYGIENE_HOOK_MARK) : [g])), want];
-  setNamedHookEvent(obj, ANTIGRAVITY_HYGIENE_HOOK_KEY, 'PreToolUse', next);
+  if (before === null || !hasHook(groups, HYGIENE_HOOK_MARK)) return before ?? '';
+  setNamedHookEvent(obj, ANTIGRAVITY_HYGIENE_HOOK_KEY, 'PreToolUse', withoutHook(groups, HYGIENE_HOOK_MARK));
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
@@ -115,27 +106,18 @@ function antigravityPlans(o: HygieneInitOptions, read: PlannedReader, notes: str
       read,
     ),
   ];
+  if (o.outputHook && !o.undo) {
+    notes.push('Antigravity: --output-hook does not apply, because a command rewritten by a hook could run there without asking you. The Output Hygiene rules tell the agent to wrap commands itself.');
+  }
   const file = antigravityHooksPath(o.userHome);
   const before = read(file);
   const parsed = parseConfig(before);
   if (parsed === null) {
-    if (o.outputHook || o.undo) {
-      notes.push(
-        `${file} is not plain JSON, so the Output Hygiene hook was not changed. Add a "${ANTIGRAVITY_HYGIENE_HOOK_KEY}" PreToolUse hook for "run_command" running "${hookCommand(HYGIENE_HOOK_MARK, o.program)}".`,
-      );
-    }
+    if (before?.includes(HYGIENE_HOOK_MARK)) notes.push(`${file} is not plain JSON, so it was not changed. Remove its "${ANTIGRAVITY_HYGIENE_HOOK_KEY}" hook by hand.`);
     return plans;
   }
-  const after = editAntigravityOutputHook(before, parsed, o.undo, o.program, o.outputHook);
-  if (!o.outputHook && !o.undo && after === (before ?? '')) return plans;
-  plans.push({
-    filePath: file,
-    kind: 'output-hook',
-    engine: 'antigravity',
-    before,
-    after,
-    changed: (before ?? '') !== after && !(o.undo && before === null),
-  });
+  const after = removeAntigravityOutputHook(before, parsed);
+  if (after !== (before ?? '')) plans.push({ filePath: file, kind: 'output-hook', engine: 'antigravity', before, after, changed: true });
   return plans;
 }
 

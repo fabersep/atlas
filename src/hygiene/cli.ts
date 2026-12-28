@@ -7,7 +7,7 @@ import { runHygiene, type HygieneMode } from './run.js';
 export const HYGIENE_USAGE = `Usage: faber-atlas hygiene run [--mode auto|check|general] [--no-redact] [--max-lines <n>] [--max-bytes <n>]
          [--preview-head <n>] [--preview-tail <n>] [--preview-line-chars <n>] [--max-logs <n>]
          [--max-total-mb <n>] [--max-capture-mb <n>] -- <command> [args...]
-       faber-atlas hygiene hook   (PreToolUse hook for Claude Code Bash & Antigravity run_command, installed by "init --output-hook")`;
+       faber-atlas hygiene hook   (PreToolUse hook for Claude Code Bash, installed by "init --output-hook")`;
 
 const NUMBER_FLAGS: Record<string, keyof PartialConfig> = {
   'max-lines': 'max_lines', 'max-bytes': 'max_bytes', 'preview-head': 'preview_head', 'preview-tail': 'preview_tail',
@@ -72,13 +72,7 @@ function runHook(): number {
       return 0;
     }
   }
-  let checkCommands: readonly string[] | undefined;
-  try {
-    checkCommands = loadHygieneConfig(null).check_commands;
-  } catch {
-    // An unreadable config falls back to the built-in check commands.
-  }
-  const out = hygieneHookOutput(input, checkCommands);
+  const out = hygieneHookOutput(input);
   if (out) process.stdout.write(`${out}\n`);
   return 0;
 }

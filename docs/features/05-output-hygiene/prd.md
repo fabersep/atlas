@@ -3,7 +3,7 @@ id: feature.output_hygiene.prd
 type: prd
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-25
+last_updated: 2026-12-27
 ---
 
 # Output Hygiene (Quiet Tests, Lossless Log Wrapper & Log Scout) — Product Requirements Document (PRD)
@@ -125,17 +125,18 @@ Even when code discovery is optimized by Atlas, primary AI models still suffer s
 | Engine | Output Hygiene Rule / Pin | `log-scout` Subagent | `atlas-quiet-tests` Skill | Opt-In `PreToolUse` Hook (`--output-hook`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Claude Code** | Global instructions rule | Native agent file (`~/.claude/agents/atlas-log-scout.md`) | `GAP-01`: verify global Claude Code skill path; fallback: rule text | Optional (`--output-hook`, default off) |
-| **Antigravity** | Global `~/.gemini/GEMINI.md` routing rule + `pre-invoke` reminder | Subagent definition & prompt in routing rule | `GAP-02`: verify Antigravity skill install path; fallback: rule text | Optional (`--output-hook`, default off; `run_command` in `~/.gemini/config/hooks.json`) |
+| **Antigravity** | Global `~/.gemini/GEMINI.md` routing rule + `pre-invoke` reminder | Subagent definition & prompt in routing rule | `GAP-02`: verify Antigravity skill install path; fallback: rule text | Not installed: a rewritten command could run without asking (`AC-45`) |
 | **Cursor** | Rules block (`faber-atlas hygiene run`) | Manual delegation guidance in rules | `GAP-03`: rule text only (Cursor has no verified global skill installer in Atlas `init`) | Not applicable (rule-based) |
 | **Codex** | Manual setup instructions printed (`AGENTS.md` / rules block) | Manual delegation guidance in instructions | `GAP-03`: manual instructions only (matching Atlas Master PRD `GAP-02`) | Not applicable (rule-based) |
 
 - **`faber-atlas init --preview`:** Lists all planned Output Hygiene file additions, edits, and opt-in hook changes without writing to disk (matching `AGENTS.md` Rule 4).
-- **Opt-in `PreToolUse` hook (`--output-hook`, default off):** Supports both Claude Code (`Bash` in `~/.claude/settings.json`) and Antigravity (`run_command` under `"faber-atlas-hygiene"` in `~/.gemini/config/hooks.json`). Wraps eligible single commands with `faber-atlas hygiene run -- ...` and never answers `allow` (it returns only the rewritten command, `AC-45`); because Antigravity's documentation does not say that a rewritten command is still confirmed by the user, the Antigravity hook rewrites only commands on the check-command list and passes every other command through untouched. It passes through unmodified any daemon command (`IsDaemon: true`), already-wrapped command, interactive tool, or command containing env-assignment prefixes (`FOO=1 cmd`), directory-change chains (`cd x && ...`), pipes, redirections, or subshells.
+- **Opt-in `PreToolUse` hook (`--output-hook`, default off):** Claude Code only (`Bash` in `~/.claude/settings.json`). Wraps eligible single commands with `faber-atlas hygiene run -- ...` and never answers `allow` (it returns only the rewritten command, `AC-45`). It passes through unmodified any already-wrapped command, interactive tool, or command containing env-assignment prefixes (`FOO=1 cmd`), directory-change chains (`cd x && ...`), pipes, redirections, or subshells.
+- **No rewrite in Antigravity (`AC-45`, `AC-48`):** Antigravity's hook documentation gives a hook answer without a decision the default `allow`, so a command that Atlas rewrites could run without the question the user expects. Atlas therefore installs no command hook there; the rules block and the turn-start reminder tell the agent to wrap commands itself. Releases up to 0.3.5 installed one with `--output-hook`: `init` removes it, with or without that flag, `doctor` warns until then, and a hook that is still installed rewrites nothing.
 - **Turn-start reminder (`pre-invoke` / `pre-prompt`):** When the Output Hygiene rule block is installed in `~/.gemini/GEMINI.md` or `~/.claude/CLAUDE.md`, `pre-invoke` and `pre-prompt` append a one-sentence hygiene reminder to the injected turn context so models see it fresh on every turn without enabling auto-rewrite.
-- **Global command (`AC-46`):** The hook and the rules text start Atlas as `faber-atlas ...` (absolute paths for Antigravity, a desktop app: `02/AC-40`), never through `npx`; a hook installed in the `npx` form by 0.3.0 is replaced by `init`, also without `--output-hook`, and removed by undo like the new one.
+- **Global command (`AC-46`):** The hook and the rules text start Atlas as `faber-atlas ...`, never through `npx`; a Claude Code hook installed in the `npx` form by 0.3.0 is replaced by `init`, also without `--output-hook`, and removed by undo like the new one.
 - **`faber-atlas init --undo`:** Cleanly removes all Output Hygiene rules, skills, subagent files, and opt-in hooks added by `init` and restores `.faber-atlas.bak` backups.
 - **Privacy-first stats (`faber-atlas stats`):** `faber-atlas hygiene run` appends a closed-enum `hygiene` metric event to `.faber-atlas/metrics.jsonl` containing only anonymized counters (mode, outcome kind, content kind, raw lines/bytes, emitted lines/bytes, redaction count, duration — strictly zero command strings, file paths, or output text). `faber-atlas stats` displays cumulative Output Hygiene savings.
-- **`faber-atlas doctor`:** Reports `PASS / WARN / FAIL` checks for Output Hygiene config validity, `.faber-atlas/.gitignore` protection, log directory retention/stale partial-log state, and opt-in hook wiring.
+- **`faber-atlas doctor`:** Reports `PASS / WARN / FAIL` checks for Output Hygiene config validity, `.faber-atlas/.gitignore` protection, log directory retention/stale partial-log state, and opt-in hook wiring (`WARN` while Antigravity still has the hook of an older setup).
 
 ---
 
@@ -223,3 +224,4 @@ flowchart TD
 | 2026-12-22 | approval | AC-31 (preview lists changes with `--details`, following `02/AC-29`) | claude-sonnet | — | owner | private |
 | 2026-12-24 | approval | FR-07, AC-34 (check commands only for Antigravity), AC-45, AC-46 | claude-sonnet | — | owner | private |
 | 2026-12-25 | approval | FR-02, AC-47 (a failing run is never shown as a Markdown outline) | claude-opus | — | owner, by merging the pull request | private |
+| 2026-12-27 | waiver | FR-07, AC-34, AC-36, AC-45, AC-46, AC-48 (no command hook in Antigravity) | claude-opus-5-6 | — | owner asked for the removal directly; approval is decided at the pull request | private |

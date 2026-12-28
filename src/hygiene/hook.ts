@@ -1,10 +1,7 @@
 /**
- * The opt-in `PreToolUse` hook for shell commands (05/FR-07, `init --output-hook`): wraps one plain command with
- * `faber-atlas hygiene run --` and leaves everything else untouched. Supports Claude Code (`Bash`) and
- * Antigravity (`run_command`).
+ * The opt-in `PreToolUse` hook for Claude Code's Bash tool (05/FR-07, `init --output-hook`): wraps one plain command
+ * with `faber-atlas hygiene run --` and leaves everything else untouched.
  */
-
-import { DEFAULT_CHECK_COMMANDS, isCheckCommand } from './config.js';
 
 export const HYGIENE_HOOK_MARK = 'hygiene hook';
 export const HYGIENE_HOOK_COMMAND = `faber-atlas ${HYGIENE_HOOK_MARK}`;
@@ -34,46 +31,22 @@ export interface BashHookInput {
   tool_input?: { command?: unknown; [key: string]: unknown };
 }
 
-export interface AntigravityHookInput {
-  toolCall?: {
-    name?: unknown;
-    args?: { CommandLine?: unknown; IsDaemon?: unknown; [key: string]: unknown };
-  };
-}
-
-export type HygieneHookInput = BashHookInput & AntigravityHookInput;
+/** `toolCall` marks a call from Antigravity, where releases up to 0.3.5 installed this hook. */
+export type HygieneHookInput = BashHookInput & { toolCall?: unknown };
 
 /**
- * The hook's stdout: rewritten command payload for Claude Code or Antigravity, or pass-through when untouched.
- * It never answers "allow": Claude Code gets `updatedInput` only, Antigravity gets `overwrite` only. Because it is
- * not documented that Antigravity still asks before running an overwritten command, Antigravity commands are
- * rewritten only when they are on the check-command list; everything else is left untouched.
+ * The hook's stdout: the rewritten command for Claude Code, or a pass-through. It never answers "allow".
+ * Antigravity gets no rewrite: its hook documentation gives a missing decision the default "allow", so a rewritten
+ * command could run without the question the user expects (05/AC-45). An older entry rewrites nothing.
  */
-export function hygieneHookOutput(input: HygieneHookInput, checkCommands: readonly string[] = DEFAULT_CHECK_COMMANDS): string {
-  if (input.tool_name === 'Bash') {
-    const command = input.tool_input?.command;
-    if (typeof command !== 'string' || !shouldWrap(command)) return '';
-    return JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        updatedInput: { ...input.tool_input, command: `${WRAP_PREFIX}${command.trim()}` },
-      },
-    });
-  }
-  if (input.toolCall && typeof input.toolCall === 'object') {
-    const commandLine = input.toolCall.args?.CommandLine;
-    if (
-      input.toolCall.name !== 'run_command' ||
-      input.toolCall.args?.IsDaemon === true ||
-      typeof commandLine !== 'string' ||
-      !shouldWrap(commandLine) ||
-      !isCheckCommand(commandLine.trim().split(/\s+/), checkCommands)
-    ) {
-      return '{}';
-    }
-    return JSON.stringify({
-      overwrite: { CommandLine: `${WRAP_PREFIX}${commandLine.trim()}` },
-    });
-  }
-  return '';
+export function hygieneHookOutput(input: HygieneHookInput): string {
+  if (input.toolCall) return '{}';
+  const command = input.tool_input?.command;
+  if (input.tool_name !== 'Bash' || typeof command !== 'string' || !shouldWrap(command)) return '';
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      updatedInput: { ...input.tool_input, command: `${WRAP_PREFIX}${command.trim()}` },
+    },
+  });
 }

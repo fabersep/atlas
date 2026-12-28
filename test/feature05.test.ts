@@ -462,34 +462,54 @@ test('05/AC-43: in the home folder without git, large output gets an in-memory c
   assert.deepEqual(fs.readdirSync(home), []);
 });
 
-test('05/AC-34: the opt-in hook wraps only plain commands (Claude Code Bash & Antigravity run_command)', () => {
+test('05/AC-34: the opt-in hook wraps only plain commands (Claude Code Bash)', () => {
   assert.equal(shouldWrap('npm test'), true);
   assert.equal(shouldWrap('npm --prefix /repo test'), true);
   for (const cmd of ['faber-atlas hygiene run -- npm test', 'FOO=1 npm test', 'cd apps/web && npm test', 'cat a.txt | grep foo > out.txt']) {
     assert.equal(shouldWrap(cmd), false, cmd);
     assert.equal(hygieneHookOutput({ tool_name: 'Bash', tool_input: { command: cmd } }), '');
-    assert.equal(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } }), '{}');
   }
   const out = JSON.parse(hygieneHookOutput({ tool_name: 'Bash', tool_input: { command: 'npm test', description: 'run tests' } }));
   assert.deepEqual(out.hookSpecificOutput.updatedInput, { command: 'faber-atlas hygiene run -- npm test', description: 'run tests' });
 
-  const agy = JSON.parse(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test', WaitMsBeforeAsync: 10000 } } }));
-  assert.deepEqual(agy, { overwrite: { CommandLine: 'faber-atlas hygiene run -- npm test' } }, 'no decision: the tool still decides whether to ask');
-  // Antigravity: a plain command off the check list is left untouched and never approved.
-  for (const cmd of ['rm -rf build', 'npm --prefix /repo test', 'curl https://example.com']) {
-    assert.equal(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } }), '{}', cmd);
-  }
-  assert.equal(JSON.stringify(JSON.parse(hygieneHookOutput({ tool_name: 'Bash', tool_input: { command: 'npm test' } }))).includes('allow'), false);
-  assert.equal(hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: 'npm run dev', IsDaemon: true } } }), '{}');
-  assert.equal(hygieneHookOutput({ toolCall: { name: 'read_file', args: { Path: '/tmp/a.txt' } } }), '{}');
+  assert.equal(JSON.stringify(out).includes('allow'), false);
+  assert.equal(hygieneHookOutput({ tool_name: 'Read', tool_input: { file_path: '/tmp/a.txt' } }), '');
 });
 
-test('05/AC-45: the Antigravity hook rewrites only commands on the given check-command list and never approves', () => {
-  const agy = (cmd: string, list?: readonly string[]) =>
-    hygieneHookOutput({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } }, list);
-  assert.deepEqual(JSON.parse(agy('make verify', ['make verify'])), { overwrite: { CommandLine: 'faber-atlas hygiene run -- make verify' } });
-  assert.equal(agy('npm test', ['make verify']), '{}');
-  assert.equal(agy('make verify'), '{}', 'a command outside the built-in list is left alone');
+test('05/AC-45: a hook left in Antigravity by an older setup rewrites and approves nothing', () => {
+  for (const cmd of ['npm test', 'pytest -q', 'rm -rf build']) {
+    const input = { toolCall: { name: 'run_command', args: { CommandLine: cmd } } };
+    assert.equal(hygieneHookOutput(input), '{}', cmd);
+  }
+  const run = spawnSync(NODE, [BIN, 'hygiene', 'hook'], { input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } } }), encoding: 'utf8' });
+  assert.deepEqual([run.status, run.stdout], [0, '{}\n']);
+});
+
+test('05/AC-48: setup removes the Antigravity command hook of an older Atlas and keeps the user\'s hooks', () => {
+  const forms = ['faber-atlas hygiene hook', '"/opt/my node/bin/node" "/opt/my node/bin/faber-atlas" hygiene hook', 'npx -y @fabersep/atlas hygiene hook'];
+  for (const command of forms) {
+    for (const outputHook of [false, true]) {
+      const home = tempDir();
+      const file = antigravityHooksPath(home);
+      const mine = { type: 'command', command: 'my-own-check' };
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({
+        'my-user-hook': { Stop: [mine] },
+        [ANTIGRAVITY_HYGIENE_HOOK_KEY]: { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command, timeout: 10 }, mine] }] },
+      }));
+      assert.equal(runDoctor(home, undefined, home).checks.find((c) => c.id === 'hygiene-hook')?.status, 'WARN');
+
+      const options = { userHome: home, engines: ['antigravity' as const], outputHook };
+      const res = planOrApplyInit(options);
+      assert.equal(res.notes.some((n) => n.includes('--output-hook does not apply')), outputHook);
+      const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.deepEqual(cfg['my-user-hook'], { Stop: [mine] });
+      assert.deepEqual(cfg[ANTIGRAVITY_HYGIENE_HOOK_KEY], { PreToolUse: [{ matcher: 'run_command', hooks: [mine] }] });
+      assert.ok(cfg['faber-atlas'].PreInvocation);
+      assert.equal(runDoctor(home, undefined, home).checks.find((c) => c.id === 'hygiene-hook')?.status, 'PASS');
+      assert.ok(planOrApplyInit(options).plans.every((p) => !p.changed), 'a second run changes nothing');
+    }
+  }
 });
 
 test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine without the hook, and undo removes everything', () => {
@@ -506,7 +526,7 @@ test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine with
   const preview = planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity', 'cursor'], preview: true, outputHook: true });
   const kinds = preview.plans.map((p) => p.kind);
   for (const k of ['hygiene-rules', 'log-scout-agent', 'quiet-tests-skill', 'output-hook']) assert.ok(kinds.includes(k as never), k);
-  assert.equal(preview.plans.filter((p) => p.kind === 'output-hook').length, 2);
+  assert.equal(preview.plans.filter((p) => p.kind === 'output-hook').length, 1);
   assert.ok(preview.notes.some((n) => n.includes('Cursor') && n.includes('hygiene run')));
   assert.equal(fs.existsSync(logScoutPath(home)), false);
   const listed = spawnSync(NODE, [BIN, 'init', '--engine', 'claude-code', '--output-hook', '--preview', '--details'], {
@@ -521,7 +541,7 @@ test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine with
   assert.ok(claudeMd.includes('faber-atlas-rules:start') && claudeMd.includes('hygiene run --'));
   assert.ok(fs.readFileSync(path.join(home, '.gemini', 'GEMINI.md'), 'utf8').includes('atlas-log-scout'));
   assert.ok(!fs.readFileSync(settings, 'utf8').includes('hygiene hook'), 'the Claude hook is opt-in');
-  assert.ok(!fs.readFileSync(agyHooks, 'utf8').includes('hygiene hook'), 'the Antigravity hook is opt-in');
+  assert.ok(!fs.readFileSync(agyHooks, 'utf8').includes('hygiene hook'), 'Antigravity gets no command hook');
   const scout = fs.readFileSync(logScoutPath(home), 'utf8');
   assert.match(scout, /tools: Read, Grep, Glob\n/);
   assert.match(scout, /at most 200 words.*root cause.*`file:line`.*log line ranges/s);
@@ -532,12 +552,8 @@ test('05/AC-31, AC-32, AC-33, AC-29, AC-30: init previews, wires per engine with
   assert.ok(fs.readFileSync(settings, 'utf8').includes('faber-atlas hygiene hook'));
   const agyWithHook = JSON.parse(fs.readFileSync(agyHooks, 'utf8'));
   assert.ok(agyWithHook['faber-atlas']?.PreInvocation);
-  assert.equal(agyWithHook[ANTIGRAVITY_HYGIENE_HOOK_KEY]?.PreToolUse?.[0]?.matcher, 'run_command');
+  assert.equal(agyWithHook[ANTIGRAVITY_HYGIENE_HOOK_KEY], undefined, 'also not with --output-hook');
   assert.ok(agyWithHook['my-user-hook']?.Stop);
-
-  // Re-running init without --output-hook preserves the opt-in Antigravity hook.
-  planOrApplyInit({ userHome: home, engines: ['antigravity'] });
-  assert.ok(JSON.parse(fs.readFileSync(agyHooks, 'utf8'))[ANTIGRAVITY_HYGIENE_HOOK_KEY]);
 
   planOrApplyInit({ userHome: home, engines: ['claude-code', 'antigravity'], undo: true });
   assert.equal(fs.existsSync(logScoutPath(home)), false);
@@ -564,9 +580,8 @@ test('05/AC-36: doctor checks Output Hygiene config, log .gitignore, retention a
       assert.equal(ok.checks.find((c) => c.id === id)?.status, 'PASS', id);
     }
     assert.match(ok.checks.find((c) => c.id === 'hygiene-hook')?.message ?? '', /is off/);
-    planOrApplyInit({ userHome: p.home, engines: ['antigravity'], outputHook: true });
-    const withAgy = runDoctor(p.root);
-    assert.match(withAgy.checks.find((c) => c.id === 'hygiene-hook')?.message ?? '', /on for Antigravity/);
+    planOrApplyInit({ userHome: p.home, engines: ['claude-code'], outputHook: true });
+    assert.match(runDoctor(p.root).checks.find((c) => c.id === 'hygiene-hook')?.message ?? '', /on for Claude Code/);
     fs.writeFileSync(path.join(p.root, '.faber-atlas.json'), JSON.stringify({ max_lines: -1 }));
     fs.writeFileSync(path.join(p.root, '.faber-atlas', 'logs', '20261201T000000000Z-999999-1-dead.part'), 'x');
     const bad = runDoctor(p.root);

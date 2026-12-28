@@ -146,7 +146,7 @@ export function runDoctor(rootInput: string, outInput?: string, userHome = proce
   }
 
   // 7. Output Hygiene (config, log .gitignore, retention, opt-in hook)
-  checks.push(...hygieneChecks(root, out));
+  checks.push(...hygieneChecks(root, out, userHome));
 
   // 8. Claude Code search hook (Grep and grep/rg shell commands)
   checks.push(searchHookCheck(userHome));
