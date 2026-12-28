@@ -1,7 +1,7 @@
 ---
 id: atlas.feature.01_core_atlas
 type: feature_prd
-status: verified
+status: in_review
 last_updated: 2026-12-28
 ---
 
@@ -13,6 +13,10 @@ Provides incremental Tree-sitter repository scanning across 8 language packs (`t
 ## 2. Functional Requirements
 
 - **FR-01 (Incremental Scanning):** Scan a repository into `<out>` (default `.faber-atlas/`), skipping ignored/secret files, reusing unchanged files by size and modification time, recording broken files without aborting, listing unsupported extensions honestly, and writing the outputs atomically (a temporary file in the same folder, then a rename). A syntax error does not drop the file (CIN-04): the declarations Tree-sitter recovered outside the broken part are kept, and the file is marked `partial` with its first error (JSON and MSBuild files keep the old behavior: an unreadable file has no declarations). A truncated or invalid stored `ast_code_map.json` is ignored and rebuilt by the next scan.
+  - **Folders left out by name, at any depth:** dependencies, build output, caches and asset folders: `node_modules`, `bower_components`, `vendor`, `build`, `dist`, `out`, `coverage`, `target`, `pods`, `deriveddata`, `__pycache__`, `venv`, `assets`. Letter case does not matter, here and below.
+  - **Folders left out only where a tool makes them:** `ios`, `android`, `windows`, `macos`, `linux` and `web` directly in a folder that holds a `pubspec.yaml` (Flutter); `ios` and `android` also directly in a folder that holds a `package.json` (React Native, Capacitor); `bin` and `obj` directly in a folder that holds a `*.csproj`, `*.fsproj` or `*.vbproj` file (.NET). Anywhere else these folders are scanned like any other, and so are `public` and `static`.
+  - **Taking a folder back in:** a negated line in a `.contextignore`, such as `!/src/build/`, brings a folder of the two lists above back into the scan. The order is: dot folders and secret files, `--exclude`, a `.gitignore`, a `.contextignore` line that leaves out, a `.contextignore` line that takes back in, the two lists. The first that applies decides, so a negated line never brings back what one of the first four leaves out. Within one file the last matching line counts, as in Git.
+  - **Saying so:** the scan summary lists the folders left out by name, sorted by path, without those that the first four rules leave out, those a tool makes, and `node_modules`, `bower_components`, `pods`, `deriveddata`, `__pycache__` and `venv`. The folders are not opened. `scan` and `map --zoom 0` (command line and MCP) show one line with the first 5, the number of the others and the `.contextignore` line for the first one; `scan --json` holds the whole list. Without such a folder there is no line.
 - **FR-02 (Layered Zoom Map & AST Signals):** Render compact maps at `--zoom 0` (folders + counts + role tags), `--zoom 1` (files + top-level symbols, tests excluded by default), and `--zoom 2` (method-level map with optional `--fields`, `--full`, `--depth`, `--folders`), extracting deterministic entrypoints, thrown exceptions, and closed-vocabulary roles (`http`, `event`, `job`, `db`, `auth`, `ui`, `io`). `search` ranks by what the names, paths, routes, events and calls say about the words of the query: question words are left out, a word found in few files counts more than one found everywhere, other forms of a word match (`deleted`, `delete`), and one file fills at most three places while other files have matches. It matches words, not meaning. Its quality is measured by the retrieval check of feature 04.
 - **FR-03 (Briefs & Token-Budgeted Neighborhoods):** Produce bounded declaration skeletons and folded data shapes (`brief`), and return target files plus surrounding importers/imports within an optional token budget (`neighborhood`).
   - **Answer size over MCP:** `map`, `brief`, `neighborhood`, `flow`, `impact` and `health` answers stay under about 6,000 tokens. A larger `map` shows fewer folder levels and a larger `flow` or `impact` fewer steps, so breadth stays; anything else is cut at a line end. The answer says what was left out and how to ask for less. A larger `neighborhood` `budget` raises its limit. The CLI prints everything.
@@ -45,6 +49,10 @@ Each requirement is covered by scenarios in [acceptance_criteria.md](acceptance_
 
 | Condition | Expected System Response |
 | :--- | :--- |
+| **A web app in `apps/web` of a repository with several packages** | Scanned |
+| **A Flutter app whose `web` folder is next to its `pubspec.yaml`** | `web` is left out |
+| **A code folder named `build` or `vendor`** | Left out and named by `scan` and `map --zoom 0`; a line such as `!/src/build/` in `.contextignore` takes it back in |
+| **An index made before this rule** | The next scan finds the folders and adds their files |
 | **Two imported modules both define `create`** | `a.create()` links to the `create` of `a` only |
 | **Imported function exists only in an external package; the project has one function of that name** | No link to the project function |
 | **Imported class from an external package; the project has a class of that name** | No link to the project class |
@@ -67,6 +75,9 @@ Each requirement is covered by scenarios in [acceptance_criteria.md](acceptance_
 | The pack names the import (`via`); the graph resolves it with the file's resolved imports | The pack names the target file itself | Resolution of imports already happens once per scan for every file, also for reused ones, so the target stays right when files are added or removed | `private` |
 | An imported file that lacks the name falls back to the old lookup | No link at all | Re-exports are common and a missing link would be a regression; the old lookup then runs, as it did before this change. Replaced on 2026-12-28 by the re-export rule: the old lookup linked a re-exported class to a class of the same name in another file | `private` |
 | Look for a re-exported name in the files the passing file imports | Record every re-exported name and its new name in the map | On a large TypeScript project the simple lookup found exactly one file for 159 of 208 calls with an ambiguous name and never several; the recorded names would need a new map field in every pack, for renamed exports only | `private` |
+| Leave platform folders out only next to the file of the tool that makes them | Leave them out by name everywhere | On a large project with a web app in `web/`, 347 of 2,013 code files were missing from the map, and nothing said so | `private` |
+| Keep leaving out `build`, `dist`, `vendor` and `assets` by name, and say so | Scan them unless an ignore file covers them | Some projects commit build output (272 generated files in one case), and in the projects checked `assets` held 632 data files and 2 code files; a wrong skip is now visible and one line undoes it | `private` |
+| Scan `public` and `static` | Leave them out by name | In the projects checked they held 17 files of own code and no minified library | `private` |
 | Stop after 4 steps | No limit | Every right link on that project was found within 3 steps; without a limit a missing name can walk through a thousand files | `private` |
 
 ## 7. Open Questions & Dependencies
@@ -91,3 +102,4 @@ Each requirement is covered by scenarios in [acceptance_criteria.md](acceptance_
 | 2026-12-25 | waiver | FR-02 (search ranking), AC-76 to AC-78 | claude-opus-5-6 | — | owner asked to fix what the benchmark review found; approval is decided at the pull request | `private` |
 | 2026-12-28 | discussion | FR-04 (re-export, possible callers), NG-02, edge cases and decisions on re-exports, AC-63, AC-79 to AC-82 | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
 | 2026-12-28 | approval | FR-04 (re-export, possible callers), NG-02, edge cases and decisions on re-exports, AC-63, AC-79 to AC-82 | claude-opus-5-6 | — | owner | `private` |
+| 2026-12-28 | discussion | FR-01 (folders left out), edge cases and decisions on folders, AC-83 to AC-85 | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |

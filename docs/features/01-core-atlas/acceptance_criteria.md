@@ -99,6 +99,9 @@ last_updated: 2026-12-28
 | `AC-80` | `FR-04` | Edge Case | A re-exported name that no imported file defines links to nothing | `Verified` | `test/reexports.test.ts`, `01/AC-80` |
 | `AC-81` | `FR-04` | Edge Case | A name passed on from a package of the project itself links only when one file defines it | `Verified` | `test/reexports.test.ts`, `01/AC-81` |
 | `AC-82` | `FR-04` | Edge Case | Two files at the same step, a chain of more than 4 files and a circle give no link; an import counts only for the names it takes | `Verified` | `test/reexports.test.ts`, `01/AC-82` |
+| `AC-83` | `FR-01` | Edge Case | Platform and .NET folders are left out only next to the file of their tool | `Pending` | — |
+| `AC-84` | `FR-01` | Edge Case | A `.contextignore` line takes a folder back in | `Pending` | — |
+| `AC-85` | `FR-01` | Edge Case | `scan` and `map --zoom 0` name the folders left out by name | `Pending` | — |
 | `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated; the golden files change only by `via`, `binds`, the `receiverType` of a static call on a named import and calls that `via` makes visible | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
 
 ---
@@ -530,3 +533,18 @@ last_updated: 2026-12-28
 - **GIVEN:** An `index.ts` that re-exports from two files which both define `create`; a Python package whose `__init__` file takes `foo` from one module and `make` from another, where both modules define `make`; a name `far` defined 5 steps away; a re-exported class without the called method; two files that re-export everything from each other and define no `missing`
 - **WHEN:** `flow` runs on functions that call each of them, and `impact` on `create`
 - **THEN:** `make` links to the module it is taken from; the other calls link to no project function; `impact` lists the caller of `create` only as a possible caller; the command ends
+
+#### Scenario AC-83: Platform and .NET folders are left out only next to the file of their tool
+- **GIVEN:** A repository with code in `apps/web/src`, `apps/web/public`, `server/src/bin` and `packages/linux`; a Flutter app in `mobile` with a `pubspec.yaml` and the folders `mobile/web`, `mobile/ios` and `mobile/lib/web`; a React Native app in `native` with a `package.json` and the folders `native/ios` and `native/web`; .NET projects in `api` (a `.csproj` file) and `lib` (an `.fsproj` file), each with `bin` and `obj`; every folder holds a source file, and a document names a path in `mobile/web` and one in `apps/web`
+- **WHEN:** A scan runs, and then a second scan after the `pubspec.yaml` was removed
+- **THEN:** The first map holds the files of `apps/web/src`, `apps/web/public`, `server/src/bin`, `packages/linux`, `mobile/lib/web` and `native/web`, and none of `mobile/web`, `mobile/ios`, `native/ios`, nor of `bin` and `obj` in `api` and `lib`; the document's first path is marked as not scanned and its second as a file; the second map also holds the files of `mobile/web` and `mobile/ios`
+
+#### Scenario AC-84: A `.contextignore` line takes a folder back in
+- **GIVEN:** A project with code in `build`, `admin/build`, `Vendor`, `dist`, `out` and a Flutter `web` folder; a `.gitignore` with `dist/`; a `.contextignore` with `!/build/`, `!vendor/`, `!dist/`, `!out/` and `!/web/`; a dot file and a secret file in `build`
+- **WHEN:** A scan runs with `out` as an excluded path
+- **THEN:** The map holds the code of `build`, `Vendor` and `web`, and nothing of `admin/build`, `dist` or `out`, nor the dot file or the secret file
+
+#### Scenario AC-85: Atlas names the folders it left out by name
+- **GIVEN:** A project with 7 folders named `build` or `vendor` in different places, a `node_modules` folder, a `dist` folder that `.gitignore` covers and a Flutter `web` folder; and a project without such folders
+- **WHEN:** `scan`, `scan --json` and `map --zoom 0` run on both, and the MCP map tool at zoom 0 on the first
+- **THEN:** For the first project `scan`, `map --zoom 0` and the MCP tool show one line with the first 5 of the 7 folders by path, the number of the others and the `.contextignore` line for the first folder, and name none of `node_modules`, `dist` and `web`; `scan --json` lists all 7; for the second project there is no such line
