@@ -5,7 +5,7 @@ import { buildTopology } from '../graph/topology.js';
 import { recordScanMetric } from '../metrics/log.js';
 import { previousCodeMap, writeOutputs } from '../outputs.js';
 import { GENERATOR_VERSION, SCHEMA_VERSION } from '../version.js';
-import { walk, type WalkedFile } from '../walk/walk.js';
+import { walkProject, type WalkedFile } from '../walk/walk.js';
 import { dependencyAudit } from './audit.js';
 import { DEFAULT_MAX_DATA_FILE_BYTES, DEFAULT_MAX_FILE_BYTES, packFor, parsedRecord, unsupportedRecord } from './records.js';
 import { resolveImports } from './resolveImports.js';
@@ -74,7 +74,7 @@ function extensionOf(file: string): string {
   return ext || path.posix.basename(file);
 }
 
-function summarize(records: FileRecord[], parsed: number, durationMs: number): ScanSummary {
+function summarize(records: FileRecord[], leftOut: string[], parsed: number, durationMs: number): ScanSummary {
   const count = (key: (r: FileRecord) => string, list: FileRecord[]) => list.reduce<Record<string, number>>((acc, r) => ({ ...acc, [key(r)]: (acc[key(r)] ?? 0) + 1 }), {});
   const countSymbols = (list: FileRecord[]): number => list.reduce((sum, r) => sum + r.symbols.length + r.symbols.reduce((m, s) => m + (s.members?.length ?? 0), 0), 0);
   const partial = records.filter((r) => r.partial).map((r) => ({ path: r.path, error: r.error! }));
@@ -84,6 +84,7 @@ function summarize(records: FileRecord[], parsed: number, durationMs: number): S
     unsupported: count((r) => extensionOf(r.path), records.filter((r) => r.language === 'other')),
     languages: count((r) => r.language, records),
     ...(partial.length ? { partial } : {}),
+    ...(leftOut.length ? { leftOut } : {}),
     symbols: countSymbols(records),
     rawTokens: records.reduce((s, r) => s + r.rawTokens, 0),
     skeletonTokens: records.reduce((s, r) => s + r.skeletonTokens, 0),
@@ -95,7 +96,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   const started = Date.now();
   const root = path.resolve(options.root);
   const out = path.resolve(options.out ?? path.join(root, '.faber-atlas'));
-  const files = walk(root, options.exclude);
+  const { files, leftOut } = walkProject(root, options.exclude);
   const previous = options.full ? new Map() : reusable(previousCodeMap(out, GENERATOR_VERSION));
   const { records: raw, parsed } = await recordsOf({ ...options, root }, files, previous);
   checkDeadline(options);
@@ -106,7 +107,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   });
   const generator: Generator = { schemaVersion: SCHEMA_VERSION, generatorVersion: GENERATOR_VERSION, generatedAt: new Date().toISOString() };
   const codeLanguages = new Set(options.packs.filter((p) => p.resolve).map((p) => p.id));
-  const map: CodeMap = { ...generator, rootName: path.basename(root), summary: summarize(records, parsed, Date.now() - started), files: records, audit: dependencyAudit(records) };
+  const map: CodeMap = { ...generator, rootName: path.basename(root), summary: summarize(records, leftOut, parsed, Date.now() - started), files: records, audit: dependencyAudit(records) };
   const topology = buildTopology(records, codeLanguages, generator);
   checkDeadline(options);
   writeOutputs(out, map, topology);

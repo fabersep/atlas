@@ -40,7 +40,7 @@ A scan reads the source, JSON, YAML and Markdown files of the project and writes
 
 So a password written as a default parameter value, or a token inside a dependency URL, ends up in the index. **Secrets are masked only in Output Hygiene, never in the index or in Atlas's answers.**
 
-A scan leaves out dot files such as `.env`, common secret files (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa`, `id_ed25519`, `credentials.json`, `secrets.json`, service account keys), dependency and build folders, and everything in `.gitignore`. Add a `.contextignore` file, with the same syntax, to leave out more. Symbolic links are not followed.
+A scan leaves out dot files such as `.env`, common secret files (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa`, `id_ed25519`, `credentials.json`, `secrets.json`, service account keys), dependency and build folders, and everything in `.gitignore`. Add a `.contextignore` file, with the same syntax, to leave out more, or to take a folder that Atlas leaves out by its name back in (`!/src/build/`). It never brings back dot files, secret files or what `.gitignore` leaves out. Symbolic links are not followed.
 
 Atlas never maps your home folder or the file system root. Any other folder can be mapped: a tool call may name another project with `root`, and Atlas then reads that project and writes an index there.
 

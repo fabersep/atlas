@@ -169,6 +169,8 @@ export interface ScanSummary {
   failed: Array<{ path: string; error: string }>;
   /** Files with a syntax error that still have the symbols outside the broken part. */
   partial?: Array<{ path: string; error: string }>;
+  /** Folders left out only because of their name, such as `build`; without dependency and cache folders. */
+  leftOut?: string[];
   /** Files no pack claims, by extension (or file name when it has none). */
   unsupported: Record<string, number>;
   languages: Record<string, number>;

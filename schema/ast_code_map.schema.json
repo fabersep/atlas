@@ -39,6 +39,12 @@
             "properties": { "path": { "type": "string" }, "error": { "type": "string" } }
           }
         },
+        "leftOut": {
+          "type": "array",
+          "description": "Folders left out only because of their name, such as build; without dependency and cache folders.",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
         "unsupported": { "type": "object", "additionalProperties": { "$ref": "#/$defs/count" } },
         "languages": { "type": "object", "additionalProperties": { "$ref": "#/$defs/count" } },
         "symbols": { "$ref": "#/$defs/count" },
