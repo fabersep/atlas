@@ -34,7 +34,7 @@ Developers adopting Atlas need three things beyond the core engine:
 - **FR-01b (Dedicated Scout Configuration — `faber-atlas scout`):**
   - Lists current Scout model/effort per supported environment and lets users pick interactively from stable tier aliases (or custom model names) or set directly via `--engine`, `--model`, and `--effort` (`low` default for speed/cost). Supports optional `--discover` to query live `agy models` with graceful offline fallback.
 - **FR-02 (Read-Only Doctor):**
-  - `faber-atlas doctor` runs read-only checks and reports `PASS`, `WARN`, or `FAIL` for: Node version (`>=20`), index existence and schema compatibility, index freshness (stale/modified file count), parse errors, `.gitignore` coverage for `.faber-atlas/`, local metrics log hygiene, the Claude Code search hook (`WARN` when it needs `init` again, `02/AC-32`), and the program the AI tools start for Atlas (`02/AC-39`).
+  - `faber-atlas doctor` runs read-only checks and reports `PASS`, `WARN`, or `FAIL` for: Node version (`>=20`), index existence and schema compatibility, index freshness (stale/modified file count), parse errors, `.gitignore` coverage for `.faber-atlas/`, local metrics log hygiene, the Claude Code search hook (`WARN` when it needs `init` again, `02/AC-32`), the program the AI tools start for Atlas (`02/AC-39`), and the rules blocks, Scout files and skill that init wrote into the home folder (`WARN` when their text is not the one this version writes, `02/AC-44`).
   - An index that does not exist yet is a `WARN` with a hint (the MCP server builds it on its first call, or `faber-atlas scan .`), since that is the normal state right after init; an index that exists but cannot be read (another schema version) is a `FAIL`.
   - Every scan writes `.faber-atlas/.gitignore` (`*`) once, so the index never shows up in `git status`; doctor counts that as ignored (`02/AC-15`).
   - Supports `--json`. Exits `0` when no `FAIL` checks exist, `1` if any `FAIL` exists. Never modifies files.
@@ -62,7 +62,7 @@ Developers adopting Atlas need three things beyond the core engine:
 | :--- | :--- |
 | FR-01 | `02/AC-01`, `02/AC-02`, `02/AC-03`, `02/AC-04`, `02/AC-12`, `02/AC-13`, `02/AC-14`, `02/AC-17`, `02/AC-18`, `02/AC-19`, `02/AC-20`, `02/AC-21`, `02/AC-22`, `02/AC-26`, `02/AC-27`, `02/AC-28`, `02/AC-29`, `02/AC-30`, `02/AC-31`, `02/AC-32`, `02/AC-33`, `02/AC-34`, `02/AC-35`, `02/AC-36`, `02/AC-37`, `02/AC-38`, `02/AC-40`, `02/AC-41`, `02/AC-42`, `02/AC-43` |
 | FR-01b | `02/AC-11` |
-| FR-02 | `02/AC-05`, `02/AC-06`, `02/AC-15`, `02/AC-39` |
+| FR-02 | `02/AC-05`, `02/AC-06`, `02/AC-15`, `02/AC-39`, `02/AC-44` |
 | FR-03 | `02/AC-07`, `02/AC-08`, `02/AC-16` |
 | FR-04 | `02/AC-09` |
 | FR-05 | `02/AC-10` |
@@ -79,3 +79,4 @@ Developers adopting Atlas need three things beyond the core engine:
 | 2026-12-24 | approval | FR-01, AC-40 | claude-opus-5-6 | — | owner | private |
 | 2026-12-25 | waiver | FR-01, AC-32, AC-33, AC-41, AC-42 | claude-opus-5-6 | — | owner asked for the fix directly; approval is decided at the pull request | private |
 | 2026-12-28 | waiver | FR-01, AC-43 | claude-opus-5-6 | — | owner asked for the fix directly after a design discussion; approval is decided at the pull request | private |
+| 2026-12-28 | waiver | FR-02, AC-44 | claude-opus-5-6 | — | owner asked for the change directly after a design discussion; approval is decided at the pull request | private |
