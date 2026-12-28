@@ -4,7 +4,7 @@ Entry file for AI coding agents working on **FaberSEP Atlas** (`@fabersep/atlas`
 
 ## Project
 
-FaberSEP Atlas is a deterministic, local-only codebase intelligence engine, CLI (`faber-atlas`), and stdio MCP server for AI coding agents. It parses repositories with Tree-sitter language packs to produce layered symbol maps (`--zoom 0|1|2`), declaration briefs, token-budgeted neighborhoods, execution flow/impact graphs, dependency hubs, code health checks, and privacy-first local performance stats. Start with [docs/master-prd.md](docs/master-prd.md) and [docs/architecture.md](docs/architecture.md).
+FaberSEP Atlas is a set of deterministic, local-only tools that keep unneeded reading out of an AI coding agent's context: one CLI (`faber-atlas`) and a stdio MCP server. It has two main tools. The **code map** parses repositories with Tree-sitter language packs to produce layered symbol maps (`--zoom 0|1|2`), declaration briefs, token-budgeted neighborhoods, execution flow/impact graphs, dependency hubs, code health checks, and privacy-first local performance stats. **Output hygiene** (`faber-atlas hygiene run -- <command>`) saves long command output on disk and returns one line or a short preview. Start with [docs/master-prd.md](docs/master-prd.md) and [docs/architecture.md](docs/architecture.md).
 
 ## Map
 
