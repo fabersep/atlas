@@ -4,7 +4,7 @@ Index of product feature specifications (PRD + BDD acceptance criteria).
 
 | # | Feature | Status | PRD | Acceptance Criteria |
 | :--- | :--- | :--- | :--- | :--- |
-| 01 | Core Atlas (Scanner, Layered Map, Flow/Impact, Health, MCP) | in_review (folders left out, `AC-83` to `AC-85`) | [prd.md](01-core-atlas/prd.md) | [acceptance_criteria.md](01-core-atlas/acceptance_criteria.md) (draft; written from the existing tests) |
+| 01 | Core Atlas (Scanner, Layered Map, Flow/Impact, Health, MCP) | verified | [prd.md](01-core-atlas/prd.md) | [acceptance_criteria.md](01-core-atlas/acceptance_criteria.md) (draft; written from the existing tests) |
 | 02 | Multi-Agent Init, Doctor & Privacy-First Stats/Share | in_review (safe setup, `02/AC-26` to `02/AC-31`) | [prd.md](02-init-stats-and-doctor/prd.md) | [acceptance_criteria.md](02-init-stats-and-doctor/acceptance_criteria.md) |
 | 03 | Scout Tightening, One-Call `investigate`, Event-Listener Indexing & Claude Code `UserPromptSubmit` Hook | verified | [prd.md](03-scout-investigate-events/prd.md) | [acceptance_criteria.md](03-scout-investigate-events/acceptance_criteria.md) |
 | 04 | Benchmarks: what they are for, the three layers (retrieval, tasks, real use), the fixed questions and the rules for running and quoting them | in_review (version 2 approved 2026-12-25) | [prd.md](04-bench-suite/prd.md) | [acceptance_criteria.md](04-bench-suite/acceptance_criteria.md) |

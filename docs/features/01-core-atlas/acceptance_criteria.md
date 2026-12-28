@@ -99,9 +99,9 @@ last_updated: 2026-12-28
 | `AC-80` | `FR-04` | Edge Case | A re-exported name that no imported file defines links to nothing | `Verified` | `test/reexports.test.ts`, `01/AC-80` |
 | `AC-81` | `FR-04` | Edge Case | A name passed on from a package of the project itself links only when one file defines it | `Verified` | `test/reexports.test.ts`, `01/AC-81` |
 | `AC-82` | `FR-04` | Edge Case | Two files at the same step, a chain of more than 4 files and a circle give no link; an import counts only for the names it takes | `Verified` | `test/reexports.test.ts`, `01/AC-82` |
-| `AC-83` | `FR-01` | Edge Case | Platform and .NET folders are left out only next to the file of their tool | `Pending` | — |
-| `AC-84` | `FR-01` | Edge Case | A `.contextignore` line takes a folder back in | `Pending` | — |
-| `AC-85` | `FR-01` | Edge Case | `scan` and `map --zoom 0` name the folders left out by name | `Pending` | — |
+| `AC-83` | `FR-01` | Edge Case | Platform and .NET folders are left out only next to the file of their tool | `Verified` | `test/folders.test.ts`, `01/AC-83` |
+| `AC-84` | `FR-01` | Edge Case | A `.contextignore` line takes a folder back in | `Verified` | `test/folders.test.ts`, `01/AC-84` |
+| `AC-85` | `FR-01` | Edge Case | `scan` and `map --zoom 0` name the folders left out by name | `Verified` | `test/folders.test.ts`, `01/AC-85` |
 | `AC-64` | `FR-07` | Happy Path | The call-site schema accepts the optional non-empty `via`, the lock is updated; the golden files change only by `via`, `binds`, the `receiverType` of a static call on a named import and calls that `via` makes visible | `Verified` | `test/schemas.test.ts`, `01/AC-64`; golden diff reviewed |
 
 ---

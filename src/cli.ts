@@ -29,7 +29,7 @@ import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
 import { readCodeMap, readTopology } from './outputs.js';
 import { flow, impact, renderFlow, UnknownSymbolError } from './queries/flow.js';
 import { investigate, renderInvestigate } from './queries/investigate.js';
-import { renderMap, type ZoomLevel } from './queries/map.js';
+import { leftOutLine, renderMap, type ZoomLevel } from './queries/map.js';
 import { neighborhood } from './queries/neighborhood.js';
 import { renderSearch, search } from './queries/search.js';
 import { scan } from './scan/scan.js';
@@ -179,6 +179,8 @@ function printSummary(s: ScanSummary): void {
   for (const f of s.partial ?? []) console.log(`  partial  ${f.path}: ${f.error} (declarations outside the broken part are kept)`);
   const unsupported = Object.entries(s.unsupported).map(([ext, n]) => `${ext} (${n})`);
   if (unsupported.length) console.log(`  unsupported (listed without declarations): ${unsupported.join(', ')}`);
+  const leftOut = leftOutLine(s);
+  if (leftOut) console.log(leftOut);
 }
 
 async function runScan(args: Args): Promise<number> {

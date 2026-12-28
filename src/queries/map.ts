@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { CodeMap, FileRecord, RoleTag } from '../model.js';
+import type { CodeMap, FileRecord, RoleTag, ScanSummary } from '../model.js';
 import { ROLE_TAGS } from '../scan/roles.js';
 import { byName } from '../text/collapse.js';
 import { fullBlock, mapSummary, mapSummaryZoom1 } from '../text/declarations.js';
@@ -108,6 +108,17 @@ function renderZoom0(rootName: string, records: Array<[string, FileRecord]>, max
   return lines.join('\n');
 }
 
+const LEFT_OUT_SHOWN = 5;
+
+/** One line on the folders a scan left out by name, inside `folder` when it is given; undefined when there is none. */
+export function leftOutLine({ leftOut = [] }: ScanSummary, folder = ''): string | undefined {
+  const inside = leftOut.filter((f) => !folder || f.startsWith(`${folder}/`));
+  if (!inside.length) return undefined;
+  const rest = inside.length - LEFT_OUT_SHOWN;
+  const pattern = inside[0].replace(/[\\*?[\]]/g, '\\$&');
+  return `Left out by folder name: ${inside.slice(0, LEFT_OUT_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}. To scan the first one, add "!/${pattern}/" to .contextignore.`;
+}
+
 export function renderMap(map: CodeMap, options: MapOptions = {}): string {
   const zoom: ZoomLevel = options.zoom ?? 2;
   const folder = (options.folder ?? '').replace(/^\.?\/+|\/+$/g, '');
@@ -122,7 +133,10 @@ export function renderMap(map: CodeMap, options: MapOptions = {}): string {
   const rootName = folder ? path.posix.basename(folder) : map.rootName;
   const entries: Array<[string, FileRecord]> = records.map((r) => [folder ? r.path.slice(folder.length + 1) : r.path, r]);
 
-  if (zoom === 0) return renderZoom0(rootName, entries, options.depth);
+  if (zoom === 0) {
+    const leftOut = leftOutLine(map.summary, folder);
+    return renderZoom0(rootName, entries, options.depth) + (leftOut ? `\n${leftOut}` : '');
+  }
 
   const byPath = new Map(entries);
   return renderTree([...byPath.keys()], {
