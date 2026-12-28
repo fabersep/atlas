@@ -5,12 +5,12 @@ import { hygieneProjectRoot } from './logs.js';
 import { runHygiene, type HygieneMode } from './run.js';
 
 export const HYGIENE_USAGE = `Usage: faber-atlas hygiene run [--mode auto|check|general] [--no-redact] [--max-lines <n>] [--max-bytes <n>]
-         [--preview-head <n>] [--preview-tail <n>] [--preview-line-chars <n>] [--max-logs <n>]
+         [--max-read-bytes <n>] [--preview-head <n>] [--preview-tail <n>] [--preview-line-chars <n>] [--max-logs <n>]
          [--max-total-mb <n>] [--max-capture-mb <n>] -- <command> [args...]
        faber-atlas hygiene hook   (PreToolUse hook for Claude Code Bash, installed by "init --output-hook")`;
 
 const NUMBER_FLAGS: Record<string, keyof PartialConfig> = {
-  'max-lines': 'max_lines', 'max-bytes': 'max_bytes', 'preview-head': 'preview_head', 'preview-tail': 'preview_tail',
+  'max-lines': 'max_lines', 'max-bytes': 'max_bytes', 'max-read-bytes': 'max_read_bytes', 'preview-head': 'preview_head', 'preview-tail': 'preview_tail',
   'preview-line-chars': 'preview_line_chars', 'max-logs': 'max_logs', 'max-total-mb': 'max_total_mb', 'max-capture-mb': 'max_capture_mb',
 };
 

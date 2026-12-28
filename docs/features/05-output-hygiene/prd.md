@@ -238,3 +238,4 @@ flowchart TD
 | 2026-12-25 | approval | FR-02, AC-47 (a failing run is never shown as a Markdown outline) | claude-opus | — | owner, by merging the pull request | private |
 | 2026-12-27 | waiver | FR-07, AC-34, AC-36, AC-45, AC-46, AC-48 (no command hook in Antigravity) | claude-opus-5-6 | — | owner asked for the removal directly; approval is decided at the pull request | private |
 | 2026-12-28 | discussion | FR-01 (file reads), FR-04 (`max_read_bytes`), section 5 flowchart, edge cases and decisions on file reads, AC-49 to AC-52 | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
+| 2026-12-28 | approval | FR-01 (file reads), FR-04 (`max_read_bytes`), section 5 flowchart, edge cases and decisions on file reads, AC-49 to AC-52 | claude-opus-5-6 | — | owner | `private` |

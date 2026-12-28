@@ -62,10 +62,10 @@ last_updated: 2026-12-28
 | `AC-46` | `FR-07` | Edge Case | The opt-in hook and the Codex/Cursor rules text start Atlas through the global command only; an installed hook with the `npx` form is upgraded, and undo removes both forms | `Passing` |
 | `AC-47` | `FR-02` | Edge Case | A large failing test run with `#` lines (TAP) shows its failed tests instead of a Markdown outline | `Passing` |
 | `AC-48` | `FR-07` | Edge Case | Setup removes the command hook an older Atlas installed in Antigravity and keeps the user's own hooks; doctor warns until then | `Passing` |
-| `AC-49` | `FR-01` | Happy Path | A file read is printed unchanged and not saved, whatever its number of lines | `Pending` |
-| `AC-50` | `FR-01` | Edge Case | A file read above the limit, or of a binary file, gets a Preview Card | `Pending` |
-| `AC-51` | `FR-04` | Edge Case | `max_read_bytes` moves the limit for file reads, and a larger `max_bytes` wins | `Pending` |
-| `AC-52` | `FR-01` | Edge Case | An explicit mode turns the rule for file reads off | `Pending` |
+| `AC-49` | `FR-01` | Happy Path | A file read is printed unchanged and not saved, whatever its number of lines | `Passing` |
+| `AC-50` | `FR-01` | Edge Case | A file read above the limit, or of a binary file, gets a Preview Card | `Passing` |
+| `AC-51` | `FR-04` | Edge Case | `max_read_bytes` moves the limit for file reads, and a larger `max_bytes` wins | `Passing` |
+| `AC-52` | `FR-01` | Edge Case | An explicit mode turns the rule for file reads off | `Passing` |
 
 ---
 
