@@ -1,6 +1,6 @@
 {
   "name": "@fabersep/atlas",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "private": false,
   "description": "Local tools that help AI coding assistants find the right code and keep long logs out of the chat.",
   "license": "Apache-2.0",
