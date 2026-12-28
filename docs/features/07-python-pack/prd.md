@@ -3,7 +3,7 @@ id: feature.python_pack.prd
 type: prd
 feature: python_pack
 status: in_review
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 ---
 
 # Python Language Pack — Product Requirements Document (PRD)
@@ -16,11 +16,11 @@ last_updated: 2026-12-24
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Python declarations in map, brief and search** | next minor release | `P0 (Must Have)` | AI coding agent, developer | `Implemented` |
-| **Python import resolution** | next minor release | `P0 (Must Have)` | AI coding agent, developer | `Implemented` |
-| **Python calls in flow and impact** | next minor release | `P0 (Must Have)` | AI coding agent, developer | `Implemented` |
-| **Routes, Celery tasks and raised exceptions** | next minor release | `P1 (Should Have)` | AI coding agent, developer | `Implemented` |
-| **Python test files recognized as tests** | next minor release | `P0 (Must Have)` | AI coding agent, developer | `Implemented` |
+| **Python declarations in map, brief and search** | 0.3.0 | `P0 (Must Have)` | AI coding agent, developer | `Implemented` |
+| **Python import resolution** | 0.3.0 | `P0 (Must Have)` | AI coding agent, developer | `Implemented` |
+| **Python calls in flow and impact** | 0.3.0 | `P0 (Must Have)` | AI coding agent, developer | `Implemented` |
+| **Routes, Celery tasks and raised exceptions** | 0.3.0 | `P1 (Should Have)` | AI coding agent, developer | `Implemented` |
+| **Python test files recognized as tests** | 0.3.0 | `P0 (Must Have)` | AI coding agent, developer | `Implemented` |
 
 ### Checked Concerns
 
@@ -36,7 +36,7 @@ last_updated: 2026-12-24
 ## 2. Problem Statement & Value
 
 ### 2.1 Problem
-Python is one of the most read file types in agent sessions, but Atlas lists Python files as unsupported. Agents fall back to text search and full-file reads in Python projects and in the Python part of mixed repositories.
+Python is one of the most read file types in agent sessions, but before this pack Atlas listed Python files as unsupported. Agents fell back to text search and full-file reads in Python projects and in the Python part of mixed repositories.
 
 ### 2.2 Expected Outcome
 A Python project gets the same map, brief, search, neighborhood, flow, impact and health answers as a TypeScript, Dart or C# project, without extra setup.
@@ -85,7 +85,7 @@ A Python project gets the same map, brief, search, neighborhood, flow, impact an
 - Calls through an imported `requests`, `httpx`, `aiohttp` or `urllib` are marked as HTTP; `sqlite3`, `psycopg`, `psycopg2`, `asyncpg`, `pymongo` and `redis` as database; `shutil` and the built-in `open` as file access; queued Celery tasks as queue. The names Atlas already recognizes in other languages (such as a receiver called `db`) count too. A call marked as HTTP, database or file access never links to project code; a queued task links to the project's task.
 
 ### FR-04: Entry points and exceptions
-- FastAPI and Flask route decorators give one entry point per HTTP method with the path as written; Flask's method list is honored and defaults to `GET`. When the methods or the kind of route (such as a websocket) cannot be stated as an HTTP method, the entry point is `route:` with the path.
+- FastAPI and Flask route decorators give one entry point per HTTP method with the path as written, and an empty path is shown as `/`; Flask's method list is honored and defaults to `GET`. When the methods or the kind of route (such as a websocket) cannot be stated as an HTTP method, the entry point is `route:` with the path.
 - A decorator is a route only when its path is a plain string that is empty or starts with `/`. When the same file constructs the decorating object, it must be an application, router or blueprint; `cache.get("/key")` on a `Cache()` is not a route. An imported object's class is not visible, so a decorator on it with a path that starts with `/` counts as a route.
 - Celery task decorators (`shared_task`, or `task` on an application object) give a `job:` entry point with the function's name, and a second one with the explicit task name when it is stated. Queuing with `delay` or `apply_async` links by the function name, so every task with that function name is shown. Queuing with `send_task` links by the text given, so it reaches the tasks with that explicit name or function name.
 - Exceptions raised by class name are listed on the raising function. Re-raising a variable or a bare `raise` lists nothing.
@@ -137,7 +137,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | Leave declared dependencies out | A small line reader for `requirements.txt` only | Distribution names differ from import names, so the audit would call used packages dormant | `private` |
 | The standard library wins over a project module of the same name for absolute imports | Prefer the project file | A folder such as `app/` with a `types.py` would capture every `import types` in it | `private` |
-| Keep the change inside the pack and accept the limits of the shared call matching | Teach the shared flow graph about modules | Packs must not change the core; a module-aware call target is a separate change that would help every language | `private` |
+| Keep the change inside the pack and accept the limits of the shared call matching | Teach the shared flow graph about modules | Packs must not change the core; a module-aware call target is a separate change that would help every language. Superseded on 2026-12-24: that separate change was made in the core (feature 01 FR-04), and this pack now names the import a call goes through | `private` |
 
 ---
 
@@ -145,7 +145,7 @@ flowchart TD
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **GAP-01** | The shared flow graph links by name, as for every language, and a pack cannot change that. (a) A function call looks in the calling file, then in all files it imports, then for a project-unique name: with `a` and `b` both imported and both defining `create`, `a.create()` can link to the one in `b`; a function imported from an external package can link to the only project function with that name. (b) A class name is looked up in the calling file, then in imported files, then anywhere: `Client()` from an external package can link to the constructor or method of the only project class named `Client`. (c) Inherited methods are searched depth first. (d) Job names are compared without punctuation, and tasks with the same function name in different modules are all linked. | Wrong extra links in flow and impact when names collide. Parts (a) and (b) are fixed for calls through an import (a call site names its import, see feature 01 FR-04); parts (c) and (d), and a typed receiver of an imported class, still link by name | `Open` |
+| **GAP-01** | Calls that name no import are linked by name, as in every language. Still open: (a) a method call on a value whose type is an imported class can link to a class of the same name in another file; (b) inherited methods are searched depth first; (c) job names are compared without punctuation, and tasks with the same function name in different modules are all linked. Calls through an import are not affected (feature 01 FR-04). | Wrong extra links in flow and impact when names collide | `Open` |
 | **GAP-02** | Calls through an absolute import of a module that lies outside the importing file's own folders (`from shop import services` in a script next to `src/`) produce no link when the function is called through the module. | Missing link, never a wrong one | `Closed`: the call site names the import (feature 01 FR-04), tested for the `from shop import services` form |
 
 ---

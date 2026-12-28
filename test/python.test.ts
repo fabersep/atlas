@@ -363,6 +363,11 @@ test('07/AC-14, 07/AC-16 objects from a factory function keep their routes and t
   assert.deepEqual(fileOf(map, 'a.py').symbols.map((s) => s.entrypoints), [['GET /health'], ['job:sync']]);
 });
 
+test('07/AC-14 an empty route path is shown as /', async () => {
+  const map = await project({ 'a.py': lines('from fastapi import APIRouter', 'router = APIRouter()', '@router.get("")', 'def items(): pass') });
+  assert.deepEqual(fileOf(map, 'a.py').symbols.find((s) => s.name === 'items')?.entrypoints, ['GET /']);
+});
+
 test('07/AC-14, 07/AC-36 comments and keyword arguments are read', async () => {
   const map = await project({
     'a.py': lines('@app.route("/r", methods=[', '    "GET",  # read', '    "POST",', '])', 'def r(): pass', '@shared_task(name="a.sync")', 'def sync(): pass',

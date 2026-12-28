@@ -3,7 +3,7 @@ id: feature.python_pack.acceptance_criteria
 type: acceptance_criteria
 feature: python_pack
 status: in_review
-last_updated: 2026-12-22
+last_updated: 2026-12-28
 ---
 
 # Python Language Pack — Acceptance Criteria (BDD)
@@ -135,9 +135,9 @@ last_updated: 2026-12-22
 ### Group D: Entry points and exceptions
 
 #### Scenario 07/AC-14: Routes
-- **GIVEN:** FastAPI routes and a Flask route with a method list
+- **GIVEN:** FastAPI routes, one of them with an empty path, and a Flask route with a method list
 - **WHEN:** The project is scanned
-- **THEN:** Each function lists every HTTP method with the path as written
+- **THEN:** Each function lists every HTTP method with the path as written, and the empty path is shown as `/`
 
 #### Scenario 07/AC-15: Not a route
 - **GIVEN:** A function decorated with a lookup such as `cache.get("key")` on an imported object
