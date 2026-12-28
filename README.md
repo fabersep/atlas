@@ -45,7 +45,7 @@ Work mostly in small projects, or edit one file at a time? Then plain search is 
 
 ### Output hygiene
 
-Your assistant starts a noisy command through Atlas. The command runs in full on your computer, and the chat gets only what the assistant needs. `init` tells Claude Code and Antigravity to do this; for Cursor and Codex it prints a rule that you add by hand.
+Your assistant starts a noisy command through Atlas. The command runs in full on your computer, and the chat gets only what the assistant needs. `init` tells Claude Code and Antigravity to do this; for Cursor and Codex it prints a rule that you add by hand. It is an instruction, so the assistant can forget it. Automatic wrapping is off by default; in Claude Code, `faber-atlas init --output-hook` turns it on.
 
 <p align="center">
   <img src="docs/assets/output-hygiene.svg" alt="The assistant runs npm test through Atlas. Atlas keeps all 1,596 lines on your computer and returns one PASS line to the chat. Other long output, such as builds and CI logs, becomes one line or a short preview." width="920">
@@ -78,8 +78,8 @@ Now open a **new** chat in one of your projects and ask a question that crosses 
 
 You keep working as before. This happens in the background:
 
-1. **You ask how something works.** The assistant asks Atlas for the call chain and opens only the lines it needs. In Claude Code and Antigravity it can hand a larger search to the **Scout**, a cheaper helper model that reports back with files and lines.
-2. **It searches by itself.** In Claude Code, matches from the map are added to your prompt and to its `grep` and `rg` searches when they name something in your code.
+1. **You ask how something works.** The assistant can ask Atlas for the call chain and open only the lines it needs. In Claude Code and Antigravity it can hand a larger search to the **Scout**, a cheaper helper model that reports back with files and lines.
+2. **It searches by itself.** In Claude Code, matches from the map are added to your prompt and to its `grep` and `rg` searches when they name something in your code. In our own use of Claude Code, Atlas works mostly this way; the assistant seldom calls the Atlas tools by itself. For a full call chain, ask for it: *"Use Atlas to show what happens when a user signs up."*
 3. **It edits code.** Before a change it can ask what depends on that code. Afterwards Atlas reads only the changed files again.
 4. **It runs the tests.** A long run that passes becomes one line:
 
@@ -94,7 +94,7 @@ You keep working as before. This happens in the background:
 
 - **Claude Code**, six questions in one session on [Immich](https://github.com/immich-app/immich): 19% lower cost, 21% less time, 1 file read instead of 9, all answers correct with and without Atlas.
 - **Antigravity**, four tasks in one session on two production apps: 21% to 46% fewer tokens.
-- **With the Scout** in Claude Code: 17% lower cost on [n8n](https://github.com/n8n-io/n8n) and 37% lower in an earlier test, but the work took about 1.4 to 2 times as long. With an already cheap main model, the Scout used more tokens in total.
+- **With the Scout** in Claude Code: 17% lower cost on [n8n](https://github.com/n8n-io/n8n) and 37% lower in an earlier test, but the work took about 1.4 to 2 times as long. On n8n a cheap helper without Atlas saved almost as much (14%). With an already cheap main model, the Scout used more tokens in total.
 - **Long logs**, on this project's own test suite: a passing run of 64 KB became one line, and a failing run of 70 KB became a 1.1 KB preview with the first errors and the totals.
 
 The assistant tests are small and used earlier versions, so expect different numbers on your code. [Every table, setup and raw result](docs/benchmarks.md)
@@ -119,6 +119,8 @@ The assistant tests are small and used earlier versions, so expect different num
 **Does it cost tokens?** Yes, a little: its instructions and tool descriptions are part of every chat. [See how much](docs/trust-privacy-cost.md#5-what-does-it-cost).
 
 **Will it ask for permission all the time?** Not in Claude Code. In Antigravity, choose "Always allow" the first time.
+
+**Does it run on Windows?** We have not tested it there. The tests run on Linux and macOS.
 
 **Will it block my commands?** No. Your assistant is told to start noisy commands through Atlas; `faber-atlas init --output-hook` makes that automatic in Claude Code. [More questions](docs/how-it-works.md#common-questions)
 
