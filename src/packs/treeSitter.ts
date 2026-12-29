@@ -58,10 +58,13 @@ export function query(language: Language, key: string, source: string): Query {
 
 /**
  * Error nodes that are gaps of a pinned grammar, not errors in the code: valid code the grammar cannot read while the
- * rest of the tree stays intact. tree-sitter-typescript 0.23.2, the newest, has two:
+ * rest of the tree stays intact. tree-sitter-typescript 0.23.2, the newest, has five known gaps:
  * - TSX: a bare `&` in JSX text ("Roles & Permissions"), which TypeScript and React accept.
  * - TypeScript and TSX: a tagged template with type arguments (sql<Row>`SELECT ...`, common with Kysely and Drizzle).
  *   The grammar reads the call correctly but inserts a missing `!` after the type arguments.
+ * - TypeScript 5.0: `export type * from './types'` / `export type * as T from './types'` (`ERROR "type"` inside `export_statement`).
+ * - TypeScript generic `typeof import('...')` calls (e.g. Vitest `importOriginal<typeof import('...')>()`).
+ * - TypeScript 5.2: `using` used as a regular variable/property identifier in expressions (`!x && using.length`, `files: using`).
  */
 function isTypedTagGap(error: Node): boolean {
   const nonNull = error.parent;
@@ -71,11 +74,57 @@ function isTypedTagGap(error: Node): boolean {
     && call.childForFieldName('arguments')?.type === 'template_string';
 }
 
+function isExportTypeStarGap(error: Node): boolean {
+  if (error.isMissing || error.type !== 'ERROR' || error.text !== 'type') return false;
+  if (error.parent?.type === 'export_clause') return true;
+  return error.parent?.type === 'export_statement'
+    && /^export\s+type\s+\*\s+(?:as\s+[A-Za-z_$][\w$]*\s+)?from\s+['"]/.test(error.parent.text);
+}
+
+function isTypeofImportGap(error: Node): boolean {
+  if (error.isMissing || error.type !== 'ERROR') return false;
+  const trimmed = error.text.trim();
+  if (!/^(?:>\s*\(.*\)|\(\s*\);?|,)$/s.test(trimmed)) return false;
+  let cur: Node | null = error.parent;
+  for (let i = 0; i < 4 && cur; i++) {
+    if (/typeof\s+import\s*\(/.test(cur.text)) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function hasBalancedDelimiters(text: string): boolean {
+  let paren = 0, brace = 0, bracket = 0;
+  for (const ch of text) {
+    if (ch === '(') paren++;
+    else if (ch === ')') paren--;
+    else if (ch === '{') brace++;
+    else if (ch === '}') brace--;
+    else if (ch === '[') bracket++;
+    else if (ch === ']') bracket--;
+    if (paren < 0 || brace < 0 || bracket < 0) return false;
+  }
+  return paren === 0 && brace === 0 && bracket === 0;
+}
+
+const NON_EXPR_USING_PARENTS = new Set(['program', 'statement_block', 'export_statement', 'function_declaration', 'formal_parameters']);
+
+function isUsingIdentGap(error: Node): boolean {
+  if (error.isMissing || error.type !== 'ERROR') return false;
+  if (!/\busing\b/.test(error.text)) return false;
+  if (error.text.includes('\n\n') || !hasBalancedDelimiters(error.text)) return false;
+  const parentType = error.parent?.type ?? '';
+  return !NON_EXPR_USING_PARENTS.has(parentType);
+}
+
 const isBareAmpersandGap = (error: Node) => error.parent?.type === 'jsx_element' && /^&[^{}<>]*$/.test(error.text);
 
+const isTsGap = (error: Node): boolean =>
+  isTypedTagGap(error) || isExportTypeStarGap(error) || isTypeofImportGap(error) || isUsingIdentGap(error);
+
 const GRAMMAR_GAPS: Record<string, (error: Node) => boolean> = {
-  typescript: isTypedTagGap,
-  tsx: (error) => isTypedTagGap(error) || isBareAmpersandGap(error),
+  typescript: isTsGap,
+  tsx: (error) => isTsGap(error) || isBareAmpersandGap(error),
 };
 
 /** The syntax errors of a tree: the first one as a message with its line, and every broken part as a line range. */
@@ -86,7 +135,8 @@ interface TreeErrors {
 
 function collectErrors(node: Node, found: TreeErrors, isGap?: (error: Node) => boolean): void {
   const isBroken = node.isMissing || node.type === 'ERROR';
-  if (isBroken && !isGap?.(node)) {
+  if (isBroken) {
+    if (isGap?.(node)) return;
     found.first ??= `Syntax error at line ${node.startPosition.row + 1}${node.isMissing ? `: missing ${node.type}` : ''}`;
     found.lines.push([node.startPosition.row + 1, node.endPosition.row + 1]);
     return;

@@ -7,11 +7,13 @@ import { CONTAINER_KINDS, FUNCTION_KINDS, type Declared } from '../../src/packs/
 
 interface ImportedName {
   specifier: string;
+  /** Original exported name when imported under an alias (`import { Orig as Local }`). */
+  originalName?: string;
   /** `import * as name`: the name stands for a module, not for a class or value. */
   isNamespace: boolean;
 }
 
-/** The import each imported name goes through; names imported under another name or as the default are left out. */
+/** The import each imported name goes through, including namespace, aliased named, and default imports. */
 function importedNames(root: Node): Map<string, ImportedName> {
   const names = new Map<string, ImportedName>();
   for (const statement of root.namedChildren) {
@@ -20,12 +22,17 @@ function importedNames(root: Node): Map<string, ImportedName> {
     const clause = statement.namedChildren.find((c) => c?.type === 'import_clause');
     if (!specifier || !clause) continue;
     for (const part of clause.namedChildren) {
-      if (part?.type === 'namespace_import') {
+      if (part?.type === 'identifier') {
+        names.set(part.text, { specifier, isNamespace: false });
+      } else if (part?.type === 'namespace_import') {
         const name = part.namedChildren.find((c) => c?.type === 'identifier')?.text;
         if (name) names.set(name, { specifier, isNamespace: true });
       } else if (part?.type === 'named_imports') {
         for (const item of part.namedChildren) {
-          if (item?.type === 'import_specifier' && !item.childForFieldName('alias')) names.set(item.childForFieldName('name')!.text, { specifier, isNamespace: false });
+          if (item?.type !== 'import_specifier') continue;
+          const orig = item.childForFieldName('name')?.text;
+          const alias = item.childForFieldName('alias')?.text;
+          if (orig) names.set(alias ?? orig, { specifier, ...(alias ? { originalName: orig } : {}), isNamespace: false });
         }
       }
     }
@@ -177,8 +184,11 @@ function extractCallsInRange(
           } else if (obj.type === 'identifier') {
             receiver = obj.text;
             local = locals.at(receiver, obj.startIndex);
-            // Any other type is a global one (`Request`) or renamed by its import: a project class of that name may be another.
-            if (local?.type && (ownTypes.has(local.type) || imported.has(local.type))) receiverType = local.type;
+            // Any other type is a global one (`Request`): a project class of that name may be another.
+            if (local?.type) {
+              if (ownTypes.has(local.type)) receiverType = local.type;
+              else if (imported.has(local.type)) receiverType = imported.get(local.type)!.originalName ?? local.type;
+            }
           } else if (obj.type === 'member_expression') {
             receiver = obj.childForFieldName('property')?.text;
             callee = `${obj.text}.${method}`;
@@ -186,8 +196,10 @@ function extractCallsInRange(
 
           // `Container.get(Store).save()`: the container returns an instance of the class it is asked for.
           const asked = obj.type === 'call_expression' ? containerClass(obj) : undefined;
-          if (asked && imported.has(asked)) {
-            sites.push({ callee: `${asked}.${method}`, receiver: asked, receiverType: asked, method, line, kind: 'calls', via: imported.get(asked)!.specifier });
+          const askedImp = asked ? imported.get(asked) : undefined;
+          if (asked && askedImp) {
+            const resolvedClass = askedImp.originalName ?? asked;
+            sites.push({ callee: `${asked}.${method}`, receiver: asked, receiverType: resolvedClass, method, line, kind: 'calls', via: askedImp.specifier });
           } else if (obj.type === 'call_expression') {
             const site = chainedCall(obj.childForFieldName('function')?.childForFieldName('property')?.text ?? '', method, line);
             if (site) sites.push(site);
@@ -210,11 +222,11 @@ function extractCallsInRange(
               if (key) { kind = 'queues'; targetKey = key; }
             }
             const boundary = detectBoundary(kind, receiver, receiverType, method);
-            const importedName = local ? receiverType : receiverType ? undefined : receiver;
-            const source = kind === 'calls' && obj.type === 'identifier' && importedName ? imported.get(importedName) : undefined;
+            const importedLookupName = local ? local.type : receiverType ? undefined : receiver;
+            const source = kind === 'calls' && obj.type === 'identifier' && importedLookupName ? imported.get(importedLookupName) : undefined;
             const via = source?.specifier;
-            // A named import is a class or value, never a module: the graph must not look for a top-level function in it.
-            if (source && !source.isNamespace) receiverType = importedName;
+            // A named or default import is a class or value, never a module: the graph must not look for a top-level function in it.
+            if (source && !source.isNamespace) receiverType = source.originalName ?? importedLookupName;
             sites.push({
               callee,
               receiver,
@@ -234,10 +246,12 @@ function extractCallsInRange(
         const method = fn.text;
         if (!isNoiseCall(undefined, undefined, method, false)) {
           const boundary = detectBoundary('calls', undefined, undefined, method);
-          const via = imported.get(method)?.specifier;
+          const source = imported.get(method);
+          const via = source?.specifier;
+          const targetMethod = source?.originalName ?? method;
           sites.push({
             callee: method,
-            method,
+            method: targetMethod,
             line,
             kind: 'calls',
             ...(boundary ? { boundary } : {}),

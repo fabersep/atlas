@@ -131,9 +131,12 @@ export async function preGrepEnrich(
     const perName = names.length === 1 ? 4 : 2;
     const hits = new Map<string, SearchHit>();
     let coverage: string | undefined;
+    // Respect scoped path/folder when the agent explicitly narrowed its Grep target (avoid unrelated repo-wide noise).
+    const scopedRel = path.relative(root, searches[0].folder).split(path.sep).join('/');
+    const scopeFolder = scopedRel && scopedRel !== '.' && !scopedRel.startsWith('..') ? scopedRel : undefined;
     for (const name of names) {
-      const result = search(index.map, name, { limit: perName, specs: false });
-      coverage = result.coverage;
+      const result = search(index.map, name, { limit: perName, specs: false, ...(scopeFolder ? { folder: scopeFolder } : {}) });
+      if (scopeFolder && result.coverage) coverage = result.coverage;
       for (const h of result.hits) {
         if (answers(h, name, result.totalMatches)) hits.set(`${h.file}:${h.lineStart}:${h.label}`, h);
       }
@@ -147,7 +150,7 @@ export async function preGrepEnrich(
       ...(index.stale > 0
         ? [`Note: the Atlas index may be old (${index.stale} file${index.stale === 1 ? '' : 's'} changed since the last scan); run "faber-atlas scan" to refresh it.`]
         : []),
-      'Tip: use mcp__faber-atlas__flow(symbol) or mcp__faber-atlas__impact(symbol) to trace call/event/job chains instead of extra Grep or Read calls.',
+      'Tip: use mcp__faber-atlas__flow(symbol), impact(symbol), or read(file:line) instead of extra Grep/Read.',
     ].join('\n');
 
     return JSON.stringify({

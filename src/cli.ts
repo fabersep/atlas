@@ -28,9 +28,11 @@ import { formatDoctor, runDoctor } from './metrics/doctor.js';
 import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
 import { readCodeMap, readTopology } from './outputs.js';
 import { flow, impact, renderFlow, UnknownSymbolError } from './queries/flow.js';
+import { diffImpact, renderDiffImpact } from './queries/diffImpact.js';
 import { investigate, renderInvestigate } from './queries/investigate.js';
 import { leftOutLine, renderMap, type ZoomLevel } from './queries/map.js';
 import { neighborhood } from './queries/neighborhood.js';
+import { readTarget, renderReadTarget } from './queries/read.js';
 import { renderSearch, search } from './queries/search.js';
 import { scan } from './scan/scan.js';
 import { briefsText, neighborhoodList, neighborhoodText } from './text/briefs.js';
@@ -114,7 +116,7 @@ const LIMIT_FLAGS = {
 } as const;
 const VALUE_FLAGS = new Set([
   'out', 'exclude', 'depth', 'budget', 'top', 'root', 'zoom', 'engine', 'days',
-  'model', 'effort', 'scout-model', 'scout-effort', 'limit', 'folder', 'tool',
+  'model', 'effort', 'scout-model', 'scout-effort', 'limit', 'folder', 'tool', 'base', 'max-lines',
   ...Object.values(LIMIT_FLAGS),
 ]);
 
@@ -214,10 +216,19 @@ async function runBrief(args: Args): Promise<number> {
 }
 
 async function runFlow(args: Args, direction: 'downstream' | 'upstream'): Promise<number> {
+  if (direction === 'upstream' && args.flags.has('diff')) {
+    const depth = numberValue(args, 'depth');
+    if (Number.isNaN(depth)) { console.error('impact --diff: --depth must be a number.'); return 2; }
+    const map = await loadMap(args);
+    const result = diffImpact(map, rootDir(args), { base: value(args, 'base'), depth });
+    if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
+    else console.log(renderDiffImpact(result));
+    return 0;
+  }
   const symbol = args.positional[1];
   const depth = numberValue(args, 'depth');
   if (!symbol || Number.isNaN(depth)) {
-    console.error(`${direction === 'downstream' ? 'flow' : 'impact'} needs a symbol, and --depth must be a number.`);
+    console.error(`${direction === 'downstream' ? 'flow' : 'impact'} needs a symbol (or --diff for impact), and --depth must be a number.`);
     return 2;
   }
   const map = await loadMap(args);
@@ -225,6 +236,20 @@ async function runFlow(args: Args, direction: 'downstream' | 'upstream'): Promis
   const result = direction === 'downstream' ? flow(map, symbol, opts) : impact(map, symbol, opts);
   if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
   else console.log(renderFlow(result));
+  return 0;
+}
+
+async function runRead(args: Args): Promise<number> {
+  const target = args.positional[1];
+  const maxLines = numberValue(args, 'max-lines');
+  if (!target || Number.isNaN(maxLines)) {
+    console.error('read needs a target ("file.ts:84", "file.ts#Symbol", or "Class.method"), and --max-lines must be a number.');
+    return 2;
+  }
+  const map = await loadMap(args);
+  const result = readTarget(map, rootDir(args), target, { maxLines });
+  if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
+  else console.log(renderReadTarget(result));
   return 0;
 }
 
@@ -290,6 +315,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'neighborhood': return runNeighborhood(args);
     case 'brief': return runBrief(args);
+    case 'read': return runRead(args);
     case 'flow': return runFlow(args, 'downstream');
     case 'impact': return runFlow(args, 'upstream');
     case 'hubs': return runHubs(args);

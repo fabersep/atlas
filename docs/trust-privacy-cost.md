@@ -1,6 +1,6 @@
 # Trust, privacy and cost
 
-Read this before you install FaberSEP Atlas or use it on a private repository. It answers seven questions: who can see your code, what Atlas stores, what changes on your machine, what it costs, and what stays behind. It describes version 0.3.1.
+Read this before you install FaberSEP Atlas or use it on a private repository. It answers seven questions: who can see your code, what Atlas stores, what changes on your machine, what it costs, and what stays behind. It reflects the current v2 index and MCP layout.
 
 **Short answer.** Atlas reads your code on your machine and sends it nowhere: no telemetry, no server, no account, no model calls. Your AI assistant still sends what it reads to its own provider, and that includes Atlas's answers. Starting Atlas makes no request: the setup runs the global `faber-atlas` command, not `npx`. Atlas keeps an index and saved command logs inside each project, in a folder that git ignores. Setup changes the settings of the AI tools you select, for every project.
 
@@ -19,7 +19,7 @@ Read this before you install FaberSEP Atlas or use it on a private repository. I
 
 **Not through Atlas.** It has no code that opens a network connection. `faber-atlas scout --discover` runs the `agy models` command of Antigravity, only when you ask for it.
 
-**Through your assistant, as before.** An Atlas answer becomes part of the conversation, and your assistant sends the conversation to its provider. `investigate` includes excerpts of your source, comments and literal values included. The other tools return names, signatures and line numbers. If a repository must stay in an approved environment, use Atlas only with an assistant that is approved for it.
+**Through your assistant, as before.** An Atlas answer becomes part of the conversation, and your assistant sends the conversation to its provider. `investigate` and `read` include excerpts of your source, comments and literal values included. The other tools return names, signatures and line numbers. If a repository must stay in an approved environment, use Atlas only with an assistant that is approved for it.
 
 **Starting Atlas makes no request.** `init` configures the tools to run the global `faber-atlas` command, for the MCP server and for the hooks, and stops when that command is missing. A version is only fetched when you install or update the package yourself (`npm install -g @fabersep/atlas`). Earlier versions (0.3.0 and before) wrote `npx -y @fabersep/atlas ...` instead. We recorded the requests of that form with npm 11.2 (December 2026): each start asked the npm registry which version is current, also with a global install, and a newer published version ran **without asking**. Run `faber-atlas init` again to replace those entries; `faber-atlas doctor` warns while one is left. The version you run now changes only when you update it.
 
@@ -29,10 +29,12 @@ A scan reads the source, JSON, YAML and Markdown files of the project and writes
 
 | Stored | Not stored |
 | :--- | :--- |
-| File paths, sizes and change times | Function bodies and comments |
-| Names and signatures of classes, functions and fields | Values assigned to constants and fields |
-| **Default parameter values, enum values and literal types**, because they are part of a signature | Values in JSON and YAML files (only key names and types) |
-| Imports, calls, routes, event and job names | Plain Markdown text |
+| File paths, sizes and change times | Raw full source files |
+| Names and signatures of classes, functions and fields | Values in JSON and YAML files beyond short indexed literals |
+| **Default parameter values, enum values and literal types**, because they are part of a signature | Plain Markdown prose |
+| Stemmed BM25F search terms and up to 24 notable lowercase string literals/routes/keys per chunk (`search_index.json`) | |
+| Identifier, JSX, type and test call occurrences (`refs_index.json`) | |
+| Imports, calls, routes, event and job names | |
 | Dependency names and versions, as written in `package.json`, `pubspec.yaml` or .NET project files | |
 | Markdown headings, and lines that declare a rule or scenario ID | |
 | Test names that contain such an ID | |
@@ -84,13 +86,14 @@ Exact paths and flags are in the [CLI reference](cli-reference.md#where-init-wri
 
 Atlas is free and calls no model. It does add text to your conversations, and the Scout uses tokens on your account.
 
-**Added text.** These are estimates for a default setup of 0.3.0: characters divided by four. The real count depends on the model.
+**Added text.** Measured with `chars / 3.8` on the current MCP surface (10 tools total; 6 `alwaysLoad`, 4 deferred). Real counts vary slightly by tokenizer.
 
 | Text | When | Estimated tokens |
 | :--- | :--- | ---: |
-| Rules in `~/.claude/CLAUDE.md` | Every Claude Code session | 670 |
-| Rules in `~/.gemini/GEMINI.md` | Every Antigravity session | 1,010 |
-| Descriptions of the 9 MCP tools, with the server's instructions | Every session, in tools that load all descriptions at the start | 1,870 |
+| 6 `alwaysLoad` MCP tool schemas + `SERVER_INSTRUCTIONS` | Every session (4 deferred tools load only on demand; all 10 tools + instructions = ~935 tok) | 648 |
+| Rules in `~/.claude/CLAUDE.md` (`--no-scout` / default full `init`) | Every Claude Code session | 130 / 289 |
+| Total fixed overhead (Claude Code `--no-scout`: `alwaysLoad` + instructions + rules) | Every session | **778** |
+| Scout agent file (`~/.claude/agents/atlas-scout.md`) | Only when a Scout subagent is invoked | 399 |
 | Matches from the hooks | On a prompt (up to 6 matches) or a search (up to 4 matches) | Varies |
 
 **The Scout.** It uses a cheaper model (`haiku` in Claude Code, `flash` in Antigravity) and is billed like your other usage. In our two Claude Code tests, total cost with the Scout was 17% and 37% lower, and the work took about 1.4 and 2 times as long. In another test, with an already cheap main model, total tokens went up. All were measured with earlier versions; see [Benchmarks](benchmarks.md). `--no-scout` leaves it out.

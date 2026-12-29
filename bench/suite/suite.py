@@ -273,6 +273,42 @@ def make_home(project_dir, engine="claude-code"):
     return home
 
 
+def _rewrite_mcp_entry(entry, node):
+    """Point an MCP entry written by `faber-atlas init` at the local build (supports npx and v0.4+ global command)."""
+    if not isinstance(entry, dict):
+        return False
+    cmd = str(entry.get("command") or "")
+    args = list(entry.get("args") or [])
+    if args[:2] == ["-y", "@fabersep/atlas"]:
+        entry["command"], entry["args"] = node, [ATLAS_CLI, *args[2:]]
+        return True
+    if os.path.basename(cmd) == "faber-atlas" and args[:1] == ["mcp"]:
+        entry["command"], entry["args"] = node, [ATLAS_CLI, *args]
+        return True
+    if os.path.basename(cmd) == "node" and len(args) >= 2 and args[1] == "mcp":
+        entry["command"], entry["args"] = node, [ATLAS_CLI, *args[1:]]
+        return True
+    return False
+
+
+def _rewrite_hook_commands(text, node):
+    """Point hook commands written by `faber-atlas init` at the local build."""
+    local = f"{node} {ATLAS_CLI}"
+    text = text.replace("npx -y @fabersep/atlas", local)
+    global_bin = shutil.which("faber-atlas")
+    if global_bin:
+        text = text.replace(f'"{global_bin}"', local).replace(global_bin, local)
+        try:
+            real_bin = os.path.realpath(global_bin)
+            if real_bin != global_bin:
+                text = text.replace(f'"{real_bin}"', local).replace(real_bin, local)
+        except OSError:
+            pass
+    for sub in ("pre-grep", "pre-prompt", "pre-invoke", "hygiene"):
+        text = text.replace(f'"faber-atlas {sub}', f'"{local} {sub}')
+    return text
+
+
 def _install_setup_antigravity(suite, profile, setup_id, home, project_dir):
     setup = suite["setups"][setup_id]
     gem = os.path.join(home, ".gemini")
@@ -304,13 +340,12 @@ def _install_setup_antigravity(suite, profile, setup_id, home, project_dir):
         node = shutil.which("node")
         conf = json.load(open(mcp_path))
         entry = (conf.get("mcpServers") or {}).get("faber-atlas")
-        if not entry or entry.get("args", [])[:2] != ["-y", "@fabersep/atlas"]:
+        if not _rewrite_mcp_entry(entry, node):
             raise Stop(f"init did not write the expected Antigravity MCP entry: {entry}")
-        entry["command"], entry["args"] = node, [ATLAS_CLI, *entry["args"][2:]]
         json.dump(conf, open(mcp_path, "w"), indent=2)
         if os.path.exists(hooks_path):
             text = open(hooks_path).read()
-            open(hooks_path, "w").write(text.replace("npx -y @fabersep/atlas", f"{node} {ATLAS_CLI}"))
+            open(hooks_path, "w").write(_rewrite_hook_commands(text, node))
     rules = open(rules_path).read() if os.path.exists(rules_path) else ""
     hooks = open(hooks_path).read() if os.path.exists(hooks_path) else ""
     mcp = json.load(open(mcp_path)).get("mcpServers") or {}
@@ -348,15 +383,14 @@ def install_setup(suite, setup_id, home, project_dir, engine="claude-code"):
         cj = os.path.join(home, ".claude.json")
         conf = json.load(open(cj))
         entry = (conf.get("mcpServers") or {}).get("faber-atlas")
-        if not entry or entry.get("args", [])[:2] != ["-y", "@fabersep/atlas"]:
+        if not _rewrite_mcp_entry(entry, node):
             raise Stop(f"init did not write the expected MCP entry: {entry}")
-        entry["command"], entry["args"] = node, [ATLAS_CLI, *entry["args"][2:]]
         json.dump(conf, open(cj, "w"), indent=2)
         sp = os.path.join(cdir, "settings.json")
         if os.path.exists(sp):
             text = open(sp).read()
             with open(sp, "w") as f:
-                f.write(text.replace("npx -y @fabersep/atlas", f"{node} {ATLAS_CLI}"))
+                f.write(_rewrite_hook_commands(text, node))
     # static checks of what was installed
     rules = open(os.path.join(cdir, "CLAUDE.md")).read() if os.path.exists(os.path.join(cdir, "CLAUDE.md")) else ""
     settings = open(os.path.join(cdir, "settings.json")).read() if os.path.exists(os.path.join(cdir, "settings.json")) else ""

@@ -3,7 +3,21 @@ import type { CodeMap, FileRecord, Generator, ScanSummary, Topology } from '../m
 import type { LanguagePack } from '../packs/pack.js';
 import { buildTopology } from '../graph/topology.js';
 import { recordScanMetric } from '../metrics/log.js';
-import { previousCodeMap, writeOutputs } from '../outputs.js';
+import { previousCodeMap, previousTopology, writeOutputs } from '../outputs.js';
+import {
+  attachLazyRefsIndex,
+  attachLazyTextIndex,
+  attachRefsIndex,
+  attachTextIndex,
+  buildOrUpdateSidecarIndexes,
+  isTextIndexFresh,
+  isTextIndexMetaFresh,
+  readRefsIndex,
+  readTextIndex,
+  writeRefsIndex,
+  writeTextIndex,
+  writeTextIndexMeta,
+} from '../search/textIndex.js';
 import { GENERATOR_VERSION, SCHEMA_VERSION } from '../version.js';
 import { walkProject, type WalkedFile } from '../walk/walk.js';
 import { dependencyAudit } from './audit.js';
@@ -92,13 +106,77 @@ function summarize(records: FileRecord[], leftOut: string[], parsed: number, dur
   };
 }
 
+function sameLeftOut(a: string[] | undefined, b: string[]): boolean {
+  const prev = a ?? [];
+  return prev.length === b.length && prev.every((v, i) => v === b[i]);
+}
+
 export async function scan(options: ScanOptions): Promise<ScanResult> {
   const started = Date.now();
   const root = path.resolve(options.root);
   const out = path.resolve(options.out ?? path.join(root, '.faber-atlas'));
   const { files, leftOut } = walkProject(root, options.exclude);
-  const previous = options.full ? new Map() : reusable(previousCodeMap(out, GENERATOR_VERSION));
+  const prevMap = options.full ? undefined : previousCodeMap(out, GENERATOR_VERSION);
+  const previous = reusable(prevMap);
   const { records: raw, parsed } = await recordsOf({ ...options, root }, files, previous);
+
+  // True 0-change short-circuit: skip resolveImports, buildTopology, and rewriting all output files when nothing changed.
+  if (!options.full && parsed === 0 && prevMap && files.length === previous.size && sameLeftOut(prevMap.summary.leftOut, leftOut)) {
+    const prevTopo = previousTopology(out, GENERATOR_VERSION);
+    if (prevTopo) {
+      const unchangedMap: CodeMap = {
+        ...prevMap,
+        summary: { ...prevMap.summary, parsed: 0, reused: prevMap.files.length, durationMs: Date.now() - started },
+      };
+      if (isTextIndexMetaFresh(out, prevMap)) {
+        // Fast path (<1ms): sidecars match prevMap; load them lazily only when a query actually needs them.
+        attachLazyTextIndex(unchangedMap, () => {
+          const loaded = readTextIndex(out);
+          if (loaded) return loaded;
+          const rebuilt = buildOrUpdateSidecarIndexes(root, prevMap.files, undefined, readRefsIndex(out));
+          writeTextIndex(out, rebuilt.textIndex);
+          writeRefsIndex(out, rebuilt.refsIndex);
+          writeTextIndexMeta(out, prevMap);
+          attachRefsIndex(unchangedMap, rebuilt.refsIndex);
+          return rebuilt.textIndex;
+        });
+        attachLazyRefsIndex(unchangedMap, () => {
+          const loaded = readRefsIndex(out);
+          if (loaded) return loaded;
+          const rebuilt = buildOrUpdateSidecarIndexes(root, prevMap.files, undefined, undefined);
+          writeTextIndex(out, rebuilt.textIndex);
+          writeRefsIndex(out, rebuilt.refsIndex);
+          writeTextIndexMeta(out, prevMap);
+          attachTextIndex(unchangedMap, rebuilt.textIndex);
+          return rebuilt.refsIndex;
+        });
+      } else {
+        // Upgrade / recovery path: verify or build sidecars once, then stamp `search_index.meta.json`.
+        const freshText = isTextIndexFresh(out, prevMap.files);
+        const existingRefs = readRefsIndex(out);
+        if (freshText && existingRefs) {
+          writeTextIndexMeta(out, prevMap);
+          attachTextIndex(unchangedMap, freshText);
+          attachRefsIndex(unchangedMap, existingRefs);
+        } else {
+          const { textIndex, refsIndex } = buildOrUpdateSidecarIndexes(
+            root,
+            prevMap.files,
+            freshText ?? readTextIndex(out),
+            existingRefs,
+          );
+          writeTextIndex(out, textIndex);
+          writeRefsIndex(out, refsIndex);
+          writeTextIndexMeta(out, prevMap);
+          attachTextIndex(unchangedMap, textIndex);
+          attachRefsIndex(unchangedMap, refsIndex);
+        }
+      }
+      recordScanMetric(out, unchangedMap.summary, true);
+      return { map: unchangedMap, topology: prevTopo, out };
+    }
+  }
+
   checkDeadline(options);
   const resolved = resolveSpecPaths(root, out, resolveImports(root, raw, options.packs), options.exclude);
   const records = resolved.map((r) => {
@@ -107,10 +185,23 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   });
   const generator: Generator = { schemaVersion: SCHEMA_VERSION, generatorVersion: GENERATOR_VERSION, generatedAt: new Date().toISOString() };
   const codeLanguages = new Set(options.packs.filter((p) => p.resolve).map((p) => p.id));
-  const map: CodeMap = { ...generator, rootName: path.basename(root), summary: summarize(records, leftOut, parsed, Date.now() - started), files: records, audit: dependencyAudit(records) };
   const topology = buildTopology(records, codeLanguages, generator);
+  const map: CodeMap = { ...generator, rootName: path.basename(root), summary: summarize(records, leftOut, parsed, Date.now() - started), files: records, audit: dependencyAudit(records) };
   checkDeadline(options);
   writeOutputs(out, map, topology);
+  const { textIndex, refsIndex } = buildOrUpdateSidecarIndexes(
+    root,
+    records,
+    options.full ? undefined : readTextIndex(out),
+    options.full ? undefined : readRefsIndex(out),
+  );
+  writeTextIndex(out, textIndex);
+  writeRefsIndex(out, refsIndex);
+  writeTextIndexMeta(out, map);
+  attachTextIndex(map, textIndex);
+  attachRefsIndex(map, refsIndex);
+  const totalDurationMs = Date.now() - started;
+  map.summary.durationMs = totalDurationMs;
   recordScanMetric(out, map.summary, previous.size > 0);
   return { map, topology, out };
 }

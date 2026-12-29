@@ -1,5 +1,7 @@
 import type { CodeMap, FileRecord, SymbolNode } from '../model.js';
 import { isChainedCall } from '../packs/calls.js';
+import { parseSearchQuery, stemWord, STOP_WORDS } from '../search/stemmer.js';
+import { getTextIndex, queryTextIndex } from '../search/textIndex.js';
 import { coverageNote } from './coverage.js';
 import { folderFilter } from './folder.js';
 import { isTestFile } from './map.js';
@@ -121,17 +123,16 @@ interface Term {
   stem: string;
 }
 
-/** Cuts common English endings; a stem keeps at least four letters. */
+/** Cuts common English endings using the shared morphological stemmer. */
 function stemOf(word: string): string {
-  const stem = word.replace(/(?:ations?|ings?|ed|es|s|e)$/, '');
-  return stem.length >= 4 ? stem : word;
+  return stemWord(word);
 }
 
 function queryTerms(cleaned: string): Term[] {
   const words = cleaned.split(/\s+/).filter(Boolean);
   const isQuestionWord = (w: string) => {
     const parts = w.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    return parts.length === 1 && QUESTION_WORDS.has(parts[0]);
+    return parts.length === 1 && (QUESTION_WORDS.has(parts[0]) || STOP_WORDS.has(parts[0]));
   };
   const telling = words.filter((w) => !isQuestionWord(w));
   return tokenize((telling.length ? telling : words).join(' ')).map((text) => ({ text, stem: stemOf(text) }));
@@ -227,30 +228,37 @@ function scoreEntry(rawLower: string, terms: Term[], identifiers: string[], entr
   return hasMatch || (terms.length === 0 && phrase > 0) ? { phrase, terms: points, canBeFull: callList.length <= 20 || hasPrimary } : undefined;
 }
 
-/** Weights around 1 for the terms: a word found in few files says more than one found everywhere. */
+/** Weights around 1 for the terms: a word found in few files says more than one found everywhere. Zero-DF terms get 0. */
 function termWeights(filesWithTerm: number[], fileCount: number): number[] {
-  const rarity = filesWithTerm.map((n) => Math.sqrt(Math.log(1 + fileCount / Math.max(1, n))));
-  const mean = rarity.reduce((a, b) => a + b, 0) / (rarity.length || 1);
-  return rarity.map((r) => (mean > 0 ? r / mean : 1));
+  const rarity = filesWithTerm.map((n) => (n === 0 ? 0 : Math.sqrt(Math.log(1 + fileCount / n))));
+  const active = rarity.filter((r) => r > 0);
+  const mean = active.length ? active.reduce((a, b) => a + b, 0) / active.length : 1;
+  return rarity.map((r) => (r > 0 && mean > 0 ? r / mean : 0));
 }
 
 function totalScore(score: EntryScore, weights: number[]): number {
   let sum = score.phrase;
   let passing = 0;
   let matchedWeight = 0;
+  let activeWeight = 0;
+  let activeTerms = 0;
   let isFull = score.canBeFull;
   score.terms.forEach((points, i) => {
-    if (points === CALL_POINTS || points <= SIGNATURE_POINTS) passing += points * weights[i];
-    else sum += points * weights[i];
-    if (points > 0) matchedWeight += weights[i];
+    const w = weights[i];
+    if (w === 0) return;
+    activeTerms++;
+    activeWeight += w;
+    if (points === CALL_POINTS || points <= SIGNATURE_POINTS) passing += points * w;
+    else sum += points * w;
+    if (points > 0) matchedWeight += w;
     else isFull = false;
   });
   // A long function touches many words in passing; together they count about as much as one name.
   sum += Math.min(passing, MAX_PASSING_POINTS);
-  if (weights.length <= 1) return sum;
-  // Strong bonus when every query term is represented; otherwise the share of the query that matched counts.
-  if (score.terms.every((p) => p > 0)) return isFull ? sum + 50 : sum;
-  return sum * Math.sqrt(matchedWeight / weights.length);
+  if (activeTerms <= 1 || activeWeight === 0) return sum;
+  // Strong bonus when every active query term is represented; otherwise the share of active query weight that matched counts.
+  if (matchedWeight >= activeWeight - 1e-9) return isFull ? sum + 50 : sum;
+  return sum * Math.sqrt(matchedWeight / activeWeight);
 }
 
 export function search(map: CodeMap, query: string, options: SearchOptions = {}): SearchResult {
@@ -275,6 +283,30 @@ function pickHits<T extends SearchHit>(sorted: T[], limit: number): T[] {
   return [...picked, ...later].slice(0, limit);
 }
 
+/** Cached O(1) symbol lookup for enriching BM25F full-text hits with call/emit/queue metadata. */
+const symbolLookupCache = new WeakMap<CodeMap, Map<string, SymbolNode>>();
+
+function getSymbolLookup(map: CodeMap): Map<string, SymbolNode> {
+  let lookup = symbolLookupCache.get(map);
+  if (lookup) return lookup;
+  lookup = new Map();
+  for (const record of map.files) {
+    const visit = (sym: SymbolNode, owner?: string) => {
+      const label = owner ? `${owner}.${sym.name}` : sym.name;
+      lookup!.set(`${record.path}#${label}:${sym.lineStart}`, sym);
+      for (const m of sym.members ?? []) visit(m, label);
+    };
+    for (const sym of record.symbols) visit(sym);
+  }
+  symbolLookupCache.set(map, lookup);
+  return lookup;
+}
+
+/** True when a query genuinely asks for tests/specs rather than prose like "press the test button". */
+function queryAsksForTests(query: string): boolean {
+  return /\b(?:tests|specs|unit\s+test|test\s+file|test\s+suite|spec\s+file|jest|vitest|pytest|mocha|mock|mocks)\b|\.(?:test|spec)\b/i.test(query);
+}
+
 function findHits(map: CodeMap, query: string, options: SearchOptions): SearchResult {
   const limit = Math.max(1, Math.min(options.limit ?? 12, 50));
   const cleaned = cleanQuery(query);
@@ -286,9 +318,58 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
   }
 
   const inFolder = folderFilter(options.folder);
-  const includeTests = options.includeTests === true || /\b(test|spec)\b/i.test(query);
+  const includeTests = options.includeTests === true || queryAsksForTests(query);
 
-  /** Matching files with their symbols; the weights of the terms are known only after all files were read. */
+  // Fast path (v2): when the full-text BM25F inverted index is attached, use it for <10ms hybrid retrieval
+  // across symbol names, signatures, entrypoints, throws, roles, comments, string literals, and full bodies!
+  const textIndex = getTextIndex(map);
+  if (textIndex) {
+    const textHits = queryTextIndex(textIndex, query, {
+      folder: options.folder ? inFolder : undefined,
+      includeTests,
+      limit: Math.max(limit * 6, 80),
+    });
+    const symLookup = getSymbolLookup(map);
+    const parsed = parseSearchQuery(query);
+
+    const mapped: SearchHit[] = textHits.map((th) => {
+      const ch = th.chunk;
+      const sym = ch.kind === 'file' ? undefined : symLookup.get(`${ch.file}#${ch.label}:${ch.lineStart}`);
+      const lblLower = ch.label.toLowerCase();
+      const shortName = lblLower.includes('.') ? lblLower.slice(lblLower.lastIndexOf('.') + 1) : lblLower;
+
+      // Scale BM25F score onto Atlas's established integer score range (exact name >= 220, substring >= 110)
+      let score = Math.round(th.score * 6);
+      if (parsed.rawLower.length >= 2) {
+        if (shortName === parsed.rawLower || lblLower === parsed.rawLower) score = Math.max(score, 260);
+        else if (lblLower.includes(parsed.rawLower)) score = Math.max(score, 130);
+        if (ch.entrypoints?.some((e) => e.toLowerCase().includes(parsed.rawLower))) score = Math.max(score, 140);
+      }
+      if (sym?.name === cleaned) score += 60;
+
+      return {
+        score,
+        kind: ch.kind,
+        label: ch.label,
+        file: ch.file,
+        lineStart: ch.lineStart,
+        lineEnd: ch.lineEnd,
+        signature: ch.signature,
+        ...(ch.entrypoints?.length ? { entrypoints: ch.entrypoints } : {}),
+        ...(ch.roles?.length ? { roles: ch.roles } : {}),
+        ...(sym ? summarizeCalls(sym) : {}),
+      };
+    });
+
+    mapped.sort((a, b) => b.score - a.score || a.file.localeCompare(b.file) || a.lineStart - b.lineStart);
+    return {
+      query,
+      totalMatches: mapped.length,
+      hits: pickHits(mapped, limit),
+    };
+  }
+
+  /** Fallback structural scan for synthetic in-memory CodeMaps created without a text index. */
   const found: Array<{ record: FileRecord; own?: EntryScore; symbols: Array<{ sym: SymbolNode; label: string; score: EntryScore }> }> = [];
   const filesWithTerm = terms.map(() => 0);
   let fileCount = 0;
@@ -302,14 +383,15 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
     const symbols: (typeof found)[number]['symbols'] = [];
     const visit = (sym: SymbolNode, owner?: string) => {
       const label = owner ? `${owner}.${sym.name}` : sym.name;
-      const score = scoreEntry(rawLower, terms, identifiers, { ...sym, label }, file);
+      const extraMeta = [...(sym.entrypoints ?? []), ...(sym.throws ?? []), ...(record.roles ?? [])];
+      const score = scoreEntry(rawLower, terms, identifiers, { ...sym, label, entrypoints: extraMeta.length ? extraMeta : undefined }, file);
       if (score) symbols.push({ sym, label, score });
       for (const m of sym.members ?? []) visit(m, label);
     };
     for (const sym of record.symbols) visit(sym);
 
     const base = pathBasename(record.path);
-    const own = scoreEntry(rawLower, terms, identifiers, { label: base, name: base, signature: '' }, file);
+    const own = scoreEntry(rawLower, terms, identifiers, { label: base, name: base, signature: '', entrypoints: record.roles }, file);
     if (!own && symbols.length === 0) continue;
     found.push({ record, own, symbols });
     terms.forEach((_, i) => {

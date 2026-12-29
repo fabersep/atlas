@@ -96,3 +96,44 @@ test('CIN-20: a tagged template with type arguments is read; a real missing toke
   assert.equal(file('src/View.tsx').error, undefined);
   assert.match(file('src/Broken.ts').error ?? '', /^Syntax error at line \d+/);
 });
+
+test('CIN-20: TypeScript 5.x export type *, typeof import() generics, and using identifiers parse cleanly; broken syntax still fails', async () => {
+  const file = await scanFiles({
+    'src/types.ts': 'export interface Item { id: string; }\n',
+    'src/reexport.ts': [
+      "export type * from './types';",
+      "export type * as Types from './types';",
+      'const click = 1;',
+      'const type = 2;',
+      'export { click, type };',
+      '',
+    ].join('\n'),
+    'src/mock.test.ts': [
+      'export async function load(importOriginal: any, vi: any) {',
+      "  const orig = await importOriginal<typeof import('./types')>();",
+      "  const actual = await vi.importActual<typeof import('./types')>(",
+      "    './types',",
+      '  );',
+      '  return { orig, actual };',
+      '}',
+      '',
+    ].join('\n'),
+    'src/usingIdent.ts': [
+      'export function summarize(usedImplicitly: boolean, items: string[]) {',
+      '  const using = items.filter(Boolean);',
+      '  if (items.length > 0) using.push("x");',
+      '  return { dormant: !usedImplicitly && using.length === 0, importCount: using.length, files: using };',
+      '}',
+      '',
+    ].join('\n'),
+    'src/brokenExport.ts': 'export type * ;\n',
+    'src/brokenUsing.ts': 'export function bad(using: string[]) {\n  return { count: using.length, broken: (1 + };\n}\n',
+  });
+  assert.equal(file('src/reexport.ts').error, undefined);
+  assert.equal(file('src/mock.test.ts').error, undefined);
+  assert.deepEqual(file('src/mock.test.ts').symbols.map((s) => s.name), ['load']);
+  assert.equal(file('src/usingIdent.ts').error, undefined);
+  assert.deepEqual(file('src/usingIdent.ts').symbols.map((s) => s.name), ['summarize']);
+  assert.match(file('src/brokenExport.ts').error ?? '', /^Syntax error at line \d+/);
+  assert.match(file('src/brokenUsing.ts').error ?? '', /^Syntax error at line \d+/);
+});

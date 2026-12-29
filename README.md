@@ -30,7 +30,7 @@ All of that stays in the conversation. Every next turn reads it again, so the wo
 
 ### Code map
 
-Your assistant asks with small tools: `search` finds a symbol, `map` shows the layout, `flow` follows what a function calls, `impact` shows what a change can break, and `investigate` combines them. This is the answer to the password question:
+Your assistant asks with small tools: `search` finds a symbol or full-text match, `read` opens a declaration with line numbers, `map` shows the layout, `flow` follows what a function calls, `impact` shows what a change (or your current `git diff`) can break, and `investigate` combines them. This is the answer to the password question:
 
 ```text
 AuthController.changePassword (src/controllers/auth.controller.ts:121) [POST /change-password]

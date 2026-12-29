@@ -2,7 +2,7 @@
 id: atlas.architecture
 type: architecture
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-29
 ---
 
 # FaberSEP Atlas — Architecture Guide
@@ -15,7 +15,7 @@ last_updated: 2026-12-24
 
 FaberSEP Atlas (`@fabersep/atlas`) is a single-process **TypeScript / Node.js (`>=20`, ESM)** CLI tool, programmatic library, and zero-dependency **stdio MCP server** (`faber-atlas mcp`). It runs 100% locally with no daemon, no external database, and no network access.
 
-Parsing is powered by `web-tree-sitter` WASM grammars shipped per language pack (`typescript`, `dart`, `csharp`, `python`, `msbuild`, `json`, `yaml`); the `markdown` pack reads documents line by line without a grammar. Scan results are persisted as four deterministic files inside `<root>/.faber-atlas/` (configurable via `--out`), enabling millisecond-level incremental rescans and instant read-only queries.
+Parsing is powered by `web-tree-sitter` WASM grammars shipped per language pack (`typescript`, `dart`, `csharp`, `python`, `msbuild`, `json`, `yaml`); the `markdown` pack reads documents line by line without a grammar. Scan results are persisted as four deterministic schema-locked files (`ast_code_map.json`, `topology.json`, `TopologyFULL.txt`, `project_structure.md`) plus three compact search/reference sidecars (`search_index.json`, `refs_index.json`, `search_index.meta.json`) inside `<root>/.faber-atlas/` (configurable via `--out`), enabling millisecond-level incremental rescans and fast lazy read-only queries.
 
 ```mermaid
 flowchart TD
@@ -25,7 +25,7 @@ flowchart TD
     Packs --> WASM["web-tree-sitter WASM Grammars (grammars/)"]
     Scanner --> Graph["Topology & Centrality (src/graph/)"]
     Graph --> Outputs["Local Artifacts (.faber-atlas/*.json, .txt, .md)"]
-    Entry --> Queries["Queries: map, brief, neighborhood, flow, impact, hubs, health"]
+    Entry --> Queries["Queries: investigate, search, read, map, brief, neighborhood, flow, impact, hubs, health"]
     Queries --> Outputs
     Entry --> Ops["Setup & Diagnostics: init, doctor, stats"]
     Entry --> Hygiene["Output Hygiene: hygiene run (src/hygiene/)"]
@@ -45,10 +45,11 @@ flowchart TD
 | `src/bin.ts` | Bin entry point (`faber-atlas`): sends `hygiene` to `src/hygiene/cli.ts` without loading the language packs, everything else to `src/cli.ts` | `src/hygiene/cli.ts`, `src/cli.ts` (dynamic imports) | Keeps the wrapper's memory near Node's own floor |
 | `src/cli.ts` | Argument parsing, command dispatch, exit codes, human/JSON formatting | `src/*`, `packs/index.ts` | Full CLI |
 | `src/hygiene/` | Output Hygiene: config resolution and validation, token-based check-command matching, spawn without shell, streaming ANSI strip and secret redaction, small-output pass-through, `.part` log lifecycle and retention, content-kind detection, PASS line and Preview Card, opt-in Bash hook, `init` plans, `doctor` checks | `src/projectRoot.ts`, `src/version.ts`, `src/metrics/log.ts`, `src/init/` (plans), Node `child_process`/`fs` | CLI only (`hygiene run`, `hygiene hook`); never imported by `src/mcp/` |
-| `src/mcp/` | Zero-dependency JSON-RPC 2.0 stdio MCP server and auto-freshness wrapper | `src/scan/`, `src/queries/`, `src/graph/`, `src/health/`, `src/metrics/`, `packs/index.ts` | Exposes 7 read-only tools over stdio |
-| `src/scan/` | File walking coordination, incremental reuse (mtime + size), import resolution, state of the paths documents name (`specPaths.ts`), AST role inference, dependency audit | `src/walk/`, `src/packs/`, `src/graph/`, `src/outputs.ts`, `src/tokens.ts` | Never parses unchanged files unless `--full` |
+| `src/mcp/` | Zero-dependency JSON-RPC 2.0 stdio MCP server, RAM index cache with Git working-tree stamp, and auto-freshness wrapper | `src/scan/`, `src/queries/`, `src/graph/`, `src/health/`, `src/metrics/`, `packs/index.ts` | Exposes 10 read-only tools over stdio (6 `alwaysLoad`, 4 deferred) |
+| `src/scan/` | File walking coordination, incremental reuse (mtime + size) with 0-change short-circuit, import resolution, state of the paths documents name (`specPaths.ts`), AST role inference, dependency audit, sidecar index updates | `src/walk/`, `src/packs/`, `src/graph/`, `src/search/`, `src/outputs.ts`, `src/tokens.ts` | Never parses unchanged files unless `--full` |
 | `src/walk/` | Directory traversal honoring `.gitignore`, `.contextignore`, defaults, and `--exclude` | `ignore`, Node `fs`/`path` | Dot folders (including `.faber-atlas/`) are skipped |
-| `src/queries/` | Read-only structural queries: layered `map` (`--zoom 0|1|2`), `search`, `investigate`, `neighborhood`, `flow`, `impact`, and spec links (`specs.ts`) | `src/model.ts`, `src/text/`, `src/tokens.ts` | Pure functions over `CodeMap` + `Topology` |
+| `src/search/` | Compact pre-inverted BM25F full-text sidecar (`search_index.json`), compact inverted reference sidecar (`refs_index.json`), `<1 ms` freshness stamp (`search_index.meta.json`), and code-aware stemmer/tokenizer | `src/model.ts`, `src/queries/map.ts`, `src/version.ts`, Node `fs`/`path` | Zero external dependencies; lazy-loaded via `WeakMap` |
+| `src/queries/` | Read-only structural queries: layered `map` (`--zoom 0|1|2`), `search`, `investigate`, `read`, `neighborhood`, demand-driven lazy `flow`, `impact` (including `diffImpact`), and spec links (`specs.ts`) | `src/model.ts`, `src/search/`, `src/text/`, `src/tokens.ts` | Pure functions over `CodeMap` + `Topology` |
 | `src/graph/` | Dependency graph construction, centrality score, PageRank, cluster grouping, import cycle detection | `src/model.ts` | Deterministic node/edge ordering |
 | `src/health/` | File/function line limits, nesting depth, duplicate block detection, report diffing (`health-compare`) | `src/model.ts`, `src/packs/` | Requires explicit limits; never assumes defaults |
 | `src/text/` | Compact text renderers (briefs, skeletons, JSON/YAML shape folding, `project_structure.md`) | `src/model.ts`, `src/packs/symbols.ts` | Keeps large enums/constants/data files bounded |
@@ -86,7 +87,7 @@ sequenceDiagram
     end
     Scan->>Scan: resolveImports() + resolveSpecPaths() + inferFileRoles() + dependencyAudit()
     Scan->>Graph: buildTopology(records)
-    Scan->>Out: writeOutputs(ast_code_map.json, topology.json, TopologyFULL.txt, project_structure.md)
+    Scan->>Out: writeOutputs() + buildOrUpdateSidecarIndexes() (search_index.json, refs_index.json, search_index.meta.json)
     Scan-->>Caller: { map, topology, out }
 ```
 
@@ -160,10 +161,13 @@ sequenceDiagram
 
 - **CLI Commands (`faber-atlas <command>`):**
   - `scan <folder>` (`--out`, `--exclude`, `--full`, `--json`)
+  - `search <query>` (`--folder`, `--limit`, `--include-tests`, `--fresh`, `--root`, `--out`, `--json`)
+  - `investigate <query>` (`--budget`, `--folder`, `--limit`, `--depth`, `--include-tests`, `--fresh`, `--root`, `--out`, `--json`)
+  - `read <target>` (`--max-lines`, `--fresh`, `--root`, `--out`, `--json`)
   - `map [<path>]` (`--zoom 0|1|2`, `--include-tests`, `--fields`, `--full`, `--depth`, `--folders`, `--fresh`, `--root`, `--out`)
   - `brief <file>...` (`--fresh`, `--root`, `--out`)
   - `neighborhood <file>...` (`--budget`, `--contents`, `--list`, `--fresh`, `--root`, `--out`, `--json`)
-  - `flow <symbol>` / `impact <symbol>` (`--depth`, `--include-tests`, `--fresh`, `--root`, `--out`, `--json`)
+  - `flow <symbol>` / `impact <symbol> | --diff [--base <ref>]` (`--depth`, `--include-tests`, `--fresh`, `--root`, `--out`, `--json`)
   - `hubs` (`--top`, `--fresh`, `--root`, `--out`, `--json`)
   - `health <folder>` (explicit limit flags required, `--out`, `--json`) & `health-compare <before> <after>` (`--json`)
   - `mcp` (`--root`, `--out`, `--no-fresh`)
@@ -172,9 +176,9 @@ sequenceDiagram
   - `doctor` (`--root`, `--out`, `--json`)
   - `hygiene run` (`--mode auto|check|general`, `--no-redact`, `--max-lines`, `--max-bytes`, `--preview-head`, `--preview-tail`, `--preview-line-chars`, `--max-logs`, `--max-total-mb`, `--max-capture-mb`, then `-- <command>`) and `hygiene hook` (opt-in Claude Code Bash `PreToolUse` hook); `hygiene run` exits with the command's code (`128 + signal` when killed), `2` on a usage or config error, `127` when the command is not found
   - Exit codes: `0` success, `1` runtime/doctor failure, `2` usage/validation error.
-- **MCP Tools (`faber-atlas mcp`, server name `faber-atlas`):** `map`, `brief`, `neighborhood`, `flow`, `impact`, `hubs`, `health`.
-- **Programmatic Library (`@fabersep/atlas`):** Exports `scan`, `renderMap`, `flow`, `impact`, `renderFlow`, `neighborhood`, `hubs`, `health`, `compareHealth`, `McpHandler`, `serveMcp`, `planOrApplyInit`, `computeStats`, `runDoctor`, `PACKS`, and TypeScript types from `src/index.ts`.
-- **On-Disk Artifacts (`<root>/.faber-atlas/`):** `ast_code_map.json`, `topology.json`, `TopologyFULL.txt`, `project_structure.md`, append-only `metrics.jsonl` (rotated at 10 MB / 90 days), and `logs/` (Output Hygiene logs, pruned to `max_logs` / `max_total_mb`).
+- **MCP Tools (`faber-atlas mcp`, server name `faber-atlas`):** 10 read-only tools — 6 `alwaysLoad` (`investigate`, `search`, `map`, `flow`, `impact` with `diff`/`base`, `read`) and 4 deferred (`brief`, `neighborhood`, `hubs`, `health`).
+- **Programmatic Library (`@fabersep/atlas`):** Exports `scan`, `renderMap`, `search`, `investigate`, `readTarget`, `flow`, `impact`, `diffImpact`, `renderFlow`, `neighborhood`, `hubs`, `health`, `compareHealth`, `MCP_TOOLS`, `McpHandler`, `serveMcp`, `planOrApplyInit`, `computeStats`, `runDoctor`, `PACKS`, and TypeScript types from `src/index.ts`.
+- **On-Disk Artifacts (`<root>/.faber-atlas/`):** `ast_code_map.json`, `topology.json`, `TopologyFULL.txt`, `project_structure.md`, pre-inverted BM25F `search_index.json`, compact inverted `refs_index.json`, freshness stamp `search_index.meta.json`, append-only `metrics.jsonl` (rotated at 10 MB / 90 days), and `logs/` (Output Hygiene logs, pruned to `max_logs` / `max_total_mb`).
 - **Config files (Output Hygiene):** repo-root `.faber-atlas.json` (committed, team-shared) and `$FABER_USER_HOME/.faber/atlas/config.json` (else `~/.faber/atlas/config.json`).
 
 ---
