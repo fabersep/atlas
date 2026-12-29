@@ -85,15 +85,15 @@ PASS | exit=0 | 482 lines (31.4 KB) | 4.2s | npm test | log: .faber-atlas/logs/2
 ```
 
 #### 3. Large failing command → `FAIL (OFFLOADED)` Preview Card
-On non-zero exit, Atlas saves the full log and prints a compact card containing up to 10 matching error lines plus the last 10 lines:
+On non-zero exit, Atlas saves the full log and prints a compact card containing up to 10 matching error lines plus the last 10 lines. Lines that state an error come before lines that only mention one, a repeated error appears once with its count, and an indented error appears below its heading, such as the file name in ESLint's output or the name of the failed test:
 
 ```text
 FAIL (OFFLOADED) | exit=1 | kind=text | 614 lines (48.2 KB) | 5.1s | saved: .faber-atlas/logs/20261215T090112456Z-4210-2-npm-test.log
---- errors (3) ---
-  L118: FAIL test/auth.test.ts > refreshToken rejects expired token
-  L124: AssertionError: expected 401 to equal 200
-  L309: FAIL test/session.test.ts > revokes session on logout
---- tail (10) ---
+--- matching error lines (3) ---
+L118: FAIL test/auth.test.ts > refreshToken rejects expired token
+L124: (12x) AssertionError: expected 401 to equal 200
+L590: Tests  13 failed | 482 passed
+--- last 10 lines ---
   ...
 ```
 
@@ -155,7 +155,7 @@ If you use **Codex** (in `~/.codex/AGENTS.md` or a project `AGENTS.md`) or **Cur
 ```markdown
 ## Command Output Hygiene (FaberSEP Atlas)
 
-Run tests, builds, linters, type checks, CI log fetches and any other command that may print a lot as `faber-atlas hygiene run -- <command> [args...]`. Wrap single commands only; run pipes, redirects and `cd x && ...` chains as they are. Small output prints unchanged; a passing check prints one `PASS` line; large output prints a Preview Card and the full output is saved under `.faber-atlas/logs/`. From a Preview Card, grep or read the exact lines you need from the saved file instead of running the command again.
+Run tests, builds, linters, type checks, CI log fetches, `git diff`, `git log` and any other command that may print a lot as `faber-atlas hygiene run -- <command> [args...]`. Wrap single commands only; run pipes, redirects and `cd x && ...` chains as they are. Small output prints unchanged; a passing check prints one `PASS` line; large output prints a Preview Card and the full output is saved under `.faber-atlas/logs/`. From a Preview Card, grep or read the exact lines you need from the saved file instead of running the command again.
 
 For a large failure or a multi-job CI log that one grep does not settle, have a read-only subagent read the saved file and report its root causes in at most 200 words.
 ```

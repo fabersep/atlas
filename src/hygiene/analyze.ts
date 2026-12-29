@@ -1,3 +1,5 @@
+import { ErrorLines } from './errorLines.js';
+
 /**
  * Bounded trackers over the cleaned output (05/FR-02). Pieces arrive as latin1 strings: a whole line, or a segment of a
  * very long line. Each tracker keeps only a bounded prefix of the current line, so memory never grows with line length.
@@ -37,21 +39,11 @@ export interface NumberedLine {
   cut: boolean;
 }
 
-const ERROR_LINE = /error|fail|panic|exception|assert|^\s*not ok\b/i;
-/** A passing or only announced test, whatever its name says (`ok 3 - reports an error`). */
-const PASSED_TEST = /^\s*(?:ok \d|# Subtest:|\u2714|\u2713)/;
-export const MAX_ERROR_LINES = 10;
-
-/** `latin1` is the raw line; its UTF-8 check marks are only readable after decoding. */
-function isErrorLine(latin1: string): boolean {
-  return ERROR_LINE.test(latin1) && !PASSED_TEST.test(Buffer.from(latin1, 'latin1').toString('utf8'));
-}
-
 /** Head, tail and matching error lines of the combined output. */
 export class OutputTracker {
   lines = 0;
   readonly head: NumberedLine[] = [];
-  readonly errors: NumberedLine[] = [];
+  readonly errors = new ErrorLines();
   private tail: NumberedLine[] = [];
   readonly assembler: LineAssembler;
 
@@ -62,7 +54,7 @@ export class OutputTracker {
   private add(text: string, cut: boolean): void {
     const line = { n: ++this.lines, text, cut };
     if (this.head.length < this.headCount) this.head.push(line);
-    if (this.errors.length < MAX_ERROR_LINES && isErrorLine(text)) this.errors.push(line);
+    this.errors.add(line);
     this.tail.push(line);
     if (this.tail.length > this.tailCount) this.tail.shift();
   }

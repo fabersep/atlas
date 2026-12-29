@@ -215,8 +215,70 @@ test('05/AC-47: a failing TAP run shows its failed tests, not an outline of its 
   process.exitCode = 1;`);
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^FAIL \(OFFLOADED\) \| exit=1 \| kind=text/);
-  assert.ok(r.stdout.includes('--- matching error lines (first 1) ---\nL440: not ok 210 - reports error 210\n'));
+  assert.ok(r.stdout.includes('--- matching error lines (1) ---\nL440: not ok 210 - reports error 210\n'));
   assert.ok(!r.stdout.includes('markdown outline'));
+});
+
+/** The lines of the error section of a card. */
+const errorSection = (card: string): string[] => card.split(/--- matching error lines \(\d+\) ---\n/)[1].split('\n---')[0].split('\n');
+
+test('05/AC-53: real errors come before lines that only mention a failure', () => {
+  const p = project();
+  const r = gen(p, `for (let i = 1; i <= 30; i++) console.log(' > suite ' + i + ' (7 tests | 7 failed)');
+    for (let i = 1; i <= 100; i++) console.log('    at step ' + i);
+    console.log('TypeError: take is not a number'); console.log('src/a.ts(3,4): error TS2322: wrong type');
+    process.exitCode = 1;`);
+  const shown = errorSection(r.stdout);
+  assert.ok(shown.includes('L131: TypeError: take is not a number'));
+  assert.ok(shown.includes('L132: src/a.ts(3,4): error TS2322: wrong type'));
+});
+
+test('05/AC-54: a repeated error is shown once with its count, before rarer ones', () => {
+  const p = project();
+  const r = gen(p, `for (let i = 1; i <= 15; i++) console.log('AssertionError: case ' + i);
+    for (let i = 1; i <= 104; i++) { console.log('Error: record is not valid'); console.log('    at read'); }
+    process.exitCode = 1;`);
+  const shown = errorSection(r.stdout);
+  assert.deepEqual(shown.filter((l) => l.includes('record is not valid')), ['L16: (104x) Error: record is not valid']);
+  assert.equal(shown.length, 10);
+});
+
+test('05/AC-55: an indented error is shown below its heading, equal findings of two files stay apart', () => {
+  const p = project();
+  const r = gen(p, `for (let f = 1; f <= 60; f++) {
+    console.log('/repo/src/file' + f + '.ts');
+    console.log('  30:14  warning  No magic number');
+    if (f === 20 || f === 40) console.log('  291:1  error  File has too many lines');
+    console.log('');
+  }
+  process.exitCode = 1;`);
+  assert.deepEqual(errorSection(r.stdout), [
+    'L58: /repo/src/file20.ts', 'L60:   291:1  error  File has too many lines',
+    'L119: /repo/src/file40.ts', 'L121:   291:1  error  File has too many lines',
+  ]);
+});
+
+test('05/AC-57: an error is shown below the failed test named right above it', () => {
+  const p = project();
+  const r = gen(p, `for (let i = 1; i <= 7; i++) {
+    console.log(' FAIL  test/a.test.ts > case ' + i); console.log('AssertionError: expected ' + (i < 3 ? 'same' : i));
+    for (let l = 1; l <= 20; l++) console.log('- line ' + l);
+  }
+  process.exitCode = 1;`);
+  const shown = errorSection(r.stdout);
+  assert.deepEqual(shown.slice(0, 5), ['L1:  FAIL  test/a.test.ts > case 1', 'L2: (2x) AssertionError: expected same', 'L23:  FAIL  test/a.test.ts > case 2', 'L45:  FAIL  test/a.test.ts > case 3', 'L46: AssertionError: expected 3']);
+  assert.deepEqual(shown.slice(-2), ['L133:  FAIL  test/a.test.ts > case 7', 'L134: AssertionError: expected 7']);
+});
+
+test('05/AC-56: the last matching line, often the summary, is kept', () => {
+  const p = project();
+  const r = gen(p, `for (let i = 1; i <= 50; i++) console.log('Error: problem ' + i);
+    console.log(' Tests  50 failed | 377 passed');
+    for (let i = 1; i <= 20; i++) console.log('notice ' + i);
+    process.exitCode = 1;`);
+  const shown = errorSection(r.stdout);
+  assert.equal(shown.length, 10);
+  assert.equal(shown[9], 'L51:  Tests  50 failed | 377 passed');
 });
 
 test('05/AC-08: large JSON on stdout gets a shape and sample card, stderr warnings still saved', () => {
