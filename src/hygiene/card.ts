@@ -89,9 +89,14 @@ function textBody(f: RunFacts, t: OutputTracker, o: CardOptions): string[] {
   const failing = f.exitCode !== 0 || f.status === 'INTERRUPTED';
   const tail = t.tailLines(failing ? Math.max(10, o.tail) : o.tail);
   const out = [`--- first ${t.head.length} lines ---`, ...numbered(t.head, o)];
-  if (failing && t.errors.length) {
-    out.push(`--- matching error lines (first ${t.errors.length}) ---`);
-    out.push(...t.errors.map((l) => `L${l.n}: ${displayLine(l.text, o.lineChars, l.cut)}`));
+  const errors = failing ? t.errors.shown() : [];
+  if (errors.length) {
+    out.push(`--- matching error lines (${errors.length}) ---`);
+    const inHead = new Set(t.head.map((l) => l.n));
+    const texts = new Map<number, string>();
+    for (const { heading } of errors) if (heading && !inHead.has(heading.n)) texts.set(heading.n, displayLine(heading.text, o.lineChars, heading.cut));
+    for (const { line, times } of errors) texts.set(line.n, `${times > 1 ? `(${times}x) ` : ''}${displayLine(line.text, o.lineChars, line.cut)}`);
+    for (const [n, text] of [...texts].sort((x, y) => x[0] - y[0])) out.push(`L${n}: ${text}`);
   }
   const omitted = t.lines - t.head.length - tail.length;
   if (omitted > 0) out.push(`--- ${omitted} lines omitted ---`);
@@ -161,7 +166,7 @@ function structuredBody(f: RunFacts, s: StdoutAnalyzer, json: unknown, o: CardOp
   return [`--- markdown outline (${s.headingCount} headings) ---`, ...outline, ...more, '--- opening ---', ...s.opening.map((l) => displayLine(l, o.lineChars))];
 }
 
-const HINT = 'Next: grep or read exact lines of the saved file; for a large failure or multi-job CI log, delegate diagnosis of the saved file to the read-only log-scout subagent.';
+const HINT = 'Next: the saved file is the output of this command. Grep or read it when a name, cause or detail is missing here, instead of running the command again; for a large failure or multi-job CI log, delegate diagnosis of the saved file to the read-only log-scout subagent.';
 
 export function renderCard(f: RunFacts, t: OutputTracker, s: StdoutAnalyzer, json: unknown, o: CardOptions): string {
   const stderrHeading = f.stderrSavedPath ? `--- stderr (saved: ${f.stderrSavedPath}) ---` : '--- stderr ---';

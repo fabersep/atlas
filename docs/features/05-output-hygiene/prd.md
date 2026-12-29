@@ -3,7 +3,7 @@ id: feature.output_hygiene.prd
 type: prd
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 ---
 
 # Output Hygiene (Quiet Tests, Lossless Log Wrapper & Log Scout) — Product Requirements Document (PRD)
@@ -77,9 +77,9 @@ Even when code discovery is optimized by Atlas, primary AI models still suffer s
       - **Markdown** (detected when the run exited `0` and stdout has at least `2` ATX `#` headings outside fenced code blocks; a failed or interrupted run gets the plain-text body, because `#` lines in a test log look like headings and an outline would hide the errors): Heading outline plus a bounded snippet of the opening section.
       - **Binary:** Never prints raw bytes; reports detected media/file type (or `binary`), byte size, and saved file path; saved verbatim without UTF-8 replacement or text redaction.
       - **Plain text / logs (exit `0`):** First `preview_head` lines (default `5`), omitted line count, and last `preview_tail` lines (default `5`).
-      - **Plain text / logs (non-zero exit):** First `preview_head` lines (default `5`), a bounded generic **Matching Error Lines** section (first `10` lines matching generic `error|fail|panic|exception|assert` indicators or a TAP `not ok`, leaving out lines of passed tests such as `ok 3 - reports an error`, with `L`-prefixed 1-based line numbers), omitted line count, and a failure tail of `max(10, preview_tail)` lines.
+      - **Plain text / logs (non-zero exit):** First `preview_head` lines (default `5`), a bounded generic **Matching Error Lines** section (at most `10` lines matching generic `error|fail|panic|exception|assert` indicators or a TAP `not ok`, leaving out lines of passed tests such as `ok 3 - reports an error`, with `L`-prefixed 1-based line numbers, in the order of the output; lines that state an error come before lines that only mention one, an error repeated under the same heading is shown once with its count, such as `L692: (104x)`, and counts first; an indented error is shown below the nearest less indented line above it, such as the file name over a linter's findings; an error without such a line is shown below the matching line right above it, such as the name of the failed test; below an error only its first matching detail is kept; the last matching line, often the summary, is always kept), omitted line count, and a failure tail of `max(10, preview_tail)` lines.
     - Every displayed preview line is clamped to `preview_line_chars` (default `200` characters) with an explicit truncation indicator.
-    - A one-line next-step hint directing the agent to targeted grep/read or cheap `log-scout` delegation.
+    - A one-line next-step hint that says the saved file is the output of this command and directs the agent to targeted grep/read, instead of running the command again, or to cheap `log-scout` delegation.
 
 ### FR-03: Streaming Secret Redaction (Crash-Safe & Anchored)
 - When `redact_secrets` is enabled (default `true`), text output is redacted **before** reaching disk (for offloaded logs) and before printing to stdout (for both pass-through output and Preview Cards), so even a forced kill (`SIGKILL`) mid-stream never leaves unredacted secrets on disk.
@@ -204,6 +204,7 @@ flowchart TD
 | Decision | Rejected alternative | Reason | Ledger |
 | :--- | :--- | :--- | :--- |
 | Print a file read of up to 30,000 bytes unchanged; the limit is a setting | Cut it like any other output | In real use since 2026-12-18, 82 file reads were cut; all 39 `sed` line ranges among them were under 27 KB, and a cut read shows 10 lines of what the agent asked for, so it has to ask again | `private` |
+| Rank error lines with the same rules for every command | A filter for each tool, or the first `10` matches | The first matches of a large vitest run were only names of failed files, and ESLint findings came without their file name. A filter for each tool would have to be written and kept up to date for every tool | `private` |
 | Keep a limit for file reads | Never cut a file read | A whole generated or log file can be very large, and one careless `cat` would fill the context. Claude Code itself cuts command output at 30,000 characters by default, so a higher limit would only move the cut | `private` |
 | Decide in `hygiene run` | Leave file reads out of the opt-in hook | Agents also wrap file reads themselves, and secrets stay redacted. Accepted: a line with a secret reads `[REDACTED]`, as in small output today; `--no-redact` or the agent's own file reader shows it | `private` |
 
@@ -239,3 +240,4 @@ flowchart TD
 | 2026-12-27 | waiver | FR-07, AC-34, AC-36, AC-45, AC-46, AC-48 (no command hook in Antigravity) | claude-opus-5-6 | — | owner asked for the removal directly; approval is decided at the pull request | private |
 | 2026-12-28 | discussion | FR-01 (file reads), FR-04 (`max_read_bytes`), section 5 flowchart, edge cases and decisions on file reads, AC-49 to AC-52 | claude-opus-5-6 | gemini-4-neon-medium | done | `private` |
 | 2026-12-28 | approval | FR-01 (file reads), FR-04 (`max_read_bytes`), section 5 flowchart, edge cases and decisions on file reads, AC-49 to AC-52 | claude-opus-5-6 | — | owner | `private` |
+| 2026-12-29 | waiver | FR-02 (matching error lines, next-step hint), FR-07 (rule text names `git diff` and `git log`), decision on error lines, AC-53 to AC-57 | claude-opus-5-6 | — | owner asked for the fixes directly; approval is decided at the pull request | `private` |

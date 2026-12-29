@@ -3,7 +3,7 @@ id: feature.output_hygiene.acceptance_criteria
 type: acceptance_criteria
 feature: output_hygiene
 status: in_review
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 ---
 
 # Output Hygiene — Acceptance Criteria (BDD)
@@ -66,6 +66,11 @@ last_updated: 2026-12-28
 | `AC-50` | `FR-01` | Edge Case | A file read above the limit, or of a binary file, gets a Preview Card | `Passing` |
 | `AC-51` | `FR-04` | Edge Case | `max_read_bytes` moves the limit for file reads, and a larger `max_bytes` wins | `Passing` |
 | `AC-52` | `FR-01` | Edge Case | An explicit mode turns the rule for file reads off | `Passing` |
+| `AC-53` | `FR-02` | Happy Path | Lines that state an error are shown before lines that only mention a failure | `Passing` |
+| `AC-54` | `FR-02` | Edge Case | A repeated error is shown once with its count, before rarer ones | `Passing` |
+| `AC-55` | `FR-02` | Happy Path | An indented error is shown below its heading, such as a file name | `Passing` |
+| `AC-56` | `FR-02` | Edge Case | The last matching line, often the summary, is kept | `Passing` |
+| `AC-57` | `FR-02` | Happy Path | An error is shown below the failed test named right above it | `Passing` |
 
 ---
 
@@ -130,6 +135,31 @@ last_updated: 2026-12-28
 - **GIVEN:** A fixture script emitting `300` TAP results, each after a `# Subtest:` line and each with `error` in its name, where only test `210` is `not ok`, plus passed `✔` lines with `failed` in their names, and exiting with status `1`
 - **WHEN:** `faber-atlas hygiene run` executes that fixture script
 - **THEN:** Stdout prints a `FAIL (OFFLOADED)` Preview Card with content kind `text` whose Matching Error Lines section cites only the `not ok 210` line, with no Markdown outline
+
+#### Scenario AC-53: Real errors come before lines that only mention a failure
+- **GIVEN:** A failing command whose first `30` lines read `suite N (7 tests | 7 failed)` and whose lines `131` and `132` are a `TypeError:` and a compiler's `error TS2322:`
+- **WHEN:** `faber-atlas hygiene run` executes it
+- **THEN:** The Matching Error Lines section shows `L131` and `L132`
+
+#### Scenario AC-54: A repeated error is shown once with its count
+- **GIVEN:** A failing command that prints `15` different assertion errors and then the same error `104` times
+- **WHEN:** `faber-atlas hygiene run` executes it
+- **THEN:** The Matching Error Lines section has `10` lines, and the repeated error is one of them, once, marked `(104x)`
+
+#### Scenario AC-55: An indented error is shown below its heading
+- **GIVEN:** A failing linter that prints each file name on its own line with indented findings below, and the same error text in two files
+- **WHEN:** `faber-atlas hygiene run` executes it
+- **THEN:** The Matching Error Lines section shows both errors, each below its own file name
+
+#### Scenario AC-56: The last matching line is kept
+- **GIVEN:** A failing command with `50` different errors, then a summary line `Tests  50 failed | 377 passed`, then `20` other lines
+- **WHEN:** `faber-atlas hygiene run` executes it
+- **THEN:** The last line of the Matching Error Lines section is the summary line
+
+#### Scenario AC-57: An error is shown below the failed test named right above it
+- **GIVEN:** A failing test run that prints `FAIL <file> > <test>` for each of `7` tests, each with its assertion error on the next line and `20` other lines after it
+- **WHEN:** `faber-atlas hygiene run` executes it
+- **THEN:** The Matching Error Lines section shows each different error right below the name of its test
 
 #### Scenario AC-08: Large JSON output renders shape + sample Preview Card even with stderr warnings
 - **GIVEN:** A fixture script writing a `25 KB` JSON array to stdout and a `2`-line deprecation warning to stderr with exit code `0`
