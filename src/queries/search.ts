@@ -324,7 +324,7 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
   // across symbol names, signatures, entrypoints, throws, roles, comments, string literals, and full bodies!
   const textIndex = getTextIndex(map);
   if (textIndex) {
-    const textHits = queryTextIndex(textIndex, query, {
+    const { hits: textHits, totalMatches } = queryTextIndex(textIndex, query, {
       folder: options.folder ? inFolder : undefined,
       includeTests,
       limit: Math.max(limit * 6, 80),
@@ -364,7 +364,7 @@ function findHits(map: CodeMap, query: string, options: SearchOptions): SearchRe
     mapped.sort((a, b) => b.score - a.score || a.file.localeCompare(b.file) || a.lineStart - b.lineStart);
     return {
       query,
-      totalMatches: mapped.length,
+      totalMatches,
       hits: pickHits(mapped, limit),
     };
   }

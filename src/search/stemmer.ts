@@ -91,7 +91,7 @@ const KEEP_DOUBLE = /(?:ss|ll|zz|ff)$/;
 export function stemWord(raw: string): string {
   const w = raw.toLowerCase();
   if (w.length <= 2) return w;
-  const irr = IRREGULAR[w];
+  const irr = Object.hasOwn(IRREGULAR, w) ? IRREGULAR[w] : undefined;
   if (irr) return irr;
 
   let s = w;
@@ -233,7 +233,12 @@ export function parseSearchQuery(query: string): ParsedQuery {
   const compoundStems: Array<{ raw: string; stem: string }> = [];
   const words = cleaned.split(/\s+/).filter(Boolean);
   for (const w of words) {
-    const stripped = w.replace(/^['"`.,:;!?()[\]{}<>]+|['"`.,:;!?()[\]{}<>]+$/g, '');
+    const edgePunctuation = /['"`.,:;!?()[\]{}<>]/;
+    let start = 0;
+    let end = w.length;
+    while (start < end && edgePunctuation.test(w[start])) start++;
+    while (end > start && edgePunctuation.test(w[end - 1])) end--;
+    const stripped = w.slice(start, end);
     if (stripped.length >= 3 && (/[a-z][A-Z]|_|\/|\./.test(stripped) || /^[A-Z][A-Z0-9_]{3,}$/.test(stripped))) {
       exactIdentifiers.push(stripped.toLowerCase());
       // Extract exact compound identifier segments (e.g. `AuthService.changePassword` -> `$authservice`, `$changepassword`)

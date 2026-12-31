@@ -16,7 +16,7 @@ const TOOL_DIRS: Array<{ marker: RegExp; dirs: string[] }> = [
 ];
 
 /** Files that hold secrets: never read, never listed (dot files such as `.env` are left out already). */
-const SECRET_FILES = ignore().add(['*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa', 'id_rsa.*', 'id_ed25519', 'id_ed25519.*', 'credentials.json', 'secrets.json', '*serviceAccountKey*.json']);
+const SECRET_FILES = ignore().add(['*.env', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa', 'id_rsa.*', 'id_ed25519', 'id_ed25519.*', 'credentials.json', 'secrets.json', '*serviceAccountKey*.json']);
 
 interface Anchored {
   /** For a folder inside the scan: its path relative to the scan root. Empty for the root and the folders above it. */

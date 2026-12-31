@@ -60,6 +60,10 @@ const USAGE = `Usage: faber-atlas <command> [options]   (--version prints the ve
         Linearized downstream call, event, job, and implementation flow tree from <symbol> (default depth 4).
   impact <symbol> [--depth <n>] [--include-tests] [--out <dir>] [--json]
         Upstream callers and entrypoints that reach <symbol> (default depth 4).
+  impact --diff [--base <ref>] [--depth <n>] [--root <folder>] [--out <dir>] [--fresh] [--json]
+        Changed files, declarations, callers, and affected tests in the working tree.
+  read <target> [--max-lines <n>] [--root <folder>] [--out <dir>] [--fresh] [--json]
+        Read an enclosing declaration by symbol or file:line (default maximum 160 lines).
   hubs [--top <n>] [--out <dir>] [--json]
         The most connected files.
   health <folder> --max-file-lines <n> --max-function-lines <n> --hard-function-lines <n>
@@ -80,7 +84,7 @@ const USAGE = `Usage: faber-atlas <command> [options]   (--version prints the ve
   pre-invoke
         Antigravity PreInvocation hook: reads hook JSON on stdin and injects Atlas matches for each new prompt.
   mcp [--root <folder>] [--out <dir>] [--no-fresh]
-        Start a stdio MCP server exposing investigate, search, map, brief, neighborhood, flow, impact, hubs, and health.
+        Start a stdio MCP server exposing investigate, search, map, brief, neighborhood, flow, impact, read, hubs, and health.
         Without --root it maps the project the AI tool has open (its workspace root, else the git
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
@@ -219,8 +223,10 @@ async function runFlow(args: Args, direction: 'downstream' | 'upstream'): Promis
   if (direction === 'upstream' && args.flags.has('diff')) {
     const depth = numberValue(args, 'depth');
     if (Number.isNaN(depth)) { console.error('impact --diff: --depth must be a number.'); return 2; }
+    const base = value(args, 'base');
+    if (args.values.has('base') && !base) { console.error('impact --diff: --base needs a Git ref.'); return 2; }
     const map = await loadMap(args);
-    const result = diffImpact(map, rootDir(args), { base: value(args, 'base'), depth });
+    const result = diffImpact(map, rootDir(args), { base, depth, packs: PACKS });
     if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
     else console.log(renderDiffImpact(result));
     return 0;

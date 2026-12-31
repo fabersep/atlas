@@ -107,14 +107,22 @@ function hasBalancedDelimiters(text: string): boolean {
   return paren === 0 && brace === 0 && bracket === 0;
 }
 
-const NON_EXPR_USING_PARENTS = new Set(['program', 'statement_block', 'export_statement', 'function_declaration', 'formal_parameters']);
-
 function isUsingIdentGap(error: Node): boolean {
   if (error.isMissing || error.type !== 'ERROR') return false;
-  if (!/\busing\b/.test(error.text)) return false;
-  if (error.text.includes('\n\n') || !hasBalancedDelimiters(error.text)) return false;
-  const parentType = error.parent?.type ?? '';
-  return !NON_EXPR_USING_PARENTS.has(parentType);
+  const text = error.text.trim();
+  switch (error.parent?.type) {
+    case 'arguments':
+      return text === 'using';
+    case 'member_expression':
+      return /^(?:&&|\|\||\?\?)\s*using$/.test(text);
+    case 'if_statement':
+    case 'lexical_declaration':
+      return /^(?:=\s*)?using\.[A-Za-z_$][\w$]*(?:\([^;]*\))?$/.test(text) && hasBalancedDelimiters(text);
+    case 'object':
+      return /^(?:[\w$]+:\s*using(?:\.[\w$]+)*(?:,\s*|$))+$/.test(text);
+    default:
+      return false;
+  }
 }
 
 const isBareAmpersandGap = (error: Node) => error.parent?.type === 'jsx_element' && /^&[^{}<>]*$/.test(error.text);

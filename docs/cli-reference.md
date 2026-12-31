@@ -68,7 +68,7 @@ faber-atlas brief <file>... [--fresh]
 faber-atlas neighborhood <file>... [--budget <tokens>] [--contents [--root <dir>]] [--list] [--fresh] [--json]
 
 # Read an enclosing declaration or line range with leading docstrings and line numbers
-faber-atlas read <file:line|file:start-end|file#Symbol|file:Symbol|Class.method> [--max-lines <200>] [--fresh] [--json]
+faber-atlas read <file:line|file:start-end|file#Symbol|file:Symbol|Class.method> [--max-lines <160>] [--fresh] [--json]
 
 # Downstream execution flow & upstream impact (calls, implements, events, jobs, MediatR, or git diff)
 faber-atlas flow <symbol> [--depth <4>] [--include-tests] [--fresh] [--json]
@@ -164,8 +164,8 @@ Six core tools carry `anthropic/alwaysLoad` (`investigate`, `search`, `map`, `fl
 | `topology.json` | Nodes, edges (`imports`, `defines`, `extends`, `implements`), centrality, PageRank, clusters, cycles | `schema/topology.schema.json` |
 | `TopologyFULL.txt` | Full folder tree with public declarations | text |
 | `project_structure.md` | Public declarations as Markdown | text |
-| `search_index.json` | Compact pre-inverted BM25F full-text postings sidecar (lazy-loaded on search) | internal (v4) |
-| `refs_index.json` | Compact inverted symbol/type/JSX/test occurrences sidecar (lazy-loaded on impact) | internal (v1) |
+| `search_index.json` | Compact pre-inverted BM25F full-text postings sidecar (lazy-loaded on search) | internal (v5) |
+| `refs_index.json` | Compact inverted symbol/type/JSX/test occurrences sidecar (lazy-loaded on impact) | internal (v2) |
 | `search_index.meta.json` | `<200`-byte freshness stamp tying sidecars to `ast_code_map.json` | internal |
 | `metrics.jsonl` | Strictly numeric/enum local scan & MCP counters (10 MB / 90-day auto-rotation) | JSONL |
 

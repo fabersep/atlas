@@ -1,4 +1,7 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import type { LanguagePack } from '../packs/pack.js';
+import { unsupportedRecord } from '../scan/records.js';
+import { resolveImports } from '../scan/resolveImports.js';
 import type { CodeMap, FileRecord, SymbolNode } from '../model.js';
 import { lookupOccurrences, type SymbolOccurrence } from '../search/textIndex.js';
 import { coverageNote } from './coverage.js';
@@ -22,6 +25,8 @@ export interface DiffChangedSymbol {
   lineStart: number;
   lineEnd: number;
   changedLines: number[];
+  omittedCallers?: number;
+  omittedReferences?: number;
   callers: Array<{ label: string; file: string; line: number; confidence: ImpactConfidence; entrypoints?: string[] }>;
   references: Array<{ file: string; line: number; kind: SymbolOccurrence['kind']; confidence: ImpactConfidence }>;
   entrypoints: string[];
@@ -33,63 +38,93 @@ export interface DiffImpactResult {
   base: string;
   changedFiles: string[];
   symbols: DiffChangedSymbol[];
+  deletedFiles?: Array<{ file: string; importers: string[] }>;
   affectedTests: Array<{ file: string; confidence: ImpactConfidence }>;
   coverage?: string;
 }
 
-/** Parses `git diff -U0` output into `file -> changed 1-based new-file line numbers`. */
-export function parseGitDiffLines(diffText: string): Map<string, number[]> {
-  const byFile = new Map<string, Set<number>>();
-  let currentFile: string | undefined;
-
-  for (const line of diffText.split(/\r?\n/)) {
-    if (line.startsWith('+++ b/')) {
-      currentFile = line.slice('+++ b/'.length).trim();
-      continue;
-    }
-    if (line.startsWith('+++ /dev/null')) {
-      currentFile = undefined;
-      continue;
-    }
-    if (currentFile && line.startsWith('@@ ')) {
-      // @@ -oldStart,oldCount +newStart,newCount @@
-      const m = /\+(\d+)(?:,(\d+))?/.exec(line);
-      if (!m) continue;
-      const start = Number(m[1]);
-      const count = m[2] === undefined ? 1 : Number(m[2]);
-      const set = byFile.get(currentFile) ?? new Set<number>();
-      if (count === 0) {
-        if (start > 0) set.add(start);
-      } else {
-        for (let ln = start; ln < start + count; ln++) set.add(ln);
-      }
-      byFile.set(currentFile, set);
-    }
-  }
-
-  const out = new Map<string, number[]>();
-  for (const [file, set] of byFile) out.set(file, [...set].sort((a, b) => a - b));
-  return out;
+/** Git C-quotes names with tabs, quotes and other special bytes. */
+function patchPath(header: string, prefix: string): string | undefined {
+  const value = header.slice(4).replace(/\t$/, '');
+  const decoded = value.startsWith('"')
+    ? Buffer.from(value.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, escape: string) => {
+        if (escape.length === 3) return String.fromCharCode(Number.parseInt(escape, 8));
+        return ({ a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' } as Record<string, string>)[escape] ?? escape;
+      }), 'latin1').toString('utf8')
+    : value;
+  return decoded.startsWith(prefix) ? decoded.slice(prefix.length) : undefined;
 }
 
-function runGitDiff(root: string, base?: string): string {
-  const args = base
-    ? ['diff', '-U0', '--no-color', `${base}...HEAD`]
-    : ['diff', '-U0', '--no-color', 'HEAD'];
-  try {
-    return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch {
-    // Fallback for repos without HEAD commits yet (unstaged diff only)
-    return execFileSync('git', ['diff', '-U0', '--no-color'], { cwd: root, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+/** Parses changed paths and 1-based added lines. A deletion has no line in the working tree. */
+export function parseGitDiffLines(diffText: string): Map<string, number[]> {
+  const byFile = new Map<string, number[]>();
+  let oldFile: string | undefined;
+  let currentFile: string | undefined;
+  let inHunks = false;
+  for (const line of diffText.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      oldFile = currentFile = undefined;
+      inHunks = false;
+    } else if (!inHunks && line.startsWith('--- ')) {
+      oldFile = patchPath(line, 'a/');
+    } else if (!inHunks && line.startsWith('+++ ')) {
+      currentFile = patchPath(line, 'b/');
+      const file = currentFile ?? oldFile;
+      if (file && !byFile.has(file)) byFile.set(file, []);
+    } else if (line.startsWith('@@ ')) {
+      inHunks = true;
+      const match = /\+(\d+)(?:,(\d+))?/.exec(line);
+      if (!currentFile || !match) continue;
+      const lines = byFile.get(currentFile)!;
+      const start = Number(match[1]);
+      const count = match[2] === undefined ? 1 : Number(match[2]);
+      for (let lineNumber = start; lineNumber < start + count; lineNumber++) lines.push(lineNumber);
+    }
   }
+  return byFile;
+}
+
+function gitChanges(root: string, base?: string) {
+  const options = { cwd: root, encoding: 'utf8', timeout: 10_000, maxBuffer: 10 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] } as const;
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { ...options, stdio: [...options.stdio] });
+  if (base !== undefined && (!base || base.startsWith('-') || /[\x00\r\n]/.test(base))) {
+    throw new Error('Invalid Git base ref.');
+  }
+
+  let compare: string;
+  if (base !== undefined) {
+    const commit = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
+    compare = git('merge-base', commit, 'HEAD').trim();
+  } else {
+    const head = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { ...options, stdio: [...options.stdio] });
+    if (head.error) throw head.error;
+    if (head.status === 0) compare = head.stdout.trim();
+    else if (head.status === 1) compare = git('hash-object', '-t', 'tree', '--stdin').trim();
+    else throw new Error(head.stderr.trim() || 'Could not resolve Git HEAD.');
+  }
+
+  const diffArgs = ['-c', 'core.quotePath=true', 'diff', '--relative', '--no-color', '--no-ext-diff',
+    '--no-textconv', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', '--ignore-submodules=none'];
+  const changedByFile = parseGitDiffLines(git(...diffArgs, '-U0', compare, '--'));
+  const status = git(...diffArgs, '--name-status', '-z', compare, '--').split('\0');
+  const deleted = new Set<string>();
+  for (let i = 0; i + 1 < status.length; i += 2) {
+    const file = status[i + 1];
+    if (status[i] === 'D') deleted.add(file);
+    if (!changedByFile.has(file)) changedByFile.set(file, []);
+  }
+  for (const file of git('ls-files', '--others', '--exclude-standard', '-z', '--', '.').split('\0').filter(Boolean)) {
+    if (!changedByFile.has(file)) changedByFile.set(file, []);
+  }
+  return { changedByFile, deleted };
 }
 
 function flattenSymbols(record: FileRecord): Array<{ sym: SymbolNode; label: string }> {
   const out: Array<{ sym: SymbolNode; label: string }> = [];
   const visit = (sym: SymbolNode, owner?: string) => {
     const label = owner ? `${owner}.${sym.name}` : sym.name;
-    out.push({ sym, label });
     for (const m of sym.members ?? []) visit(m, label);
+    out.push({ sym, label });
   };
   for (const s of record.symbols) visit(s);
   return out;
@@ -116,11 +151,27 @@ function collectUpstream(node: FlowNode, callers: DiffChangedSymbol['callers'], 
 export function diffImpact(
   map: CodeMap,
   root: string,
-  options: { base?: string; depth?: number; diffText?: string } = {},
+  options: { base?: string; depth?: number; diffText?: string; packs?: LanguagePack[] } = {},
 ): DiffImpactResult {
-  const depth = Math.max(1, Math.min(options.depth ?? 3, 6));
-  const diffText = options.diffText ?? runGitDiff(root, options.base);
-  const changedByFile = parseGitDiffLines(diffText);
+  const depth = Math.max(1, Math.min(options.depth ?? 4, 10));
+  const { changedByFile, deleted } = options.diffText === undefined
+    ? gitChanges(root, options.base)
+    : { changedByFile: parseGitDiffLines(options.diffText), deleted: new Set<string>() };
+  const importRecords = deleted.size && options.packs
+    ? resolveImports(root, [
+        ...map.files.filter((record) => !deleted.has(record.path)),
+        ...[...deleted].map((file) => unsupportedRecord({ path: file, sizeBytes: Number.POSITIVE_INFINITY, mtimeMs: 0 })),
+      ], options.packs).filter((record) => !deleted.has(record.path))
+    : map.files;
+  const deletedImporters = new Map([...deleted].map((file) => [file, new Set<string>()]));
+  if (deleted.size) {
+    for (const record of importRecords) {
+      for (const { target } of record.imports) {
+        if (target) deletedImporters.get(target)?.add(record.path);
+      }
+    }
+  }
+  const deletedFiles = [...deletedImporters].map(([file, importers]) => ({ file, importers: [...importers].sort() }));
   const recordsByPath = new Map(map.files.map((f) => [f.path, f]));
 
   // Map file -> test files that directly import it
@@ -144,7 +195,12 @@ export function diffImpact(
     if (!prev || rankConf(conf) > rankConf(prev)) allTests.set(file, conf);
   };
 
+  for (const { importers } of deletedFiles) {
+    for (const file of importers) if (isTestFile(file)) addTest(file, 'inferred');
+  }
+
   for (const [file, lines] of changedByFile) {
+    if (deleted.has(file)) continue;
     if (isTestFile(file)) {
       addTest(file, 'resolved');
       continue;
@@ -175,16 +231,20 @@ export function diffImpact(
       const tests = new Map<string, { file: string; line?: number; confidence: ImpactConfidence }>();
       let uncertainCount = 0;
 
+      const allowRepoWide = sym.exported && sym.kind !== 'field' && sym.name.length >= 5;
+      const importsThis = (from: string) => recordsByPath.get(from)?.imports.some((imp) => imp.target === file) ?? false;
+
       // 1. Static FlowGraph upstream impact (including tests)
       try {
         const res = impact(map, `${file}#${label}`, { depth, includeTests: true });
         for (const r of res.roots) collectUpstream(r, callers, entrypoints);
         for (const pc of res.possibleCallers ?? []) {
+          if (!allowRepoWide && pc.file !== file && !importsThis(pc.file)) continue;
           uncertainCount++;
           if (isTestFile(pc.file)) {
             tests.set(pc.file, { file: pc.file, line: pc.line, confidence: 'possible' });
             addTest(pc.file, 'possible');
-          } else if (callers.length < 12) {
+          } else {
             callers.push({ label: pc.label, file: pc.file, line: pc.line, confidence: 'possible' });
           }
         }
@@ -197,15 +257,14 @@ export function diffImpact(
       const occs = lookupOccurrences(map, sym.name, { includeTests: true, excludeFile: file, excludeLine: sym.lineStart });
       const callerFiles = new Set(callers.map((c) => `${c.file}:${c.line}`));
       const references: DiffChangedSymbol['references'] = [];
-      const allowRepoWide = sym.exported && sym.kind !== 'field' && sym.name.length >= 5;
+      let omittedReferences = 0;
 
       // Check which referencing files actually import this file (or a barrel) to assign `inferred` vs `possible`
       for (const occ of occs) {
         if (callerFiles.has(`${occ.file}:${occ.line}`)) continue;
-        const refRec = recordsByPath.get(occ.file);
-        const importsThis = refRec?.imports.some((i) => i.target === file || i.own) ?? false;
-        if (!allowRepoWide && occ.file !== file && !importsThis) continue;
-        const conf: ImpactConfidence = occ.file === file ? 'resolved' : importsThis ? 'inferred' : 'possible';
+        const importsFile = importsThis(occ.file);
+        if (!allowRepoWide && occ.file !== file && !importsFile) continue;
+        const conf: ImpactConfidence = importsFile ? 'inferred' : 'possible';
         if (conf === 'possible') uncertainCount++;
         if (isTestFile(occ.file)) {
           const prev = tests.get(occ.file);
@@ -215,6 +274,8 @@ export function diffImpact(
           addTest(occ.file, conf);
         } else if (references.length < 15) {
           references.push({ file: occ.file, line: occ.line, kind: occ.kind, confidence: conf });
+        } else {
+          omittedReferences++;
         }
       }
 
@@ -243,6 +304,8 @@ export function diffImpact(
         changedLines: symLines,
         callers: nonTestCallers.slice(0, 12),
         references,
+        ...(nonTestCallers.length > 12 ? { omittedCallers: nonTestCallers.length - 12 } : {}),
+        ...(omittedReferences ? { omittedReferences } : {}),
         entrypoints: [...entrypoints],
         tests: [...tests.values()],
         uncertainCount,
@@ -259,6 +322,7 @@ export function diffImpact(
     base: options.base ?? 'working-tree',
     changedFiles: [...changedByFile.keys()],
     symbols,
+    ...(deletedFiles.length ? { deletedFiles } : {}),
     affectedTests,
     ...(coverage ? { coverage } : {}),
   };
@@ -269,6 +333,15 @@ export function renderDiffImpact(res: DiffImpactResult): string {
   const lines: string[] = [
     `Atlas impact --diff (${res.base}): ${res.changedFiles.length} changed file(s), ${res.symbols.length} changed symbol(s)`,
   ];
+
+  for (const { file, importers } of res.deletedFiles ?? []) {
+    lines.push(`DELETED  ${file}`);
+    if (!importers.length) lines.push('  IMPORTERS  none traced');
+    for (const importer of importers.slice(0, 20)) lines.push(`  IMPORTER  ${importer}`);
+    if (importers.length > 20) lines.push(`  ... +${importers.length - 20} more importers`);
+  }
+  const explained = new Set([...res.symbols.map((symbol) => symbol.file), ...(res.deletedFiles ?? []).map(({ file }) => file)]);
+  for (const file of res.changedFiles) if (!explained.has(file)) lines.push(`CHANGED  ${file}`);
 
   for (const s of res.symbols) {
     lines.push('');
@@ -281,12 +354,14 @@ export function renderDiffImpact(res: DiffImpactResult): string {
         lines.push(`    [${c.confidence}] ${c.label} (${c.file}:${c.line})${ep}`);
       }
     }
+    if (s.omittedCallers) lines.push(`    ... +${s.omittedCallers} more callers`);
     if (s.references.length) {
       lines.push(`  REFERENCES (${s.references.length})`);
       for (const r of s.references) {
         lines.push(`    [${r.confidence} ${r.kind}] ${r.file}:${r.line}`);
       }
     }
+    if (s.omittedReferences) lines.push(`    ... +${s.omittedReferences} more references`);
     if (!s.callers.length && !s.references.length) {
       lines.push('  CONSUMERS  none found statically (verify dynamic/string callers before deleting)');
     }

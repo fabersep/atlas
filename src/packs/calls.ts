@@ -43,7 +43,7 @@ const COLLECTION_METHODS = new Set([
 ]);
 
 /** Transparent generic wrappers whose first type argument is the real receiver type. */
-const WRAPPER_GENERICS = /^(?:Readonly|Partial|Required|NonNullable|Awaited|Promise|Task|ValueTask|Future|FutureOr|Lazy|Ref|Provider|StateNotifierProvider|NotifierProvider|AsyncValue|Pick|Omit)<(.+)>$/s;
+const WRAPPER_GENERICS = /^(?:Readonly|Partial|Required|NonNullable|Awaited|Pick|Omit)<(.+)>$/s;
 
 function firstGenericArg(inner: string): string {
   let depth = 0;
@@ -64,7 +64,7 @@ export function cleanTypeName(raw: string | undefined): string | undefined {
     .replace(/\s*\|\s*(undefined|null)/g, '')
     .replace(/\?$/, '')
     .trim();
-  // Unwrap up to 3 layers of transparent generic wrappers (e.g. Promise<Readonly<IRepo>>)
+  // Unwrap up to 3 layers of transparent generic wrappers (e.g. Readonly<Partial<IRepo>>)
   for (let i = 0; i < 3; i++) {
     const wrapped = WRAPPER_GENERICS.exec(trimmed);
     if (!wrapped) break;

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import type { CodeMap, FileRecord, Generator, ScanSummary, Topology } from '../model.js';
 import type { LanguagePack } from '../packs/pack.js';
@@ -10,7 +11,6 @@ import {
   attachRefsIndex,
   attachTextIndex,
   buildOrUpdateSidecarIndexes,
-  isTextIndexFresh,
   isTextIndexMetaFresh,
   readRefsIndex,
   readTextIndex,
@@ -18,7 +18,7 @@ import {
   writeTextIndex,
   writeTextIndexMeta,
 } from '../search/textIndex.js';
-import { GENERATOR_VERSION, SCHEMA_VERSION } from '../version.js';
+import { GENERATOR_VERSION, OUTPUT_FILES, SCHEMA_VERSION } from '../version.js';
 import { walkProject, type WalkedFile } from '../walk/walk.js';
 import { dependencyAudit } from './audit.js';
 import { DEFAULT_MAX_DATA_FILE_BYTES, DEFAULT_MAX_FILE_BYTES, packFor, parsedRecord, unsupportedRecord } from './records.js';
@@ -68,19 +68,22 @@ function checkDeadline(options: ScanOptions): void {
 async function recordsOf(options: ScanOptions, files: WalkedFile[], previous: Map<string, FileRecord>) {
   const records: FileRecord[] = [];
   let parsed = 0;
+  let reused = 0;
   for (const file of files) {
     const old = previous.get(file.path);
     const pack = packFor(file.path, options.packs);
     // Another pack (or none) read the file before: its record says nothing about what this pack finds.
-    if (old && old.language === (pack?.id ?? 'other') && old.sizeBytes === file.sizeBytes && old.mtimeMs === file.mtimeMs) records.push(old);
-    else if (!pack) records.push(unsupportedRecord(file));
+    if (old && old.language === (pack?.id ?? 'other') && old.sizeBytes === file.sizeBytes && old.mtimeMs === file.mtimeMs) {
+      records.push(old);
+      reused++;
+    } else if (!pack) records.push(unsupportedRecord(file));
     else {
       checkDeadline(options);
       records.push(await parsedRecord(options.root, file, pack, sizeLimit(options, pack)));
       parsed++;
     }
   }
-  return { records, parsed };
+  return { records, parsed, reused };
 }
 
 function extensionOf(file: string): string {
@@ -111,79 +114,67 @@ function sameLeftOut(a: string[] | undefined, b: string[]): boolean {
   return prev.length === b.length && prev.every((v, i) => v === b[i]);
 }
 
-export async function scan(options: ScanOptions): Promise<ScanResult> {
+function attachSidecars(root: string, out: string, map: CodeMap): void {
+  const rebuild = () => {
+    const { textIndex, refsIndex } = buildOrUpdateSidecarIndexes(root, map.files, readTextIndex(out), readRefsIndex(out));
+    writeTextIndex(out, textIndex, map.generatedAt);
+    writeRefsIndex(out, refsIndex, map.generatedAt);
+    writeTextIndexMeta(out, map);
+    attachTextIndex(map, textIndex);
+    attachRefsIndex(map, refsIndex);
+    return { textIndex, refsIndex };
+  };
+
+  if (isTextIndexMetaFresh(out, map)) {
+    attachLazyTextIndex(map, () => readTextIndex(out, map.generatedAt) ?? rebuild().textIndex);
+    attachLazyRefsIndex(map, () => readRefsIndex(out, map.generatedAt) ?? rebuild().refsIndex);
+  } else {
+    rebuild();
+  }
+}
+
+function sameSpecStates(previous: FileRecord[], current: FileRecord[]): boolean {
+  return current.every((record, i) => record === previous[i] || record.specs?.every(
+    (spec, j) => spec.paths.every((ref, k) => ref.state === previous[i]?.specs?.[j]?.paths[k]?.state),
+  ));
+}
+
+export async function scan(options: ScanOptions, cached?: Pick<ScanResult, 'map' | 'topology'>): Promise<ScanResult> {
   const started = Date.now();
   const root = path.resolve(options.root);
   const out = path.resolve(options.out ?? path.join(root, '.faber-atlas'));
   const { files, leftOut } = walkProject(root, options.exclude);
-  const prevMap = options.full ? undefined : previousCodeMap(out, GENERATOR_VERSION);
+  const prevMap = options.full ? undefined : cached?.map ?? previousCodeMap(out, GENERATOR_VERSION);
   const previous = reusable(prevMap);
-  const { records: raw, parsed } = await recordsOf({ ...options, root }, files, previous);
+  const { records: raw, parsed, reused } = await recordsOf({ ...options, root }, files, previous);
 
-  // True 0-change short-circuit: skip resolveImports, buildTopology, and rewriting all output files when nothing changed.
-  if (!options.full && parsed === 0 && prevMap && files.length === previous.size && sameLeftOut(prevMap.summary.leftOut, leftOut)) {
-    const prevTopo = previousTopology(out, GENERATOR_VERSION);
-    if (prevTopo) {
+  // The file list can stay unchanged while a folder named by a document is created or removed.
+  const withSpecPaths = resolveSpecPaths(root, out, raw, options.exclude);
+  if (prevMap && reused === files.length && files.length === previous.size
+      && sameLeftOut(prevMap.summary.leftOut, leftOut) && sameSpecStates(raw, withSpecPaths)) {
+    const prevTopo = cached?.topology ?? previousTopology(out, GENERATOR_VERSION);
+    const outputsExist = [OUTPUT_FILES.topologyText, OUTPUT_FILES.structure, '.gitignore']
+      .every((file) => fs.existsSync(path.join(out, file)));
+    if (prevTopo?.generatedAt === prevMap.generatedAt && outputsExist) {
       const unchangedMap: CodeMap = {
         ...prevMap,
-        summary: { ...prevMap.summary, parsed: 0, reused: prevMap.files.length, durationMs: Date.now() - started },
+        summary: { ...prevMap.summary, parsed: 0, reused, durationMs: Date.now() - started },
       };
-      if (isTextIndexMetaFresh(out, prevMap)) {
-        // Fast path (<1ms): sidecars match prevMap; load them lazily only when a query actually needs them.
-        attachLazyTextIndex(unchangedMap, () => {
-          const loaded = readTextIndex(out);
-          if (loaded) return loaded;
-          const rebuilt = buildOrUpdateSidecarIndexes(root, prevMap.files, undefined, readRefsIndex(out));
-          writeTextIndex(out, rebuilt.textIndex);
-          writeRefsIndex(out, rebuilt.refsIndex);
-          writeTextIndexMeta(out, prevMap);
-          attachRefsIndex(unchangedMap, rebuilt.refsIndex);
-          return rebuilt.textIndex;
-        });
-        attachLazyRefsIndex(unchangedMap, () => {
-          const loaded = readRefsIndex(out);
-          if (loaded) return loaded;
-          const rebuilt = buildOrUpdateSidecarIndexes(root, prevMap.files, undefined, undefined);
-          writeTextIndex(out, rebuilt.textIndex);
-          writeRefsIndex(out, rebuilt.refsIndex);
-          writeTextIndexMeta(out, prevMap);
-          attachTextIndex(unchangedMap, rebuilt.textIndex);
-          return rebuilt.refsIndex;
-        });
-      } else {
-        // Upgrade / recovery path: verify or build sidecars once, then stamp `search_index.meta.json`.
-        const freshText = isTextIndexFresh(out, prevMap.files);
-        const existingRefs = readRefsIndex(out);
-        if (freshText && existingRefs) {
-          writeTextIndexMeta(out, prevMap);
-          attachTextIndex(unchangedMap, freshText);
-          attachRefsIndex(unchangedMap, existingRefs);
-        } else {
-          const { textIndex, refsIndex } = buildOrUpdateSidecarIndexes(
-            root,
-            prevMap.files,
-            freshText ?? readTextIndex(out),
-            existingRefs,
-          );
-          writeTextIndex(out, textIndex);
-          writeRefsIndex(out, refsIndex);
-          writeTextIndexMeta(out, prevMap);
-          attachTextIndex(unchangedMap, textIndex);
-          attachRefsIndex(unchangedMap, refsIndex);
-        }
-      }
+      attachSidecars(root, out, unchangedMap);
       recordScanMetric(out, unchangedMap.summary, true);
       return { map: unchangedMap, topology: prevTopo, out };
     }
   }
 
   checkDeadline(options);
-  const resolved = resolveSpecPaths(root, out, resolveImports(root, raw, options.packs), options.exclude);
+  const resolved = resolveImports(root, withSpecPaths, options.packs);
   const records = resolved.map((r) => {
     const roles = inferFileRoles(r, r.roles);
     return roles.length ? { ...r, roles } : r;
   });
-  const generator: Generator = { schemaVersion: SCHEMA_VERSION, generatorVersion: GENERATOR_VERSION, generatedAt: new Date().toISOString() };
+  const previousTime = prevMap ? Date.parse(prevMap.generatedAt) : NaN;
+  const generatedAt = new Date(Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime + 1 : 0)).toISOString();
+  const generator: Generator = { schemaVersion: SCHEMA_VERSION, generatorVersion: GENERATOR_VERSION, generatedAt };
   const codeLanguages = new Set(options.packs.filter((p) => p.resolve).map((p) => p.id));
   const topology = buildTopology(records, codeLanguages, generator);
   const map: CodeMap = { ...generator, rootName: path.basename(root), summary: summarize(records, leftOut, parsed, Date.now() - started), files: records, audit: dependencyAudit(records) };
@@ -195,8 +186,8 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
     options.full ? undefined : readTextIndex(out),
     options.full ? undefined : readRefsIndex(out),
   );
-  writeTextIndex(out, textIndex);
-  writeRefsIndex(out, refsIndex);
+  writeTextIndex(out, textIndex, map.generatedAt);
+  writeRefsIndex(out, refsIndex, map.generatedAt);
   writeTextIndexMeta(out, map);
   attachTextIndex(map, textIndex);
   attachRefsIndex(map, refsIndex);

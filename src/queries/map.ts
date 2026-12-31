@@ -121,7 +121,12 @@ export function leftOutLine({ leftOut = [] }: ScanSummary, folder = ''): string 
 
 export function renderMap(map: CodeMap, options: MapOptions = {}): string {
   const zoom: ZoomLevel = options.zoom ?? 2;
-  const folder = (options.folder ?? '').replace(/^\.?\/+|\/+$/g, '');
+  const inputFolder = options.folder ?? '';
+  let start = inputFolder.startsWith('./') ? 2 : 0;
+  let end = inputFolder.length;
+  while (start < end && inputFolder[start] === '/') start++;
+  while (end > start && inputFolder[end - 1] === '/') end--;
+  const folder = inputFolder.slice(start, end);
   const file = map.files.find((f) => f.path === folder);
   if (file) return renderFile(file, options);
   const inFolder = map.files.filter((f) => f.language !== 'other' && (!folder || f.path.startsWith(`${folder}/`)));

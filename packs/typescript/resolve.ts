@@ -30,7 +30,7 @@ interface WorkspacePackage {
   dir: string;
   module?: string;
   main?: string;
-  exports?: Record<string, unknown>;
+  exports?: unknown;
 }
 
 /** What the resolver reads once per scan. */
@@ -54,7 +54,7 @@ function parseWorkspacePackage(manifestPath: string, text: string | undefined): 
       dir: dir === '.' ? '' : dir,
       ...(typeof doc.module === 'string' ? { module: doc.module } : {}),
       ...(typeof doc.main === 'string' ? { main: doc.main } : {}),
-      ...(doc.exports && typeof doc.exports === 'object' && !Array.isArray(doc.exports) ? { exports: doc.exports as Record<string, unknown> } : {}),
+      exports: doc.exports,
     };
   } catch {
     return undefined; // A broken manifest names no package; the scan reports the file itself.
@@ -197,19 +197,26 @@ function resolveWorkspacePackage(spec: string, pkg: WorkspacePackage, project: P
   const subpath = spec === pkg.name ? '.' : `./${spec.slice(pkg.name.length + 1)}`;
   const rawTargets: string[] = [];
 
-  if (pkg.exports) {
-    if (subpath in pkg.exports) {
-      rawTargets.push(...exportTargets(pkg.exports[subpath]));
+  const entries = pkg.exports && typeof pkg.exports === 'object' && !Array.isArray(pkg.exports)
+    ? Object.entries(pkg.exports)
+    : [];
+  const subpaths = entries.filter(([key]) => key.startsWith('.'));
+  if (subpaths.length === 0) {
+    if (subpath === '.') rawTargets.push(...exportTargets(pkg.exports));
+  } else {
+    const exact = subpaths.find(([key]) => key === subpath);
+    if (exact) {
+      rawTargets.push(...exportTargets(exact[1]));
     } else if (subpath !== '.') {
       // Wildcard export pattern (e.g. "./*": "./dist/*.js" or "./*")
-      for (const [pattern, val] of Object.entries(pkg.exports)) {
+      for (const [pattern, val] of subpaths) {
         const star = pattern.indexOf('*');
         if (star < 0) continue;
         const prefix = pattern.slice(0, star);
         const suffix = pattern.slice(star + 1);
         if (subpath.startsWith(prefix) && subpath.endsWith(suffix) && subpath.length >= prefix.length + suffix.length) {
           const mid = subpath.slice(prefix.length, subpath.length - suffix.length);
-          for (const t of exportTargets(val)) rawTargets.push(t.replace('*', mid));
+          for (const t of exportTargets(val)) rawTargets.push(t.replaceAll('*', () => mid));
         }
       }
     }

@@ -64,8 +64,8 @@ function readJson<T extends { schemaVersion?: unknown }>(out: string, name: stri
 
 export function readCodeMap(out: string): CodeMap {
   const map = readJson<CodeMap>(out, OUTPUT_FILES.codeMap);
-  attachLazyTextIndex(map, () => readTextIndex(out));
-  attachLazyRefsIndex(map, () => readRefsIndex(out));
+  attachLazyTextIndex(map, () => readTextIndex(out, map.generatedAt));
+  attachLazyRefsIndex(map, () => readRefsIndex(out, map.generatedAt));
   return map;
 }
 export const readTopology = (out: string): Topology => readJson<Topology>(out, OUTPUT_FILES.topology);

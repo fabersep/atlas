@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,9 +21,10 @@ import { neighborhood } from '../queries/neighborhood.js';
 import { readTarget, renderReadTarget } from '../queries/read.js';
 import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
+import { REFS_INDEX_FILE, TEXT_INDEX_FILE } from '../search/textIndex.js';
 import { briefsText, neighborhoodList, neighborhoodText } from '../text/briefs.js';
 import { estimateTokens } from '../tokens.js';
-import { GENERATOR_VERSION } from '../version.js';
+import { GENERATOR_VERSION, OUTPUT_FILES } from '../version.js';
 
 export { projectRootFrom };
 
@@ -288,36 +288,16 @@ const TOOL_NAMES = new Set<string>(MCP_TOOLS.map((t) => t.name));
 const metricToolName = (name: string): string => (TOOL_NAMES.has(name) ? name : 'unknown');
 
 interface CachedIndex {
-  root: string;
-  out: string;
   map: CodeMap;
   topology: Topology;
-  /** Git HEAD + dirty-file mtime/size stamp when inside a real Git repo; undefined otherwise. */
-  gitStamp?: string;
-  checkedAt: number;
+  stamp: string;
 }
 
-/**
- * Fast O(changed) Git working-tree stamp: HEAD + `git status --porcelain` + `statSync` on ONLY dirty/untracked files.
- * Returns `undefined` when not inside a Git repository (so callers fall back to incremental `scan()`).
- */
-function computeGitStamp(root: string): string | undefined {
-  try {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    const status = execFileSync('git', ['status', '--porcelain', '-uall', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-    if (!status) return `${head}|clean`;
-    const parts = [head];
-    const entries = status.split('\0').filter(Boolean);
-    for (const entry of entries) {
-      const rel = entry.slice(3);
-      if (!rel || rel.startsWith('.faber-atlas/')) continue;
-      const st = fs.statSync(path.join(root, rel), { throwIfNoEntry: false });
-      parts.push(st ? `${entry}:${st.size}:${st.mtimeMs}` : `${entry}:gone`);
-    }
-    return parts.join('|');
-  } catch {
-    return undefined;
-  }
+function outputStamp(out: string): string {
+  return [OUTPUT_FILES.codeMap, OUTPUT_FILES.topology, TEXT_INDEX_FILE, REFS_INDEX_FILE].map((file) => {
+    const stat = fs.statSync(path.join(out, file), { bigint: true, throwIfNoEntry: false });
+    return stat ? `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : '';
+  }).join('|');
 }
 
 export class McpHandler {
@@ -412,37 +392,35 @@ export class McpHandler {
 
   private async loadIndex(root: string, out: string): Promise<{ map: CodeMap; topology: Topology }> {
     const cacheKey = `${root}::${out}`;
-    const cached = this.indexCache.get(cacheKey);
     if (!this.fresh) {
-      if (cached) return { map: cached.map, topology: cached.topology };
+      const stamp = outputStamp(out);
+      const cached = this.indexCache.get(cacheKey);
+      if (cached?.stamp === stamp) return cached;
       const loaded = { map: readCodeMap(out), topology: readTopology(out) };
-      this.indexCache.set(cacheKey, { root, out, ...loaded, checkedAt: Date.now() });
-      return loaded;
-    }
-
-    // Fast path: if cached in RAM and Git working-tree stamp is unchanged (or checked within 200ms), 0 walks & 0 disk I/O!
-    if (cached) {
-      const now = Date.now();
-      if (cached.gitStamp !== undefined) {
-        if (now - cached.checkedAt < 200) return { map: cached.map, topology: cached.topology };
-        const stamp = computeGitStamp(root);
-        if (stamp !== undefined && stamp === cached.gitStamp) {
-          cached.checkedAt = now;
-          return { map: cached.map, topology: cached.topology };
-        }
+      if (loaded.map.generatedAt !== loaded.topology.generatedAt || outputStamp(out) !== stamp) {
+        throw new Error('The Atlas index changed during the read. Retry after the scan finishes.');
       }
+      this.indexCache.set(cacheKey, { ...loaded, stamp });
+      return loaded;
     }
 
-    // Deduplicate concurrent refreshes for the same index so two scans never race on disk writes.
-    const inflight = this.refreshLocks.get(cacheKey);
-    if (inflight) return inflight;
-
-    const refresh = (async () => {
-      const gitStamp = computeGitStamp(root);
-      const loaded = await ensureFreshIndex(root, out);
-      this.indexCache.set(cacheKey, { root, out, ...loaded, gitStamp, checkedAt: Date.now() });
+    // Atlas and Git have different ignore rules. Walk the project before reusing an index,
+    // and serialize refreshes so a request cannot reuse a walk started before the request.
+    let inflight = this.refreshLocks.get(cacheKey);
+    while (inflight) {
+      try { await inflight; } catch { /* The previous request reports its own failure. */ }
+      inflight = this.refreshLocks.get(cacheKey);
+    }
+    const stamp = outputStamp(out);
+    const cached = this.indexCache.get(cacheKey);
+    const previous = cached?.stamp === stamp ? cached : undefined;
+    const refresh = scan({ root, out, packs: PACKS }, previous).then(({ map, topology }) => {
+      const currentStamp = outputStamp(out);
+      if (previous && currentStamp === stamp) return previous;
+      const loaded = { map, topology, stamp: currentStamp };
+      this.indexCache.set(cacheKey, loaded);
       return loaded;
-    })();
+    });
     this.refreshLocks.set(cacheKey, refresh);
     try {
       return await refresh;
@@ -537,7 +515,9 @@ export class McpHandler {
           const rawDepth = asNumber(args.depth);
           const depth = rawDepth === undefined ? undefined : Math.max(1, Math.min(Math.trunc(rawDepth), 10));
           if (args.diff === true) {
+            if (args.base !== undefined && typeof args.base !== 'string') throw new Error('base must be a Git ref string.');
             const result = diffImpact(map, root, {
+              packs: PACKS,
               base: typeof args.base === 'string' ? args.base : undefined,
               depth,
             });

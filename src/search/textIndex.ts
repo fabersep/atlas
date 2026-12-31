@@ -10,16 +10,16 @@ import { parseSearchQuery, splitCodeTokens, stemWord, termFrequencies } from './
  * Incremental, zero-dependency, cAST-style Pre-Inverted BM25F + Reference Sidecar Indexes (v2).
  *
  * Stored alongside `ast_code_map.json` in `.faber-atlas/`:
- * - `search_index.json` (v4): compact pre-inverted BM25F postings (`term -> [chunkIdx, packedTF, ...]`)
+ * - `search_index.json` (v5): compact pre-inverted BM25F postings (`term -> [chunkIdx, packedTF, ...]`)
  *   so cold `search()`/`investigate()` loads in ~390 ms with 0 ms compile on 34k-file monorepos.
- * - `refs_index.json` (v1): compact inverted identifier/type/JSX/test occurrences (`name -> [fileIdx, line, kindCode, ...]`)
+ * - `refs_index.json` (v2): compact inverted identifier/type/JSX/test occurrences (`name -> [fileIdx, line, kindCode, ...]`)
  *   so `impact(..., includeTests: true)` never loads or compiles full-text search data.
  * - `search_index.meta.json`: <200-byte stamp tying sidecars to `ast_code_map.json` in <1 ms.
  */
 
-export const TEXT_INDEX_VERSION = 4;
+export const TEXT_INDEX_VERSION = 5;
 export const TEXT_INDEX_FILE = 'search_index.json';
-export const REFS_INDEX_VERSION = 1;
+export const REFS_INDEX_VERSION = 2;
 export const REFS_INDEX_FILE = 'refs_index.json';
 export const TEXT_INDEX_META_FILE = 'search_index.meta.json';
 
@@ -31,7 +31,6 @@ const MAX_CODE_TEXT_BYTES = 250_000;
 const MAX_DATA_TEXT_BYTES = 400_000;
 const MAX_TOKENS_PER_CHUNK = 1200;
 const MAX_LITERALS_PER_CHUNK = 24;
-const MAX_REFS_PER_FILE = 400;
 
 /** Public chunk metadata returned by `queryTextIndex`. */
 export interface TextChunk {
@@ -55,11 +54,11 @@ export interface SymbolOccurrence {
   kind: 'call' | 'jsx' | 'type' | 'ref';
 }
 
-/** Compact per-file freshness tuple in `search_index.json` v4: `[path, sizeBytes, mtimeMs]`. */
+/** Compact per-file freshness tuple in `search_index.json` v5: `[path, sizeBytes, mtimeMs]`. */
 export type CompactFileMeta = [path: string, sizeBytes: number, mtimeMs: number];
 
 /**
- * Compact chunk row in `search_index.json` v4 (avoids repeating 15 JSON keys across 200k+ chunks):
+ * Compact chunk row in `search_index.json` v5 (avoids repeating 15 JSON keys across 200k+ chunks):
  * `[fileIdx, label, kind, lineStart, lineEnd, signature, literals|0, entrypoints|0, roles|0, throws|0, lenN, lenM, lenP, lenS, lenB]`.
  */
 export type CompactChunk = [
@@ -80,10 +79,11 @@ export type CompactChunk = [
   number,
 ];
 
-/** Pre-inverted, zero-compile BM25F sidecar (`search_index.json` v4). */
+/** Pre-inverted, zero-compile BM25F sidecar (`search_index.json` v5). */
 export interface TextIndex {
   version: number;
   generatorVersion: string;
+  mapGeneratedAt?: string;
   files: CompactFileMeta[];
   chunks: CompactChunk[];
   /** Average field lengths: `[avgName, avgMeta, avgPath, avgSig, avgBody]`. */
@@ -96,6 +96,7 @@ export interface TextIndex {
 export interface RefsIndex {
   version: number;
   generatorVersion: string;
+  mapGeneratedAt?: string;
   files: string[];
   /** Packed triples per symbol name: `[fileIdx, line, kindCode, ...]`. */
   byName: Record<string, number[]>;
@@ -114,6 +115,7 @@ export interface TextIndexMeta {
 interface QueryAux {
   fileIsTest: Uint8Array;
   fileLower: string[];
+  filenameOnly: number[];
   postingKeys?: string[];
 }
 
@@ -182,7 +184,7 @@ function writeAtomicCompact(file: string, content: string): void {
   }
 }
 
-export function readTextIndex(out: string): TextIndex | undefined {
+export function readTextIndex(out: string, mapGeneratedAt?: string): TextIndex | undefined {
   const file = path.join(out, TEXT_INDEX_FILE);
   if (!fs.existsSync(file)) return undefined;
   try {
@@ -190,6 +192,7 @@ export function readTextIndex(out: string): TextIndex | undefined {
     if (
       doc?.version !== TEXT_INDEX_VERSION
       || doc.generatorVersion !== GENERATOR_VERSION
+      || (mapGeneratedAt !== undefined && doc.mapGeneratedAt !== mapGeneratedAt)
       || !Array.isArray(doc.files)
       || !Array.isArray(doc.chunks)
       || !Array.isArray(doc.avg)
@@ -205,12 +208,12 @@ export function readTextIndex(out: string): TextIndex | undefined {
   }
 }
 
-export function writeTextIndex(out: string, index: TextIndex): void {
+export function writeTextIndex(out: string, index: TextIndex, mapGeneratedAt: string): void {
   fs.mkdirSync(out, { recursive: true });
-  writeAtomicCompact(path.join(out, TEXT_INDEX_FILE), JSON.stringify(index));
+  writeAtomicCompact(path.join(out, TEXT_INDEX_FILE), JSON.stringify({ ...index, mapGeneratedAt }));
 }
 
-export function readRefsIndex(out: string): RefsIndex | undefined {
+export function readRefsIndex(out: string, mapGeneratedAt?: string): RefsIndex | undefined {
   const file = path.join(out, REFS_INDEX_FILE);
   if (!fs.existsSync(file)) return undefined;
   try {
@@ -218,6 +221,7 @@ export function readRefsIndex(out: string): RefsIndex | undefined {
     if (
       doc?.version !== REFS_INDEX_VERSION
       || doc.generatorVersion !== GENERATOR_VERSION
+      || (mapGeneratedAt !== undefined && doc.mapGeneratedAt !== mapGeneratedAt)
       || !Array.isArray(doc.files)
       || !doc.byName
       || typeof doc.byName !== 'object'
@@ -230,9 +234,9 @@ export function readRefsIndex(out: string): RefsIndex | undefined {
   }
 }
 
-export function writeRefsIndex(out: string, refs: RefsIndex): void {
+export function writeRefsIndex(out: string, refs: RefsIndex, mapGeneratedAt: string): void {
   fs.mkdirSync(out, { recursive: true });
-  writeAtomicCompact(path.join(out, REFS_INDEX_FILE), JSON.stringify(refs));
+  writeAtomicCompact(path.join(out, REFS_INDEX_FILE), JSON.stringify({ ...refs, mapGeneratedAt }));
 }
 
 export function writeTextIndexMeta(out: string, map: Pick<CodeMap, 'generatedAt' | 'files'>): void {
@@ -265,18 +269,6 @@ export function isTextIndexMetaFresh(out: string, map: Pick<CodeMap, 'generatedA
   } catch {
     return false;
   }
-}
-
-/** Checks whether the on-disk text index already matches every walked file's size and mtime. */
-export function isTextIndexFresh(out: string, records: FileRecord[]): TextIndex | undefined {
-  const existing = readTextIndex(out);
-  if (!existing || existing.files.length !== records.length) return undefined;
-  const byPath = new Map(existing.files.map((f) => [f[0], f]));
-  for (const r of records) {
-    const e = byPath.get(r.path);
-    if (!e || e[1] !== r.sizeBytes || e[2] !== r.mtimeMs) return undefined;
-  }
-  return existing;
 }
 
 /** Packs 5 field term frequencies into a single 24-bit positive V8 SMI. */
@@ -335,7 +327,6 @@ function extractOccurrences(content: string, language: string): SymbolOccurrence
   const seen = new Set<string>();
   const out: SymbolOccurrence[] = [];
   const push = (name: string, line: number, kind: SymbolOccurrence['kind']) => {
-    if (out.length >= MAX_REFS_PER_FILE) return;
     if (name.length < 3 || REF_KEYWORDS.has(name)) return;
     const key = `${name}:${line}:${kind}`;
     if (seen.has(key)) return;
@@ -384,7 +375,7 @@ function flattenSymbols(symbols: SymbolNode[], owner?: string): Array<{ sym: Sym
   return out;
 }
 
-const EXTRA_TEXT_EXTS = new Set(['.arb', '.toml', '.ini', '.graphql', '.gql', '.proto', '.sql', '.prisma', '.env']);
+const EXTRA_TEXT_EXTS = new Set(['.arb', '.toml', '.ini', '.graphql', '.gql', '.proto', '.sql', '.prisma']);
 
 function shouldReadText(record: FileRecord): boolean {
   if (record.skipped || record.document) return false;
@@ -427,6 +418,7 @@ function extractFileChunksAndRefs(
   const lenPath = sumValues(pathTerms);
   const lines = content ? content.split(/\r?\n/) : [];
   const flat = flattenSymbols(record.symbols);
+  const emptyTerms: Record<string, number> = Object.create(null);
   const outChunks: RawChunk[] = [];
   const covered = new Uint8Array(lines.length + 1);
 
@@ -515,9 +507,9 @@ function extractFileChunksAndRefs(
       sym.lineEnd,
       sym.signature,
       termFrequencies(label, { dropStopWords: false }),
-      metaParts.length ? termFrequencies(metaParts.join(' '), { dropStopWords: true }) : {},
+      metaParts.length ? termFrequencies(metaParts.join(' '), { dropStopWords: true }) : emptyTerms,
       termFrequencies(`${sym.signature} ${sym.type ?? ''}`, { dropStopWords: true }),
-      slice ? termFrequencies(slice, { dropStopWords: true, maxTokens: MAX_TOKENS_PER_CHUNK }) : {},
+      slice ? termFrequencies(slice, { dropStopWords: true, maxTokens: MAX_TOKENS_PER_CHUNK }) : emptyTerms,
       slice ? extractLiterals(slice) : [],
       sym.entrypoints,
       record.roles,
@@ -542,7 +534,7 @@ function extractFileChunksAndRefs(
       uncovered.push(...lines);
     }
     const text = uncovered.join('\n');
-    const bodyTf = text ? termFrequencies(text, { dropStopWords: true, maxTokens: MAX_TOKENS_PER_CHUNK }) : {};
+    const bodyTf = text ? termFrequencies(text, { dropStopWords: true, maxTokens: MAX_TOKENS_PER_CHUNK }) : emptyTerms;
     if (Object.keys(bodyTf).length > 0 || flat.length === 0) {
       const base = path.posix.basename(record.path);
       pushChunk(
@@ -552,8 +544,8 @@ function extractFileChunksAndRefs(
         Math.min(lines.length, lastUncovered || lines.length),
         record.roles?.length ? `[${record.roles.join(', ')}]` : '(file)',
         termFrequencies(base, { dropStopWords: false }),
-        record.roles?.length ? termFrequencies(record.roles.join(' '), { dropStopWords: true }) : {},
-        {},
+        record.roles?.length ? termFrequencies(record.roles.join(' '), { dropStopWords: true }) : emptyTerms,
+        emptyTerms,
         bodyTf,
         text ? extractLiterals(text) : [],
         undefined,
@@ -567,8 +559,8 @@ function extractFileChunksAndRefs(
 }
 
 /**
- * Incrementally builds or updates both `search_index.json` (v4 pre-inverted BM25F)
- * and `refs_index.json` (v1 compact inverted occurrences) in a single pass, reading changed files at most once.
+ * Incrementally builds or updates both `search_index.json` (v5 pre-inverted BM25F)
+ * and `refs_index.json` (v2 compact inverted occurrences) in a single pass, reading changed files at most once.
  */
 export function buildOrUpdateSidecarIndexes(
   root: string,
@@ -576,6 +568,7 @@ export function buildOrUpdateSidecarIndexes(
   previousText: TextIndex | undefined,
   previousRefs: RefsIndex | undefined,
 ): { textIndex: TextIndex; refsIndex: RefsIndex } {
+  if (previousRefs?.mapGeneratedAt !== previousText?.mapGeneratedAt) previousRefs = undefined;
   const prevFileByPath = new Map<string, { idx: number; sizeBytes: number; mtimeMs: number }>();
   if (previousText) {
     for (let i = 0; i < previousText.files.length; i++) {
@@ -591,7 +584,7 @@ export function buildOrUpdateSidecarIndexes(
   const refFiles: string[] = [];
   const refFileIndex = new Map<string, number>();
   const unchangedRefPaths = new Set<string>();
-  const newFileRefs: Array<{ fileIdx: number; refs: SymbolOccurrence[] }> = [];
+  const byName: Record<string, number[]> = Object.create(null);
   const pendingNewChunks: RawChunk[] = [];
 
   const ensureRefFileIdx = (filePath: string): number => {
@@ -621,7 +614,11 @@ export function buildOrUpdateSidecarIndexes(
         for (const ch of extracted.chunks) pendingNewChunks.push(ch);
       }
       if (!reuseRefs && extracted.refs?.length) {
-        newFileRefs.push({ fileIdx: ensureRefFileIdx(record.path), refs: extracted.refs });
+        const fileIdx = ensureRefFileIdx(record.path);
+        for (const occurrence of extracted.refs) {
+          const postings = byName[occurrence.name] ??= [];
+          postings.push(fileIdx, occurrence.line, KIND_TO_CODE[occurrence.kind]);
+        }
       }
     }
   }
@@ -700,7 +697,6 @@ export function buildOrUpdateSidecarIndexes(
   ];
 
   // Assemble compact inverted RefsIndex.
-  const byName: Record<string, number[]> = Object.create(null);
   if (previousRefs) {
     const oldToNewRefFile = new Int32Array(previousRefs.files.length);
     oldToNewRefFile.fill(-1);
@@ -711,7 +707,7 @@ export function buildOrUpdateSidecarIndexes(
     for (const name of Object.keys(previousRefs.byName)) {
       const src = previousRefs.byName[name];
       if (!Array.isArray(src)) continue;
-      let dst: number[] | undefined;
+      let dst = byName[name];
       for (let i = 0; i + 2 < src.length; i += 3) {
         const mapped = oldToNewRefFile[src[i]];
         if (mapped === undefined || mapped < 0) continue;
@@ -721,17 +717,6 @@ export function buildOrUpdateSidecarIndexes(
         }
         dst.push(mapped, src[i + 1], src[i + 2]);
       }
-    }
-  }
-
-  for (const { fileIdx, refs } of newFileRefs) {
-    for (const r of refs) {
-      let arr = byName[r.name];
-      if (!arr) {
-        arr = [];
-        byName[r.name] = arr;
-      }
-      arr.push(fileIdx, r.line, KIND_TO_CODE[r.kind]);
     }
   }
 
@@ -761,7 +746,13 @@ function getQueryAux(index: TextIndex): QueryAux {
     fileIsTest[i] = isTestFile(p) ? 1 : 0;
     fileLower[i] = p.toLowerCase();
   }
-  const aux: QueryAux = { fileIsTest, fileLower };
+  const hasChunk = new Uint8Array(F);
+  for (const chunk of index.chunks) hasChunk[chunk[0]] = 1;
+  const filenameOnly: number[] = [];
+  for (let i = 0; i < F; i++) {
+    if (!hasChunk[i] && !fileLower[i].endsWith('.md')) filenameOnly.push(i);
+  }
+  const aux: QueryAux = { fileIsTest, fileLower, filenameOnly };
   auxByIndex.set(index, aux);
   return aux;
 }
@@ -810,7 +801,7 @@ function materializeChunk(index: TextIndex, row: CompactChunk): TextChunk {
 }
 
 /**
- * Executes a fast multi-field BM25 + exact-compound-identifier hybrid query directly over the pre-inverted v4 index.
+ * Executes a fast multi-field BM25 + exact-compound-identifier hybrid query directly over the pre-inverted v5 index.
  * Zero compilation step, zero-DF terms excluded cleanly, superlinear multi-term coordination so full-coverage
  * matches outrank partial symbol-name hits.
  */
@@ -818,12 +809,11 @@ export function queryTextIndex(
   index: TextIndex,
   query: string,
   options: { folder?: (file: string) => boolean; includeTests?: boolean; limit?: number } = {},
-): TextHit[] {
+): { hits: TextHit[]; totalMatches: number } {
   const parsed = parseSearchQuery(query);
-  if (!parsed.rawLower && parsed.terms.length === 0) return [];
+  if (!parsed.rawLower && parsed.terms.length === 0) return { hits: [], totalMatches: 0 };
 
   const N = index.chunks.length;
-  if (N === 0) return [];
 
   const aux = getQueryAux(index);
   const includeTests = options.includeTests === true;
@@ -1020,13 +1010,35 @@ export function queryTextIndex(
   });
 
   const cap = options.limit ?? 60;
-  const top = scored.slice(0, cap);
-  return top.map((item) => ({
+  const hits = scored.slice(0, cap).map((item) => ({
     score: item.score,
     chunk: materializeChunk(index, index.chunks[item.idx]),
     matchedTerms: item.matched,
     totalActiveTerms: totalActive,
   }));
+
+  // Files without content chunks are discoverable by name without changing the
+  // content corpus's term frequencies or length normalization.
+  let totalMatches = scored.length;
+  const needle = parsed.rawLower.replaceAll('\\', '/');
+  if (needle) {
+    for (const idx of aux.filenameOnly) {
+      const lower = aux.fileLower[idx];
+      const name = path.posix.basename(lower);
+      const stem = path.posix.basename(name, path.posix.extname(name));
+      if (needle !== lower && needle !== name && needle !== stem) continue;
+      const file = index.files[idx][0];
+      if ((!includeTests && aux.fileIsTest[idx]) || (folderOk && !folderOk(file))) continue;
+      totalMatches++;
+      if (hits.length < cap) hits.push({
+        score: 22,
+        chunk: { file, label: file, kind: 'file', lineStart: 1, lineEnd: 1, signature: '(file)' },
+        matchedTerms: 1,
+        totalActiveTerms: 1,
+      });
+    }
+  }
+  return { hits, totalMatches };
 }
 
 /** Looks up persisted identifier/call/JSX/type occurrences across the repo for high-recall impact analysis. */
@@ -1051,7 +1063,9 @@ export function lookupOccurrences(
     const kind = CODE_TO_KIND[packed[i + 2]] ?? 'ref';
     out.push({ file, line, kind });
   }
-  return out;
+  return out.sort((a, b) => (
+    (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || a.line - b.line || KIND_TO_CODE[a.kind] - KIND_TO_CODE[b.kind]
+  ));
 }
 
 /** Helper to find the best matching line inside a file for an excerpt when a `file`-kind hit is read. */

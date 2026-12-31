@@ -32,7 +32,7 @@ function importedNames(root: Node): Map<string, ImportedName> {
           if (item?.type !== 'import_specifier') continue;
           const orig = item.childForFieldName('name')?.text;
           const alias = item.childForFieldName('alias')?.text;
-          if (orig) names.set(alias ?? orig, { specifier, ...(alias ? { originalName: orig } : {}), isNamespace: false });
+          if (orig) names.set(alias ?? orig, { specifier, ...(alias && orig !== 'default' ? { originalName: orig } : {}), isNamespace: false });
         }
       }
     }

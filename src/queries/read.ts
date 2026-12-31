@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CodeMap, FileRecord, SymbolNode } from '../model.js';
+import { isTestFile } from './map.js';
 import { estimateTokens } from '../tokens.js';
 
 /**
@@ -71,16 +72,18 @@ function findLeadingDocStart(lines: string[], start: number, maxLookback: number
   return docStart;
 }
 
-function formatSlice(lines: string[], start: number, end: number, maxLines: number): { lineStart: number; lineEnd: number; truncated: boolean; code: string } {
-  const clampedStart = Math.max(1, start);
+function formatSlice(lines: string[], start: number, end: number, maxLines: number, anchor = start): { lineStart: number; lineEnd: number; truncated: boolean; code: string } {
+  const originalStart = Math.max(1, start);
+  const clampedStart = Math.max(originalStart, anchor - maxLines + 1);
   const clampedEnd = Math.min(lines.length, Math.max(clampedStart, end));
   const actualEnd = clampedEnd - clampedStart + 1 > maxLines ? clampedStart + maxLines - 1 : clampedEnd;
-  const truncated = actualEnd < clampedEnd;
+  const truncated = clampedStart > originalStart || actualEnd < clampedEnd;
   const out: string[] = [];
+  if (clampedStart > originalStart) out.push(`... (lines ${originalStart}-${clampedStart - 1} omitted)`);
   for (let ln = clampedStart; ln <= actualEnd; ln++) {
     out.push(`${ln}: ${lines[ln - 1] ?? ''}`);
   }
-  if (truncated) out.push(`... (${clampedEnd - actualEnd} more lines; lines ${actualEnd + 1}-${clampedEnd})`);
+  if (actualEnd < clampedEnd) out.push(`... (${clampedEnd - actualEnd} more lines; lines ${actualEnd + 1}-${clampedEnd})`);
   return { lineStart: clampedStart, lineEnd: actualEnd, truncated, code: out.join('\n') };
 }
 
@@ -134,6 +137,8 @@ export function readTarget(map: CodeMap, root: string, rawTarget: string, option
     if (!record) throw new Error(`File not in code map: ${filePath}`);
     const lines = readSafeLines(root, record.path);
 
+    if (lineNo < 1) throw new Error('Line numbers start at 1.');
+    if (lineNo > lines.length) throw new Error(`Line ${lineNo} is past the end of ${record.path}.`);
     if (explicitEnd && explicitEnd >= lineNo) {
       const slice = formatSlice(lines, lineNo, explicitEnd, maxLines);
       return {
@@ -154,7 +159,7 @@ export function readTarget(map: CodeMap, root: string, rawTarget: string, option
     if (enclosing.length > 0) {
       const best = enclosing[0];
       const start = findLeadingDocStart(lines, best.sym.lineStart, docLines);
-      const slice = formatSlice(lines, start, best.sym.lineEnd, maxLines);
+      const slice = formatSlice(lines, start, best.sym.lineEnd, maxLines, lineNo);
       return {
         target,
         file: record.path,
@@ -166,7 +171,7 @@ export function readTarget(map: CodeMap, root: string, rawTarget: string, option
     }
 
     // Line is outside any declaration (top-level code/imports): return a ±20-line window
-    const slice = formatSlice(lines, Math.max(1, lineNo - 15), Math.min(lines.length, lineNo + 25), maxLines);
+    const slice = formatSlice(lines, Math.max(1, lineNo - Math.min(15, maxLines - 1)), Math.min(lines.length, lineNo + 25), maxLines);
     return {
       target,
       file: record.path,
@@ -226,7 +231,8 @@ export function readTarget(map: CodeMap, root: string, rawTarget: string, option
       const bExact = b.label === cleanSym ? 0 : 1;
       if (aExact !== bExact) return aExact - bExact;
       if (a.sym.exported !== b.sym.exported) return a.sym.exported ? -1 : 1;
-      return a.record.path.localeCompare(b.record.path) || a.sym.lineStart - b.sym.lineStart;
+      return Number(isTestFile(a.record.path)) - Number(isTestFile(b.record.path))
+        || a.record.path.localeCompare(b.record.path) || a.sym.lineStart - b.sym.lineStart;
     });
   }
 

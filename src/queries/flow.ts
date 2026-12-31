@@ -700,19 +700,20 @@ class FlowGraph {
   /** Matches a user-supplied symbol query (`Class.method`, `file#Class.method`, `event:X`, `job:X`, `Class`, `fn`). */
   resolveQuery(raw: string): string[] {
     const q = raw.trim();
+    const ids = (entries: Array<{ id: string }>) => [...new Set(entries.map(({ id }) => id))];
     if (q.startsWith('event:')) {
       const key = `event:${normKey(q.slice('event:'.length))}`;
       this.ensureVirtualKeyResolved(key);
       if (this.virtuals.has(key)) return [key];
       const handlers = this.eventHandlers.get(normKey(q.slice('event:'.length)));
-      if (handlers?.length) return handlers.map((h) => h.id);
+      if (handlers?.length) return ids(handlers);
     }
     if (q.startsWith('job:')) {
       const key = `job:${normKey(q.slice('job:'.length))}`;
       this.ensureVirtualKeyResolved(key);
       if (this.virtuals.has(key)) return [key];
       const handlers = this.jobHandlers.get(normKey(q.slice('job:'.length)));
-      if (handlers?.length) return handlers.map((h) => h.id);
+      if (handlers?.length) return ids(handlers);
     }
 
     // Exact id: `path#Symbol` or `path:Symbol`
@@ -721,7 +722,7 @@ class FlowGraph {
 
     // Exact `Class.method` or `functionName`
     const exactLabel = this.callablesByLabel.get(q);
-    if (exactLabel?.length) return exactLabel.map((c) => c.id);
+    if (exactLabel?.length) return ids(exactLabel);
 
     // Ends with `#Class.method` or `/file.ts#Class.method`
     if (normalizedId) {
@@ -731,10 +732,10 @@ class FlowGraph {
 
     // Match by class name or bare method name
     const byClass = (this.callablesByOwner.get(q) ?? []).filter((c) => c.symbol.visibility !== 'private');
-    if (byClass.length) return byClass.map((c) => c.id);
+    if (byClass.length) return ids(byClass);
 
     const byMethod = this.callablesByName.get(q);
-    if (byMethod?.length) return byMethod.map((c) => c.id);
+    if (byMethod?.length) return ids(byMethod);
 
     throw new UnknownSymbolError(`Symbol not found in code map: ${raw}`);
   }
