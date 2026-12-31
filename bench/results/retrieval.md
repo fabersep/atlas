@@ -38,3 +38,16 @@ Does Atlas itself find the files of the answer keys? No model is involved. Metho
 **What fell:** the short query of `e-wait-multi-main` (first key file from place 3 to 7) and the `plain` form on n8n, whose only find had been in place 3 below two migrations.
 
 **Limit:** Atlas matches words, not meaning. A question without any word of the code finds nothing useful; the tool description now asks the assistant for 2 to 6 words the code probably uses.
+
+### 2026-12-31 review fixes
+
+Suite 2.0, Atlas `8480e53` (package version `0.4.4`), fresh indexes on the pinned project commits. Both projects matched the previous result on every FR-10 metric. No `short` or `prompt` query lost a key file or fell out of the top five.
+
+| Project | Form | Top 5 | MRR | Key files | In `investigate` |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| n8n | short | 9 / 10 | 0.80 | 21/26 | 10 |
+| n8n | prompt | 9 / 10 | 0.67 | 17/26 | 9 |
+| n8n | plain | 1 / 4 | 0.05 | 1/13 | 1 |
+| Immich | short | 10 / 10 | 0.85 | 17/22 | 10 |
+| Immich | prompt | 8 / 10 | 0.76 | 15/22 | 9 |
+| Immich | plain | 0 / 4 | 0.00 | 0/10 | 0 |
