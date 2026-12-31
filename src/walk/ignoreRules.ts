@@ -57,7 +57,14 @@ export class IgnoreRules {
   private readonly toolFolders = new Set<string>();
 
   constructor(private readonly root: string, excludedPaths: string[] = []) {
-    this.excluded = excludedPaths.map((p) => p.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '')).filter(Boolean);
+    this.excluded = excludedPaths.map((p) => {
+      const normalized = p.replaceAll('\\', '/');
+      let start = normalized.startsWith('./') ? 2 : 0;
+      let end = normalized.length;
+      while (start < end && normalized[start] === '/') start++;
+      while (end > start && normalized[end - 1] === '/') end--;
+      return normalized.slice(start, end);
+    }).filter(Boolean);
     for (const dir of ancestors(root)) this.addIgnoreFiles(dir);
     this.addFolder(root);
   }
