@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CodeMap, FileRecord, Topology } from './model.js';
 import { renderMap } from './queries/map.js';
+import { attachLazyRefsIndex, attachLazyTextIndex, readRefsIndex, readTextIndex } from './search/textIndex.js';
 import { renderStructure } from './text/structure.js';
 import { OUTPUT_FILES, SCHEMA_VERSION, SELF_IGNORE } from './version.js';
 
@@ -61,8 +62,26 @@ function readJson<T extends { schemaVersion?: unknown }>(out: string, name: stri
   return doc;
 }
 
-export const readCodeMap = (out: string): CodeMap => readJson<CodeMap>(out, OUTPUT_FILES.codeMap);
+export function readCodeMap(out: string): CodeMap {
+  const map = readJson<CodeMap>(out, OUTPUT_FILES.codeMap);
+  attachLazyTextIndex(map, () => readTextIndex(out, map.generatedAt));
+  attachLazyRefsIndex(map, () => readRefsIndex(out, map.generatedAt));
+  return map;
+}
 export const readTopology = (out: string): Topology => readJson<Topology>(out, OUTPUT_FILES.topology);
+
+/** The previous topology for a 0-change short-circuit; none when absent, damaged, or from another version. */
+export function previousTopology(out: string, generatorVersion: string): Topology | undefined {
+  const file = path.join(out, OUTPUT_FILES.topology);
+  if (!fs.existsSync(file)) return undefined;
+  try {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as Topology;
+    if (doc?.schemaVersion !== SCHEMA_VERSION || doc.generatorVersion !== generatorVersion) return undefined;
+    return Array.isArray(doc.nodes) && Array.isArray(doc.edges) ? doc : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const isList = (value: unknown, isEntry: (entry: any) => boolean): boolean => value === undefined || (Array.isArray(value) && value.every((e) => e && isEntry(e)));
 const isLine = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 1;

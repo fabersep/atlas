@@ -16,7 +16,7 @@ const TOOL_DIRS: Array<{ marker: RegExp; dirs: string[] }> = [
 ];
 
 /** Files that hold secrets: never read, never listed (dot files such as `.env` are left out already). */
-const SECRET_FILES = ignore().add(['*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa', 'id_rsa.*', 'id_ed25519', 'id_ed25519.*', 'credentials.json', 'secrets.json', '*serviceAccountKey*.json']);
+const SECRET_FILES = ignore().add(['*.env', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa', 'id_rsa.*', 'id_ed25519', 'id_ed25519.*', 'credentials.json', 'secrets.json', '*serviceAccountKey*.json']);
 
 interface Anchored {
   /** For a folder inside the scan: its path relative to the scan root. Empty for the root and the folders above it. */
@@ -57,7 +57,14 @@ export class IgnoreRules {
   private readonly toolFolders = new Set<string>();
 
   constructor(private readonly root: string, excludedPaths: string[] = []) {
-    this.excluded = excludedPaths.map((p) => p.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '')).filter(Boolean);
+    this.excluded = excludedPaths.map((p) => {
+      const normalized = p.replaceAll('\\', '/');
+      let start = normalized.startsWith('./') ? 2 : 0;
+      let end = normalized.length;
+      while (start < end && normalized[start] === '/') start++;
+      while (end > start && normalized[end - 1] === '/') end--;
+      return normalized.slice(start, end);
+    }).filter(Boolean);
     for (const dir of ancestors(root)) this.addIgnoreFiles(dir);
     this.addFolder(root);
   }

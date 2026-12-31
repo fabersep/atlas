@@ -179,7 +179,7 @@ export function renderClaudeRulesBlock(options: { scout?: boolean } = {}): strin
   // Suite 1.0 on n8n (2026-11-29): with this sentence placed after the tool list, the main model delegated in 0 of 6
   // runs that expected it; placing routing first and trusting Scout's verified pointers avoids both misses and re-greps.
   const scoutParagraph = [
-    '**Route first, before any tool call of your own.** For multi-file trace/flow questions (how X works across layers, what happens when Y, a vague bug report) or open-ended, multi-file, cross-layer exploration with unknown entry points — including discovery before implementing or fixing a multi-file task — delegate code discovery to the `atlas-scout` agent first, passing the task or question, then work directly from its report (its `file:line` pointers are already verified; only full-`Read` files you are about to edit, or read narrow line ranges if the Scout flagged an unverified gap). Skip the Scout for a named file or single symbol, exact literal text, a local edit, or context already loaded. When the user names a symbol and asks what changing it breaks, call `impact` on that symbol yourself before any Grep (load it with ToolSearch, query "faber-atlas").',
+    '**Route first, before any tool call of your own.** For multi-file trace/flow questions or open-ended, multi-file, cross-layer exploration with unknown entry points — including discovery before implementing or fixing a multi-file task — delegate code discovery to the `atlas-scout` agent first, then work from its report (its `file:line` pointers are already verified). Skip the Scout for a named file or single symbol, exact literal text, a local edit, or context already loaded. For "what breaks if I change <symbol>", call `impact` on that symbol yourself before any Grep (ToolSearch: "faber-atlas").',
     '',
   ];
   return [
@@ -187,7 +187,7 @@ export function renderClaudeRulesBlock(options: { scout?: boolean } = {}): strin
     '## Code Navigation (FaberSEP Atlas)',
     '',
     ...(options.scout === false ? [] : scoutParagraph),
-    'To find or understand code in a project, call `faber-atlas` MCP tools before Grep, Glob, or Read (load them with ToolSearch, query "faber-atlas", if not loaded yet): `investigate(query)` for a one-call context pack (search hits + flow/impact chains + budgeted excerpts + related tests), `search(query)` to locate symbols/files/routes/events/jobs, `map` (zoom 0, then zoom 1 on a folder) for layout, `flow` / `impact` for call chains, and `brief` / `neighborhood` for signatures. Reserve full-file `Read` strictly for files you are going to edit; use `brief`, `neighborhood`, or bounded line ranges (`offset`/`limit`) during discovery. Use Grep/Glob only for exact literal text or when Atlas has no answer.',
+    'On repos with >=25 code files, use `faber-atlas` MCP before Grep/Glob/Read (ToolSearch "faber-atlas" if needed): `investigate(query)` 1-call context, `search(query)` symbols, `read(target)` declarations, `impact(symbol|diff=true)` callers/tests, `flow(symbol)` downstream. Skip Atlas on tiny (<25-file) repos or named single-file lookups. Reserve full-file `Read` strictly for files you are going to edit. Use Grep/Glob only for exact literal text.',
     RULES_BLOCK_END,
   ].join('\n');
 }

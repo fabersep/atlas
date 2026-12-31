@@ -67,9 +67,13 @@ faber-atlas brief <file>... [--fresh]
 # Target files + importers/imports (and second ring within --budget)
 faber-atlas neighborhood <file>... [--budget <tokens>] [--contents [--root <dir>]] [--list] [--fresh] [--json]
 
-# Downstream execution flow & upstream impact (calls, implements, events, jobs, MediatR)
+# Read an enclosing declaration or line range with leading docstrings and line numbers
+faber-atlas read <file:line|file:start-end|file#Symbol|file:Symbol|Class.method> [--max-lines <160>] [--fresh] [--json]
+
+# Downstream execution flow & upstream impact (calls, implements, events, jobs, MediatR, or git diff)
 faber-atlas flow <symbol> [--depth <4>] [--include-tests] [--fresh] [--json]
 faber-atlas impact <symbol> [--depth <4>] [--include-tests] [--fresh] [--json]
+faber-atlas impact --diff [--base <ref>] [--depth <4>] [--fresh] [--json]
 
 # Most central files (in-degree, out-degree, centrality score, PageRank)
 faber-atlas hubs [--top <10>] [--fresh] [--json]
@@ -95,7 +99,7 @@ Every limit flag is required (Atlas never assumes hidden defaults). `health-comp
 
 | Tool | MCP entry | Scout & Hooks |
 | :--- | :--- | :--- |
-| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), `mcp__faber-atlas` in `permissions.allow` (`--no-allow` skips it), and a `PreToolUse` enrich hook (`faber-atlas pre-grep`) for the Grep tool and for `grep`/`rg` shell commands (`--no-hooks` skips it) in `~/.claude/settings.json` |
+| Claude Code | `~/.claude.json`, top-level `mcpServers` | `~/.claude/agents/atlas-scout.md`; also an Atlas block in `~/.claude/CLAUDE.md` (`--no-rules` skips it), `mcp__faber-atlas` in `permissions.allow` (`--no-allow` skips it), a `UserPromptSubmit` hook (`faber-atlas pre-prompt`), and a `PreToolUse` enrich hook (`faber-atlas pre-grep`) for the Grep tool and for `grep`/`rg` shell commands (`--no-hooks` skips both) in `~/.claude/settings.json` |
 | Antigravity | `~/.gemini/config/mcp_config.json` | a block in `~/.gemini/GEMINI.md`, and a `PreInvocation` enrich hook (`faber-atlas pre-invoke`, `--no-hooks` skips it) under `"faber-atlas"` in `~/.gemini/config/hooks.json` |
 | Cursor | `~/.cursor/mcp.json` | (none: the main model uses the tools; `init` prints the Output Hygiene rule to paste into Cursor Settings > Rules) |
 | Claude Desktop | `claude_desktop_config.json`, with `--root <folder>` | (none) |
@@ -135,17 +139,20 @@ agy mcp add faber-atlas -- faber-atlas mcp
 
 ### Exposed MCP Tools (`faber-atlas mcp`)
 
-| Tool | Purpose |
-| :--- | :--- |
-| `investigate` | One-call structural entry: matching symbols plus key call, event, and job links, and the spec lines that name the files found |
-| `search` | Fast structural search across symbols, files, HTTP routes, events, and jobs (with signatures & call/event/job links), or a spec ID with its spec line, files and tests |
-| `map` | Layered structural map (`zoom`: `0`, `1`, `2`; optional `folder`, `includeTests`, `fields`, `full`, `depth`) |
-| `brief` | Declaration skeletons (without bodies) and AST signals for named files |
-| `neighborhood` | Surrounding importers/imports within an optional token `budget` |
-| `flow` | Downstream call, `implements`, `@OnEvent`, `@OnJob`, and MediatR execution tree |
-| `impact` | Upstream callers and entrypoints reaching a symbol, and possible callers it cannot link |
-| `hubs` | Top files by centrality score and PageRank |
-| `health` | File/function line limits, nesting depth, duplicates, and import cycles |
+Six core tools carry `anthropic/alwaysLoad` (`investigate`, `search`, `map`, `flow`, `impact`, `read`); four secondary tools (`brief`, `neighborhood`, `hubs`, `health`) load on demand.
+
+| Tool | Loaded | Purpose |
+| :--- | :---: | :--- |
+| `investigate` | always | One-call structural entry: matching symbols, call/event/job chains, code excerpts, tests, and spec lines |
+| `search` | always | Hybrid full-text BM25F + structural search across symbols, files, routes, events, jobs, or spec IDs |
+| `read` | always | Read a complete enclosing declaration (`file:line`, `file:start-end`, `file#Symbol`, `file:Symbol`, or `Class.method`) with line numbers and leading comments |
+| `map` | always | Layered structural map (`zoom`: `0`, `1`, `2`; optional `folder`, `includeTests`, `fields`, `full`, `depth`) |
+| `flow` | always | Downstream call, `implements`, `@OnEvent`, `@OnJob`, and MediatR execution tree |
+| `impact` | always | Upstream callers, entrypoints, tests, and possible callers for a symbol, or git-diff blast radius (`diff=true`, optional `base`) |
+| `brief` | deferred | Declaration skeletons (without bodies) and AST signals for named files |
+| `neighborhood` | deferred | Surrounding importers/imports within an optional token `budget` |
+| `hubs` | deferred | Top files by centrality score and PageRank (`top`: `1..100`) |
+| `health` | deferred | File/function line limits, nesting depth, duplicates, and import cycles |
 
 ---
 
@@ -157,6 +164,9 @@ agy mcp add faber-atlas -- faber-atlas mcp
 | `topology.json` | Nodes, edges (`imports`, `defines`, `extends`, `implements`), centrality, PageRank, clusters, cycles | `schema/topology.schema.json` |
 | `TopologyFULL.txt` | Full folder tree with public declarations | text |
 | `project_structure.md` | Public declarations as Markdown | text |
+| `search_index.json` | Compact pre-inverted BM25F full-text postings sidecar (lazy-loaded on search) | internal (v5) |
+| `refs_index.json` | Compact inverted symbol/type/JSX/test occurrences sidecar (lazy-loaded on impact) | internal (v2) |
+| `search_index.meta.json` | `<200`-byte freshness stamp tying sidecars to `ast_code_map.json` | internal |
 | `metrics.jsonl` | Strictly numeric/enum local scan & MCP counters (10 MB / 90-day auto-rotation) | JSONL |
 
 ---
@@ -165,11 +175,12 @@ agy mcp add faber-atlas -- faber-atlas mcp
 
 ```ts
 import {
-  scan, renderMap, flow, impact, renderFlow,
+  scan, renderMap, search, investigate, readTarget,
+  flow, impact, diffImpact, renderFlow,
   neighborhood, hubs, health, compareHealth,
   planOrApplyInit, setScoutConfig, readCurrentScoutConfigs,
   computeStats, formatShareCard, runDoctor,
-  McpHandler, serveMcp, PACKS,
+  MCP_TOOLS, McpHandler, serveMcp, PACKS,
 } from '@fabersep/atlas';
 
 const { map, topology } = await scan({ root: 'path/to/project', packs: PACKS });

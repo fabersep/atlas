@@ -1,6 +1,7 @@
 import type { CallKind, CallSite, CodeMap, ExternalBoundary, FileRecord, ImportRef, SymbolNode } from '../model.js';
 import { cleanTypeName, fieldTypeMap, isChainedCall } from '../packs/calls.js';
 import { CONTAINER_KINDS, FUNCTION_KINDS } from '../packs/symbols.js';
+import { lookupOccurrences } from '../search/textIndex.js';
 import { coverageNote } from './coverage.js';
 import { isTestFile } from './map.js';
 
@@ -59,6 +60,7 @@ interface CallableEntry {
   label: string;
   file: string;
   line: number;
+  order: number;
   owner?: string;
   symbol: SymbolNode;
   record: FileRecord;
@@ -70,7 +72,7 @@ interface ContainerEntry {
   file: string;
   symbol: SymbolNode;
   record: FileRecord;
-  fields: Map<string, string>;
+  fields?: Map<string, string>;
 }
 
 interface ResolvedEdge {
@@ -79,6 +81,8 @@ interface ResolvedEdge {
   kind: FlowEdgeKind;
   callLine?: number;
   boundary?: ExternalBoundary;
+  /** Canonical index inside `from.symbol.calls` (or MAX_SAFE_INTEGER for `impl`/`handles`) so lazy resolution matches eager order. */
+  seq?: number;
 }
 
 interface VirtualNodeInfo {
@@ -116,20 +120,35 @@ class FlowGraph {
   readonly containersByName = new Map<string, ContainerEntry[]>();
   readonly containersByFileAndName = new Map<string, ContainerEntry>();
   readonly functionsByName = new Map<string, CallableEntry[]>();
+  private readonly callablesByLabel = new Map<string, CallableEntry[]>();
+  private readonly callablesByOwner = new Map<string, CallableEntry[]>();
+  private readonly callablesByName = new Map<string, CallableEntry[]>();
   private readonly recordsByPath = new Map<string, FileRecord>();
+  private readonly importedTargetsCache = new Map<FileRecord, Set<string>>();
   readonly implsByInterface = new Map<string, ContainerEntry[]>();
   readonly eventHandlers = new Map<string, CallableEntry[]>();
   readonly jobHandlers = new Map<string, CallableEntry[]>();
   readonly mediatrHandlers = new Map<string, CallableEntry[]>();
+  private readonly handlerKeysByCallable = new Map<string, string[]>();
   readonly outgoing = new Map<string, ResolvedEdge[]>();
   readonly incoming = new Map<string, ResolvedEdge[]>();
   /** Calls that name a project function or method but could not be linked, by the called name. */
   private readonly unlinked = new Map<string, Array<{ from: CallableEntry; call: CallSite }>>();
+  /** Lazy reverse indices built on first upstream/interface query instead of eagerly resolving every call site in the repo. */
+  private callIndexBuilt = false;
+  private readonly callersByMethod = new Map<string, CallableEntry[]>();
+  private readonly callersByVirtualKey = new Map<string, CallableEntry[]>();
+  private readonly resolvedCallSites = new Set<CallSite>();
+  private readonly resolvedMethods = new Set<string>();
+  private readonly resolvedVirtualKeys = new Set<string>();
+  private readonly resolvedCallablesOut = new Set<string>();
+  private readonly sortedIncoming = new Set<string>();
+  private nextCallableOrder = 0;
 
   constructor(map: CodeMap, includeTests: boolean) {
     const files = includeTests ? map.files : map.files.filter((f) => !isTestFile(f.path));
 
-    // 1. Index all containers, callables, implements, and virtual handler entrypoints
+    // 1. Index all containers, callables, and virtual handler entrypoints (fast O(symbols), no eager call resolution)
     for (const record of files) {
       this.recordsByPath.set(record.path, record);
       for (const sym of record.symbols) {
@@ -163,19 +182,182 @@ class FlowGraph {
                 const handlers = this.mediatrHandlers.get(key) ?? [];
                 handlers.push(entry);
                 this.mediatrHandlers.set(key, handlers);
+                this.addHandlerKey(entry.id, `mediatr:${key}`);
               }
             }
           }
         }
       }
     }
+  }
 
-    // 3. Resolve all call sites and implements edges
+  private addHandlerKey(callableId: string, virtualKey: string): void {
+    let keys = this.handlerKeysByCallable.get(callableId);
+    if (!keys) {
+      keys = [];
+      this.handlerKeysByCallable.set(callableId, keys);
+    }
+    if (!keys.includes(virtualKey)) keys.push(virtualKey);
+  }
+
+  private virtualKeyFor(call: CallSite): string | undefined {
+    if (!call.targetKey) return undefined;
+    if (call.kind === 'emits') return `event:${normKey(call.targetKey)}`;
+    if (call.kind === 'queues') return `job:${normKey(call.targetKey)}`;
+    if (call.kind === 'sends') return `mediatr:${normKey(call.targetKey)}`;
+    return undefined;
+  }
+
+  private ensureCallIndex(): void {
+    if (this.callIndexBuilt) return;
+    this.callIndexBuilt = true;
     for (const entry of this.callables.values()) {
-      for (const call of entry.symbol.calls ?? []) {
-        this.resolveCallSite(entry, call);
+      const calls = entry.symbol.calls;
+      if (!calls?.length) continue;
+      let seenMethods: Set<string> | undefined;
+      let seenVirtuals: Set<string> | undefined;
+      for (const call of calls) {
+        const vkey = this.virtualKeyFor(call);
+        if (vkey) {
+          if (calls.length > 1) {
+            seenVirtuals ??= new Set();
+            if (seenVirtuals.has(vkey)) continue;
+            seenVirtuals.add(vkey);
+          }
+          let list = this.callersByVirtualKey.get(vkey);
+          if (!list) {
+            list = [];
+            this.callersByVirtualKey.set(vkey, list);
+          }
+          list.push(entry);
+        } else {
+          const method = call.method;
+          if (calls.length > 1) {
+            seenMethods ??= new Set();
+            if (seenMethods.has(method)) continue;
+            seenMethods.add(method);
+          }
+          let list = this.callersByMethod.get(method);
+          if (!list) {
+            list = [];
+            this.callersByMethod.set(method, list);
+          }
+          list.push(entry);
+        }
       }
     }
+  }
+
+  private resolveCallSiteOnce(from: CallableEntry, call: CallSite, seq: number): void {
+    if (this.resolvedCallSites.has(call)) return;
+    this.resolvedCallSites.add(call);
+    this.resolveCallSite(from, call, seq);
+  }
+
+  private ensureMethodResolved(methodName: string): void {
+    if (this.resolvedMethods.has(methodName)) return;
+    this.ensureCallIndex();
+    this.resolvedMethods.add(methodName);
+    const callers = this.callersByMethod.get(methodName);
+    if (!callers) return;
+    for (const caller of callers) {
+      const calls = caller.symbol.calls;
+      if (!calls) continue;
+      for (let i = 0; i < calls.length; i++) {
+        const call = calls[i];
+        if (!this.virtualKeyFor(call) && call.method === methodName) {
+          this.resolveCallSiteOnce(caller, call, i);
+        }
+      }
+    }
+  }
+
+  private ensureVirtualKeyResolved(vkey: string): void {
+    if (this.resolvedVirtualKeys.has(vkey)) return;
+    this.ensureCallIndex();
+    this.resolvedVirtualKeys.add(vkey);
+    const callers = this.callersByVirtualKey.get(vkey);
+    if (!callers) return;
+    for (const caller of callers) {
+      const calls = caller.symbol.calls;
+      if (!calls) continue;
+      for (let i = 0; i < calls.length; i++) {
+        const call = calls[i];
+        if (this.virtualKeyFor(call) === vkey) {
+          this.resolveCallSiteOnce(caller, call, i);
+        }
+      }
+    }
+  }
+
+  private ensureOutgoingResolved(nodeId: string): void {
+    if (nodeId.startsWith('event:') || nodeId.startsWith('job:') || nodeId.startsWith('mediatr:')) {
+      this.ensureVirtualKeyResolved(nodeId);
+      return;
+    }
+    const entry = this.callables.get(nodeId);
+    if (!entry) return;
+    if (!this.resolvedCallablesOut.has(nodeId)) {
+      this.resolvedCallablesOut.add(nodeId);
+      const calls = entry.symbol.calls;
+      if (calls) {
+        for (let i = 0; i < calls.length; i++) {
+          this.resolveCallSiteOnce(entry, calls[i], i);
+        }
+      }
+      const out = this.outgoing.get(nodeId);
+      if (out && out.length > 1) {
+        out.sort((a, b) => (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER));
+      }
+    }
+    // Interface methods gain `impl` edges when any caller invokes them via the interface type.
+    if (entry.owner) {
+      const ownerContainer = this.containersByFileAndName.get(`${entry.file}#${entry.owner}`);
+      if (ownerContainer?.symbol.kind === 'interface') {
+        this.ensureMethodResolved(entry.symbol.name);
+      }
+    }
+  }
+
+  private ensureIncomingResolved(nodeId: string): void {
+    if (nodeId.startsWith('event:') || nodeId.startsWith('job:') || nodeId.startsWith('mediatr:')) {
+      this.ensureVirtualKeyResolved(nodeId);
+    } else {
+      const entry = this.callables.get(nodeId);
+      if (!entry) return;
+      this.ensureMethodResolved(entry.symbol.name);
+      for (const vkey of this.handlerKeysByCallable.get(nodeId) ?? []) {
+        this.ensureVirtualKeyResolved(vkey);
+      }
+    }
+    if (!this.sortedIncoming.has(nodeId)) {
+      this.sortedIncoming.add(nodeId);
+      const inc = this.incoming.get(nodeId);
+      if (inc && inc.length > 1) {
+        inc.sort((a, b) => {
+          const ao = this.callables.get(a.from)?.order ?? Number.MAX_SAFE_INTEGER;
+          const bo = this.callables.get(b.from)?.order ?? Number.MAX_SAFE_INTEGER;
+          return ao - bo || (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER);
+        });
+      }
+    }
+  }
+
+  private getImportedTargets(record: FileRecord): Set<string> {
+    let targets = this.importedTargetsCache.get(record);
+    if (!targets) {
+      targets = new Set<string>();
+      for (const imp of record.imports) {
+        if (imp.kind === 'file' && imp.target) targets.add(imp.target);
+      }
+      this.importedTargetsCache.set(record, targets);
+    }
+    return targets;
+  }
+
+  private getContainerFields(container: ContainerEntry): Map<string, string> {
+    container.fields ??= fieldTypeMap(container.symbol);
+    return container.fields;
   }
 
   private indexContainer(record: FileRecord, sym: SymbolNode): void {
@@ -185,7 +367,6 @@ class FlowGraph {
       file: record.path,
       symbol: sym,
       record,
-      fields: fieldTypeMap(sym),
     };
     const list = this.containersByName.get(sym.name) ?? [];
     list.push(entry);
@@ -201,24 +382,36 @@ class FlowGraph {
   private indexCallable(record: FileRecord, sym: SymbolNode, owner: string | undefined): void {
     const label = owner ? `${owner}.${sym.name}` : sym.name;
     const id = `${record.path}#${label}`;
-    const entry: CallableEntry = { id, label, file: record.path, line: sym.lineStart, owner, symbol: sym, record };
+    const entry: CallableEntry = { id, label, file: record.path, line: sym.lineStart, order: this.nextCallableOrder++, owner, symbol: sym, record };
     this.callables.set(id, entry);
-    if (!owner) {
-      const list = this.functionsByName.get(sym.name) ?? [];
+    let byLabel = this.callablesByLabel.get(label);
+    if (!byLabel) { byLabel = []; this.callablesByLabel.set(label, byLabel); }
+    byLabel.push(entry);
+    if (owner) {
+      let byOwner = this.callablesByOwner.get(owner);
+      if (!byOwner) { byOwner = []; this.callablesByOwner.set(owner, byOwner); }
+      byOwner.push(entry);
+    } else {
+      let list = this.functionsByName.get(sym.name);
+      if (!list) { list = []; this.functionsByName.set(sym.name, list); }
       list.push(entry);
-      this.functionsByName.set(sym.name, list);
     }
+    let byName = this.callablesByName.get(sym.name);
+    if (!byName) { byName = []; this.callablesByName.set(sym.name, byName); }
+    byName.push(entry);
     for (const ep of sym.entrypoints ?? []) {
       if (ep.startsWith('event:')) {
         const key = normKey(ep.slice('event:'.length));
         const list = this.eventHandlers.get(key) ?? [];
         list.push(entry);
         this.eventHandlers.set(key, list);
+        this.addHandlerKey(id, `event:${key}`);
       } else if (ep.startsWith('job:')) {
         const key = normKey(ep.slice('job:'.length));
         const list = this.jobHandlers.get(key) ?? [];
         list.push(entry);
         this.jobHandlers.set(key, list);
+        this.addHandlerKey(id, `job:${key}`);
       }
     }
   }
@@ -241,12 +434,12 @@ class FlowGraph {
     return id;
   }
 
-  /** Looks up a field's type on `container` or any ancestor class along its `extends` chain. */
-  private resolveFieldType(container: ContainerEntry | undefined, fieldName: string, visited = new Set<string>()): string | undefined {
+  /** Looks up a field's type on `container` or any ancestor class along its `extends` chain, keeping the declaring file for import resolution. */
+  private resolveFieldType(container: ContainerEntry | undefined, fieldName: string, visited = new Set<string>()): { type: string; record: FileRecord } | undefined {
     if (!container || visited.has(container.id)) return undefined;
     visited.add(container.id);
-    const local = container.fields.get(fieldName);
-    if (local) return local;
+    const local = this.getContainerFields(container).get(fieldName);
+    if (local) return { type: local, record: container.record };
     for (const ext of container.symbol.extends ?? []) {
       const parent = this.findContainer(container.record, simpleType(ext));
       const inherited = this.resolveFieldType(parent, fieldName, visited);
@@ -255,15 +448,26 @@ class FlowGraph {
     return undefined;
   }
 
-  /** Finds a container by name, preferring files directly imported by `fromRecord`. */
+  /**
+   * Finds a container by name: same file -> direct import -> re-export chain -> unique match in the codebase.
+   * Never guesses `candidates[0]` when several unrelated containers share a name.
+   */
   private findContainer(fromRecord: FileRecord, name: string): ContainerEntry | undefined {
     const sameFile = this.containersByFileAndName.get(`${fromRecord.path}#${name}`);
     if (sameFile) return sameFile;
-    const importedTargets = new Set(fromRecord.imports.filter((i) => i.kind === 'file' && i.target).map((i) => i.target!));
     const candidates = this.containersByName.get(name);
     if (!candidates?.length) return undefined;
-    const imported = candidates.find((c) => importedTargets.has(c.file));
-    return imported ?? candidates[0];
+    const importedTargets = this.getImportedTargets(fromRecord);
+    const direct = candidates.filter((c) => importedTargets.has(c.file));
+    if (direct.length === 1) return direct[0];
+    if (importedTargets.size) {
+      const reexported = this.originFiles(importedTargets, name, this.containersByName);
+      if (reexported.length === 1) {
+        const hit = this.containersByFileAndName.get(`${reexported[0]}#${name}`);
+        if (hit) return hit;
+      }
+    }
+    return candidates.length === 1 ? candidates[0] : undefined;
   }
 
   /** Finds a method on a container or its `extends` chain. */
@@ -283,8 +487,8 @@ class FlowGraph {
   }
 
   /** Adds the call edge, and for an interface method the `impl` edges to its implementations. */
-  private linkMethod(from: CallableEntry, container: ContainerEntry, method: CallableEntry, call: CallSite): void {
-    this.addEdge({ from: from.id, to: method.id, kind: 'calls', callLine: call.line, boundary: call.boundary });
+  private linkMethod(from: CallableEntry, container: ContainerEntry, method: CallableEntry, call: CallSite, seq: number): void {
+    this.addEdge({ from: from.id, to: method.id, kind: 'calls', callLine: call.line, boundary: call.boundary, seq });
     if (container.symbol.kind !== 'interface') return;
     for (const impl of this.implsByInterface.get(container.name) ?? []) {
       const implMethod = this.findMethodOnContainer(impl, call.method);
@@ -339,7 +543,7 @@ class FlowGraph {
    * file, or the files it leads to do not settle on one target. `unknown`: the name is passed on by the imported files,
    * and no file or several can be where it comes from. Only `linked` adds an edge to a project symbol.
    */
-  private resolveVia(from: CallableEntry, call: CallSite, imported: Set<string>): 'linked' | 'blocked' | 'unknown' {
+  private resolveVia(from: CallableEntry, call: CallSite, imported: Set<string>, seq: number): 'linked' | 'blocked' | 'unknown' {
     if (imported.size === 0) return 'blocked';
     const className = call.receiverType;
     const name = className ?? call.method;
@@ -354,8 +558,8 @@ class FlowGraph {
     });
     if (targets.length !== 1 || targets[0].method.id === from.id) return 'blocked';
     const { container, method } = targets[0];
-    if (container) this.linkMethod(from, container, method, call);
-    else this.addEdge({ from: from.id, to: method.id, kind: 'calls', callLine: call.line, boundary: call.boundary });
+    if (container) this.linkMethod(from, container, method, call, seq);
+    else this.addEdge({ from: from.id, to: method.id, kind: 'calls', callLine: call.line, boundary: call.boundary, seq });
     return 'linked';
   }
 
@@ -371,6 +575,7 @@ class FlowGraph {
     for (const id of ids) {
       const target = this.callables.get(id);
       if (!target) continue;
+      this.ensureMethodResolved(target.symbol.name);
       const linked = new Set((this.incoming.get(id) ?? []).map((e) => e.from));
       for (const { from, call } of this.unlinked.get(target.symbol.name) ?? []) {
         // `x.get()` can be a method only, `get()` a function only.
@@ -381,11 +586,11 @@ class FlowGraph {
     return [...found.values()];
   }
 
-  private resolveCallSite(from: CallableEntry, call: CallSite): void {
+  private resolveCallSite(from: CallableEntry, call: CallSite, seq: number): void {
     // 1. Virtual async/indirect bridges: events, jobs, MediatR
     if (call.kind === 'emits' && call.targetKey) {
       const vid = this.ensureVirtual(`event:${normKey(call.targetKey)}`, `event:${call.targetKey}`);
-      this.addEdge({ from: from.id, to: vid, kind: 'emits', callLine: call.line });
+      this.addEdge({ from: from.id, to: vid, kind: 'emits', callLine: call.line, seq });
       for (const h of this.eventHandlers.get(normKey(call.targetKey)) ?? []) {
         this.addEdge({ from: vid, to: h.id, kind: 'handles' });
       }
@@ -393,7 +598,7 @@ class FlowGraph {
     }
     if (call.kind === 'queues' && call.targetKey) {
       const vid = this.ensureVirtual(`job:${normKey(call.targetKey)}`, `job:${call.targetKey}`, 'queue');
-      this.addEdge({ from: from.id, to: vid, kind: 'queues', callLine: call.line, boundary: 'queue' });
+      this.addEdge({ from: from.id, to: vid, kind: 'queues', callLine: call.line, boundary: 'queue', seq });
       for (const h of this.jobHandlers.get(normKey(call.targetKey)) ?? []) {
         this.addEdge({ from: vid, to: h.id, kind: 'handles' });
       }
@@ -401,7 +606,7 @@ class FlowGraph {
     }
     if (call.kind === 'sends' && call.targetKey) {
       const vid = this.ensureVirtual(`mediatr:${normKey(call.targetKey)}`, `mediatr:${call.targetKey}`);
-      this.addEdge({ from: from.id, to: vid, kind: 'sends', callLine: call.line });
+      this.addEdge({ from: from.id, to: vid, kind: 'sends', callLine: call.line, seq });
       for (const h of this.mediatrHandlers.get(normKey(call.targetKey)) ?? []) {
         this.addEdge({ from: vid, to: h.id, kind: 'handles' });
       }
@@ -416,13 +621,13 @@ class FlowGraph {
     // 2a. A call through a named import: the imported files first, never a project symbol for an external import
     const viaFiles = call.via ? this.viaFiles(from.record, call.via, call) : undefined;
     if (viaFiles) {
-      const outcome = this.resolveVia(from, call, viaFiles);
+      const outcome = this.resolveVia(from, call, viaFiles, seq);
       if (outcome === 'linked') return;
       const isUnresolved = from.record.imports.some((i) => i.specifier === call.via && i.kind === 'unresolved');
       if (outcome === 'unknown' || isUnresolved) this.addUnlinked(from, call);
       if (call.boundary) {
         const vid = this.ensureVirtual(`ext:${call.boundary}:${call.callee}`, `${call.callee}()`, call.boundary);
-        this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary });
+        this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary, seq });
       }
       return;
     }
@@ -430,67 +635,85 @@ class FlowGraph {
     // 2. Direct member call: resolve receiverType (local, inherited field, or static class name)
     if (call.receiver) {
       const ownerContainer = from.owner ? this.containersByFileAndName.get(`${from.file}#${from.owner}`) : undefined;
-      const statedType = call.receiverType ?? (call.receiver === 'this' ? from.owner : isOwnMember(call) ? this.resolveFieldType(ownerContainer, call.receiver) : undefined);
+      const fieldInfo = !call.receiverType && call.receiver !== 'this' && isOwnMember(call)
+        ? this.resolveFieldType(ownerContainer, call.receiver)
+        : undefined;
+      const statedType = call.receiverType ?? (call.receiver === 'this' ? from.owner : fieldInfo?.type);
       const receiverType = statedType ?? cleanTypeName(call.receiver);
+      const lookupRecord = fieldInfo?.record ?? from.record;
 
+      let ambiguousContainer = false;
       if (receiverType) {
-        const targetContainer = this.findContainer(from.record, receiverType);
+        const targetContainer = this.findContainer(lookupRecord, receiverType);
         if (targetContainer) {
           const targetMethod = this.findMethodOnContainer(targetContainer, call.method);
           if (targetMethod && targetMethod.id !== from.id) {
-            this.linkMethod(from, targetContainer, targetMethod, call);
+            this.linkMethod(from, targetContainer, targetMethod, call, seq);
             return;
           }
+        } else if ((this.containersByName.get(receiverType)?.length ?? 0) > 1) {
+          ambiguousContainer = true;
         }
       }
 
-      if (!statedType) this.addUnlinked(from, call);
+      if (!statedType || ambiguousContainer) this.addUnlinked(from, call);
 
       // Unresolved call that crosses an external boundary ([db], [http], [queue], [fs])
       if (call.boundary) {
         const vid = this.ensureVirtual(`ext:${call.boundary}:${call.callee}`, `${call.callee}()`, call.boundary);
-        this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary });
+        this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary, seq });
       }
       return;
     }
 
-    // 3. Bare function call: same file -> imported files -> unique match in CodeMap
+    // 3. Bare function call: same file -> direct import -> re-export chain -> own workspace package unique match.
+    // Unimported global bare calls in import-scoped languages (TS/JS/Python) stay in `possibleCallers` instead of false-linking.
     const sameFileFn = this.callables.get(`${from.file}#${call.method}`);
     if (sameFileFn && sameFileFn.id !== from.id) {
-      this.addEdge({ from: from.id, to: sameFileFn.id, kind: 'calls', callLine: call.line, boundary: call.boundary });
+      this.addEdge({ from: from.id, to: sameFileFn.id, kind: 'calls', callLine: call.line, boundary: call.boundary, seq });
       return;
     }
-    const importedTargets = new Set(from.record.imports.filter((i) => i.kind === 'file' && i.target).map((i) => i.target!));
+    const importedTargets = this.getImportedTargets(from.record);
     const fns = this.functionsByName.get(call.method);
     if (fns?.length) {
-      const imported = fns.find((f) => importedTargets.has(f.file));
-      const target = imported ?? (fns.length === 1 ? fns[0] : undefined);
+      const direct = fns.filter((f) => importedTargets.has(f.file));
+      let target: CallableEntry | undefined = direct.length === 1 ? direct[0] : undefined;
+      if (!target && importedTargets.size) {
+        const reexported = this.originFiles(importedTargets, call.method, this.functionsByName);
+        if (reexported.length === 1) target = this.callables.get(`${reexported[0]}#${call.method}`);
+      }
+      const allowUniqueFallback = from.record.imports.some((i) => i.own)
+        || (from.record.language !== 'typescript' && from.record.language !== 'python');
+      if (!target && allowUniqueFallback && fns.length === 1) target = fns[0];
       if (target && target.id !== from.id) {
-        this.addEdge({ from: from.id, to: target.id, kind: 'calls', callLine: call.line, boundary: call.boundary });
+        this.addEdge({ from: from.id, to: target.id, kind: 'calls', callLine: call.line, boundary: call.boundary, seq });
         return;
       }
       if (!target) this.addUnlinked(from, call);
     }
     if (call.boundary) {
       const vid = this.ensureVirtual(`ext:${call.boundary}:${call.callee}`, `${call.callee}()`, call.boundary);
-      this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary });
+      this.addEdge({ from: from.id, to: vid, kind: 'calls', callLine: call.line, boundary: call.boundary, seq });
     }
   }
 
   /** Matches a user-supplied symbol query (`Class.method`, `file#Class.method`, `event:X`, `job:X`, `Class`, `fn`). */
   resolveQuery(raw: string): string[] {
     const q = raw.trim();
+    const ids = (entries: Array<{ id: string }>) => [...new Set(entries.map(({ id }) => id))];
     if (q.startsWith('event:')) {
       const key = `event:${normKey(q.slice('event:'.length))}`;
+      this.ensureVirtualKeyResolved(key);
       if (this.virtuals.has(key)) return [key];
       const handlers = this.eventHandlers.get(normKey(q.slice('event:'.length)));
-      if (handlers?.length) return handlers.map((h) => h.id);
+      if (handlers?.length) return ids(handlers);
     }
     if (q.startsWith('job:')) {
       const key = `job:${normKey(q.slice('job:'.length))}`;
+      this.ensureVirtualKeyResolved(key);
       if (this.virtuals.has(key)) return [key];
       const handlers = this.jobHandlers.get(normKey(q.slice('job:'.length)));
-      if (handlers?.length) return handlers.map((h) => h.id);
+      if (handlers?.length) return ids(handlers);
     }
 
     // Exact id: `path#Symbol` or `path:Symbol`
@@ -498,8 +721,8 @@ class FlowGraph {
     if (normalizedId && this.callables.has(normalizedId)) return [normalizedId];
 
     // Exact `Class.method` or `functionName`
-    const exactLabel = [...this.callables.values()].filter((c) => c.label === q);
-    if (exactLabel.length) return exactLabel.map((c) => c.id);
+    const exactLabel = this.callablesByLabel.get(q);
+    if (exactLabel?.length) return ids(exactLabel);
 
     // Ends with `#Class.method` or `/file.ts#Class.method`
     if (normalizedId) {
@@ -507,12 +730,12 @@ class FlowGraph {
       if (suffix.length) return suffix.map((c) => c.id);
     }
 
-    // Match by bare method name or class name
-    const byClass = [...this.callables.values()].filter((c) => c.owner === q && c.symbol.visibility !== 'private');
-    if (byClass.length) return byClass.map((c) => c.id);
+    // Match by class name or bare method name
+    const byClass = (this.callablesByOwner.get(q) ?? []).filter((c) => c.symbol.visibility !== 'private');
+    if (byClass.length) return ids(byClass);
 
-    const byMethod = [...this.callables.values()].filter((c) => c.symbol.name === q);
-    if (byMethod.length) return byMethod.map((c) => c.id);
+    const byMethod = this.callablesByName.get(q);
+    if (byMethod?.length) return ids(byMethod);
 
     throw new UnknownSymbolError(`Symbol not found in code map: ${raw}`);
   }
@@ -555,6 +778,8 @@ class FlowGraph {
 
     const nextVisited = new Set(pathVisited);
     nextVisited.add(nodeId);
+    if (direction === 'downstream') this.ensureOutgoingResolved(nodeId);
+    else this.ensureIncomingResolved(nodeId);
     const edges = direction === 'downstream' ? (this.outgoing.get(nodeId) ?? []) : (this.incoming.get(nodeId) ?? []);
     for (const e of edges) {
       const nextId = direction === 'downstream' ? e.to : e.from;
@@ -579,22 +804,97 @@ function resolveRoots(graph: FlowGraph, map: CodeMap, symbolQuery: string): stri
   }
 }
 
+/** WeakMap cache of built FlowGraphs per (CodeMap, includeTests) — eliminates 16-40x redundant rebuilds in investigate/MCP. */
+const flowGraphCache = new WeakMap<CodeMap, Map<boolean, FlowGraph>>();
+
+function getFlowGraph(map: CodeMap, includeTests: boolean): FlowGraph {
+  let byTests = flowGraphCache.get(map);
+  if (!byTests) {
+    byTests = new Map();
+    flowGraphCache.set(map, byTests);
+  }
+  let graph = byTests.get(includeTests);
+  if (!graph) {
+    graph = new FlowGraph(map, includeTests);
+    byTests.set(includeTests, graph);
+  }
+  return graph;
+}
+
 /** Downstream execution flow from `<symbol>` up to `depth` hops. */
 export function flow(map: CodeMap, symbolQuery: string, options: FlowOptions = {}): FlowResult {
   const depth = options.depth ?? 4;
-  const graph = new FlowGraph(map, options.includeTests === true);
+  const graph = getFlowGraph(map, options.includeTests === true);
   const rootIds = resolveRoots(graph, map, symbolQuery);
   const roots = rootIds.map((id) => graph.buildTree(id, 'downstream', depth, new Set()));
   return withCoverage({ query: symbolQuery, direction: 'downstream', depth, roots }, map);
 }
 
-/** Upstream impact (callers and entrypoints reaching `<symbol>`) up to `depth` hops. */
+/** Finds non-callable declarations (types, interfaces, enums, variables, method-less classes) for `impact`. */
+function findNonCallableTargets(map: CodeMap, raw: string, includeTests: boolean): Array<{ id: string; label: string; name: string; file: string; line: number }> {
+  const q = raw.trim();
+  const normalizedId = q.includes('#') ? q : q.includes(':') ? q.replace(':', '#') : undefined;
+  const out: Array<{ id: string; label: string; name: string; file: string; line: number }> = [];
+  for (const record of map.files) {
+    if (!includeTests && isTestFile(record.path)) continue;
+    const visit = (sym: SymbolNode, owner?: string) => {
+      const label = owner ? `${owner}.${sym.name}` : sym.name;
+      const id = `${record.path}#${label}`;
+      if (id === normalizedId || label === q || sym.name === q || (normalizedId && id.endsWith(normalizedId))) {
+        out.push({ id, label, name: sym.name, file: record.path, line: sym.lineStart });
+      }
+      for (const m of sym.members ?? []) visit(m, label);
+    };
+    for (const s of record.symbols) visit(s);
+  }
+  return out;
+}
+
+/** Upstream impact (callers, entrypoints, type/JSX consumers, and test references reaching `<symbol>`) up to `depth` hops. */
 export function impact(map: CodeMap, symbolQuery: string, options: FlowOptions = {}): FlowResult {
   const depth = options.depth ?? 4;
-  const graph = new FlowGraph(map, options.includeTests === true);
-  const rootIds = resolveRoots(graph, map, symbolQuery);
+  const includeTests = options.includeTests === true;
+  const graph = getFlowGraph(map, includeTests);
+  let rootIds: string[];
+  try {
+    rootIds = resolveRoots(graph, map, symbolQuery);
+  } catch (err) {
+    if (!(err instanceof UnknownSymbolError)) throw err;
+    // Fallback for non-callable symbols (type, interface, enum, variable, DTO) using persisted occurrences
+    const targets = findNonCallableTargets(map, symbolQuery, includeTests);
+    if (!targets.length) throw err;
+    const roots: FlowNode[] = targets.map((t) => ({ id: t.id, label: t.label, file: t.file, line: t.line, children: [] }));
+    const seen = new Set<string>();
+    const possibleCallers: PossibleCaller[] = [];
+    for (const t of targets) {
+      for (const occ of lookupOccurrences(map, t.name, { includeTests, excludeFile: t.file, excludeLine: t.line })) {
+        const key = `${occ.file}:${occ.line}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        possibleCallers.push({ label: `[${occ.kind}] ${t.name}`, file: occ.file, line: occ.line });
+      }
+    }
+    return withCoverage({ query: symbolQuery, direction: 'upstream', depth, roots, ...(possibleCallers.length ? { possibleCallers } : {}) }, map);
+  }
   const roots = rootIds.map((id) => graph.buildTree(id, 'upstream', depth, new Set()));
   const possibleCallers = graph.possibleCallers(rootIds);
+
+  // When `includeTests` is requested, also surface JS/TS unit-test occurrences (calls inside describe/it/test callbacks)
+  if (includeTests) {
+    const existingKeys = new Set(possibleCallers.map((c) => `${c.file}:${c.line}`));
+    for (const id of rootIds) {
+      const target = graph.callables.get(id);
+      if (!target) continue;
+      for (const occ of lookupOccurrences(map, target.symbol.name, { includeTests: true, excludeFile: target.file, excludeLine: target.line })) {
+        if (!isTestFile(occ.file)) continue;
+        const key = `${occ.file}:${occ.line}`;
+        if (existingKeys.has(key)) continue;
+        existingKeys.add(key);
+        possibleCallers.push({ label: `[test ${occ.kind}]`, file: occ.file, line: occ.line });
+      }
+    }
+  }
+
   return withCoverage({ query: symbolQuery, direction: 'upstream', depth, roots, ...(possibleCallers.length ? { possibleCallers } : {}) }, map);
 }
 

@@ -42,14 +42,34 @@ const COLLECTION_METHODS = new Set([
   'isEmpty', 'isNotEmpty', 'addAll', 'putIfAbsent',
 ]);
 
+/** Transparent generic wrappers whose first type argument is the real receiver type. */
+const WRAPPER_GENERICS = /^(?:Readonly|Partial|Required|NonNullable|Awaited|Pick|Omit)<(.+)>$/s;
+
+function firstGenericArg(inner: string): string {
+  let depth = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === '<') depth++;
+    else if (ch === '>') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) return inner.slice(0, i).trim();
+  }
+  return inner.trim();
+}
+
 /** Extracts the simple type name from an annotation like `Readonly<IOrderRepository> | null` -> `IOrderRepository`. */
 export function cleanTypeName(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  const trimmed = raw
+  let trimmed = raw
     .replace(/^(readonly|final|const|late)\s+/g, '')
     .replace(/\s*\|\s*(undefined|null)/g, '')
     .replace(/\?$/, '')
     .trim();
+  // Unwrap up to 3 layers of transparent generic wrappers (e.g. Readonly<Partial<IRepo>>)
+  for (let i = 0; i < 3; i++) {
+    const wrapped = WRAPPER_GENERICS.exec(trimmed);
+    if (!wrapped) break;
+    trimmed = firstGenericArg(wrapped[1]).replace(/\s*\|\s*(undefined|null)/g, '').replace(/\?$/, '').trim();
+  }
   const base = trimmed.replace(/<.*$/s, '').split('.').pop()?.trim();
   if (!base || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(base)) return undefined;
   if (/^(string|number|boolean|void|any|unknown|never|object|int|long|double|decimal|bool|var|dynamic|Function|Promise|Task|Future|List|Array|Set|Map|Record)$/.test(base)) {

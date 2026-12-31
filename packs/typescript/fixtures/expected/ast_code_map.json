@@ -93,7 +93,8 @@
               "callee": "express",
               "method": "express",
               "line": 8,
-              "kind": "calls"
+              "kind": "calls",
+              "via": "express"
             },
             {
               "callee": "app.use",
@@ -105,9 +106,11 @@
             {
               "callee": "express.json",
               "receiver": "express",
+              "receiverType": "express",
               "method": "json",
               "line": 9,
-              "kind": "calls"
+              "kind": "calls",
+              "via": "express"
             },
             {
               "callee": "orderRoutes",

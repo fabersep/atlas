@@ -13,15 +13,18 @@ import { isHomeOrFsRoot, projectRootFrom } from '../projectRoot.js';
 import type { HealthReport } from '../health/types.js';
 import type { CodeMap, Topology } from '../model.js';
 import { readCodeMap, readTopology } from '../outputs.js';
+import { diffImpact, renderDiffImpact } from '../queries/diffImpact.js';
 import { flow, impact } from '../queries/flow.js';
 import { investigate, renderInvestigate } from '../queries/investigate.js';
 import type { ZoomLevel } from '../queries/map.js';
 import { neighborhood } from '../queries/neighborhood.js';
+import { readTarget, renderReadTarget } from '../queries/read.js';
 import { renderSearch, search } from '../queries/search.js';
 import { scan } from '../scan/scan.js';
+import { REFS_INDEX_FILE, TEXT_INDEX_FILE } from '../search/textIndex.js';
 import { briefsText, neighborhoodList, neighborhoodText } from '../text/briefs.js';
 import { estimateTokens } from '../tokens.js';
-import { GENERATOR_VERSION } from '../version.js';
+import { GENERATOR_VERSION, OUTPUT_FILES } from '../version.js';
 
 export { projectRootFrom };
 
@@ -64,17 +67,11 @@ interface JsonRpcResponse {
   error?: { code: number; message: string };
 }
 
-/** Kept short: it is repeated in all eight tool schemas. */
-const ROOT_DESCRIPTION = 'Absolute project path; pass it when Atlas asks for it.';
-
 /** Shown by clients in the system prompt even while tool schemas are deferred (02/AC-23). */
 export const SERVER_INSTRUCTIONS =
-  'FaberSEP Atlas maps the project the tool has open: files, symbols with signatures, calls, events and jobs. ' +
-  'To find code, use these tools before Grep, Glob or reading files: investigate(query) for a one-call context pack ' +
-  '(search hits + flow/impact chains + budgeted code excerpts + related tests), search(query) to locate symbols, files, routes, ' +
-  'events and jobs in one step, map (zoom 0, then zoom 1 on a folder) for folder overviews, flow to see what a function ' +
-  'calls, impact to see what calls it and what a change breaks, brief for signatures. Use Grep and Read for exact literal ' +
-  'text or when Atlas has no answer. If a call says the folder is not a project, call again with root set to the absolute project path.';
+  'FaberSEP Atlas: local code map. Use before Grep/Glob/Read: investigate(query) for 1-call context, ' +
+  'search(query) for symbols/files/routes/events/jobs, read(target) for enclosing declarations with lines, ' +
+  'impact(symbol|diff=true) for callers/tests, flow(symbol) downstream. Pass root=<abs path> if asked.';
 
 /** Claude Code keeps tools marked like this loaded instead of deferring them behind ToolSearch. */
 const ALWAYS_LOAD = { 'anthropic/alwaysLoad': true } as const;
@@ -83,135 +80,150 @@ export const MCP_TOOLS = [
   {
     name: 'investigate',
     _meta: ALWAYS_LOAD,
-    description: 'One-call context pack for a code question: combines structural search hits, non-trivial flow/impact chains, line-numbered source excerpts within a token budget, and related test files.',
+    description: '1-call context pack: search, chains, excerpts, tests.',
     inputSchema: {
       type: 'object',
       required: ['query'],
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        query: { type: 'string', description: '2 to 6 words the code probably uses ("session logout password"), not the whole question; or a symbol, route, event, job name, or spec ID ("05 AC-07").' },
-        budget: { type: 'integer', minimum: 400, maximum: 16000, description: 'Token budget for the pack (default: 3000).' },
-        folder: { type: 'string', description: 'Optional subfolder prefix to restrict search.' },
-        limit: { type: 'integer', minimum: 1, maximum: 20, description: 'Maximum search hits to consider (default: 8).' },
-        depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Flow/impact traversal depth (default: 2).' },
-        includeTests: { type: 'boolean', description: 'Include test/spec files in search and chains (default: false).' },
+        root: { type: 'string' },
+        query: { type: 'string', description: '2-6 code words, symbol, route, event, job, spec ID' },
+        budget: { type: 'integer' },
+        folder: { type: 'string' },
+        limit: { type: 'integer' },
+        depth: { type: 'integer' },
+        includeTests: { type: 'boolean' },
       },
     },
   },
   {
     name: 'search',
     _meta: ALWAYS_LOAD,
-    description: 'Fast structural search across symbols, files, HTTP routes, events, and jobs. Returns file:line, signatures, entrypoints, and call/event/job links in one step. Use before Grep or Glob.',
+    description: 'Find symbols, files, routes, events, jobs, spec IDs.',
     inputSchema: {
       type: 'object',
       required: ['query'],
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        query: { type: 'string', description: '2 to 6 words the code probably uses, or a symbol, route, event, or job name (e.g. "validateApiKey", "storage path", "AssetExtractMetadata"), or a spec ID ("05 AC-07") for its spec line, files and tests.' },
-        folder: { type: 'string', description: 'Optional subfolder prefix to restrict search.' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum hits to return (default: 12).' },
-        includeTests: { type: 'boolean', description: 'Include test/spec files (default: false).' },
+        root: { type: 'string' },
+        query: { type: 'string' },
+        folder: { type: 'string' },
+        limit: { type: 'integer' },
+        includeTests: { type: 'boolean' },
       },
     },
   },
   {
     name: 'map',
     _meta: ALWAYS_LOAD,
-    description: 'Layered structural map of the codebase. Start with zoom=0 (~200 tokens) to see folders and roles, then zoom=1 on relevant folders (files + top-level symbols, tests excluded) before calling brief, flow, or impact.',
+    description: 'Folder/file/symbol map (zoom 0|1|2).',
     inputSchema: {
       type: 'object',
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        folder: { type: 'string', description: 'Optional subfolder or file path relative to repo root.' },
-        zoom: { type: 'integer', enum: [0, 1, 2], description: '0: folders with counts & roles; 1: files + top-level symbols (default); 2: method-level compact map.' },
-        includeTests: { type: 'boolean', description: 'Include test/spec files in zoom 0/1 maps (default: false).' },
-        fields: { type: 'boolean', description: 'Include fields and getters in zoom 2 summaries.' },
-        full: { type: 'boolean', description: 'Print full public declaration signatures.' },
-        depth: { type: 'integer', minimum: 0, description: 'Maximum folder depth below root.' },
-        foldersOnly: { type: 'boolean', description: 'Print folder structure only.' },
+        root: { type: 'string' },
+        folder: { type: 'string' },
+        zoom: { type: 'integer', enum: [0, 1, 2] },
+        includeTests: { type: 'boolean' },
+        fields: { type: 'boolean' },
+        full: { type: 'boolean' },
+        depth: { type: 'integer' },
+        foldersOnly: { type: 'boolean' },
       },
     },
   },
   {
     name: 'brief',
-    description: 'Compact declaration skeletons (signatures, roles, entrypoints, thrown exceptions — without bodies) for one or more files.',
+    description: 'Declaration skeletons for files.',
     inputSchema: {
       type: 'object',
       required: ['files'],
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Project-relative file paths.' },
+        root: { type: 'string' },
+        files: { type: 'array', items: { type: 'string' } },
       },
     },
   },
   {
     name: 'neighborhood',
-    description: 'Target file(s) plus their direct imports and importers (and optionally second ring within a token budget) with briefs.',
+    description: 'Files plus direct imports/importers.',
     inputSchema: {
       type: 'object',
       required: ['files'],
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Project-relative target file paths.' },
-        budget: { type: 'integer', minimum: 1, description: 'Optional token budget to include second-ring dependencies.' },
-        list: { type: 'boolean', description: 'Return only file paths and token counts without briefs.' },
+        root: { type: 'string' },
+        files: { type: 'array', items: { type: 'string' } },
+        budget: { type: 'integer' },
+        list: { type: 'boolean' },
       },
     },
   },
   {
     name: 'flow',
     _meta: ALWAYS_LOAD,
-    description: 'Trace downstream execution flow from a symbol (e.g. "AuthController.changePassword", "OrderService.place", "event:OrderPlaced", "job:SendReceipt") across calls, inherited fields, interface implementations, @OnEvent, @OnJob, and C# MediatR handlers.',
+    description: 'Downstream calls, events, jobs from symbol.',
     inputSchema: {
       type: 'object',
       required: ['symbol'],
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        symbol: { type: 'string', description: 'Symbol name: Class.method, file#Class.method, functionName, event:<name>, or job:<name>.' },
-        depth: { type: 'integer', minimum: 1, maximum: 10, description: 'Maximum traversal depth (default: 4).' },
-        includeTests: { type: 'boolean', description: 'Include test files in traversal (default: false).' },
+        root: { type: 'string' },
+        symbol: { type: 'string' },
+        depth: { type: 'integer' },
+        includeTests: { type: 'boolean' },
       },
     },
   },
   {
     name: 'impact',
     _meta: ALWAYS_LOAD,
-    description: 'Trace upstream callers and entrypoints (HTTP routes, events, jobs) that reach a symbol.',
+    description: 'Callers, entrypoints, tests for symbol or git diff.',
     inputSchema: {
       type: 'object',
-      required: ['symbol'],
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        symbol: { type: 'string', description: 'Symbol name: Class.method, file#Class.method, functionName, event:<name>, or job:<name>.' },
-        depth: { type: 'integer', minimum: 1, maximum: 10, description: 'Maximum traversal depth (default: 4).' },
-        includeTests: { type: 'boolean', description: 'Include test files in traversal (default: false).' },
+        root: { type: 'string' },
+        symbol: { type: 'string' },
+        diff: { type: 'boolean' },
+        base: { type: 'string' },
+        depth: { type: 'integer' },
+        includeTests: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'read',
+    _meta: ALWAYS_LOAD,
+    description: 'Read enclosing declaration with 1-based line numbers.',
+    inputSchema: {
+      type: 'object',
+      required: ['target'],
+      properties: {
+        root: { type: 'string' },
+        target: { type: 'string', description: 'file:line, file:a-b, file#Sym, Class.method, fn' },
+        maxLines: { type: 'integer' },
       },
     },
   },
   {
     name: 'hubs',
-    description: 'List the most central/connected files in the dependency graph by centrality score and PageRank.',
+    description: 'Most central files in dependency graph.',
     inputSchema: {
       type: 'object',
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        top: { type: 'integer', minimum: 1, maximum: 100, description: 'Number of top hubs to return (default: 10).' },
+        root: { type: 'string' },
+        top: { type: 'integer' },
       },
     },
   },
   {
     name: 'health',
-    description: 'Check code health against explicit limits (file length, function length, nesting depth, duplicate blocks, import cycles).',
+    description: 'Check file/fn/nesting/dup/cycle limits.',
     inputSchema: {
       type: 'object',
       required: ['maxFileLines', 'maxFunctionLines', 'hardFunctionLines', 'maxNestingDepth', 'minDuplicateLines'],
       properties: {
-        root: { type: 'string', description: ROOT_DESCRIPTION },
-        maxFileLines: { type: 'integer', minimum: 1 },
-        maxFunctionLines: { type: 'integer', minimum: 1 },
-        hardFunctionLines: { type: 'integer', minimum: 1 },
-        maxNestingDepth: { type: 'integer', minimum: 0 },
-        minDuplicateLines: { type: 'integer', minimum: 1 },
+        root: { type: 'string' },
+        maxFileLines: { type: 'integer' },
+        maxFunctionLines: { type: 'integer' },
+        hardFunctionLines: { type: 'integer' },
+        maxNestingDepth: { type: 'integer' },
+        minDuplicateLines: { type: 'integer' },
       },
     },
   },
@@ -275,6 +287,19 @@ const TOOL_NAMES = new Set<string>(MCP_TOOLS.map((t) => t.name));
 /** Metrics keep only Atlas's own tool names; anything else a client sends is logged as "unknown" (02/AC-16). */
 const metricToolName = (name: string): string => (TOOL_NAMES.has(name) ? name : 'unknown');
 
+interface CachedIndex {
+  map: CodeMap;
+  topology: Topology;
+  stamp: string;
+}
+
+function outputStamp(out: string): string {
+  return [OUTPUT_FILES.codeMap, OUTPUT_FILES.topology, TEXT_INDEX_FILE, REFS_INDEX_FILE].map((file) => {
+    const stat = fs.statSync(path.join(out, file), { bigint: true, throwIfNoEntry: false });
+    return stat ? `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : '';
+  }).join('|');
+}
+
 export class McpHandler {
   private readonly explicitRoot?: string;
   private readonly explicitOut?: string;
@@ -284,7 +309,10 @@ export class McpHandler {
   private clientRoots: string[] = [];
   private rootsWaiter: Promise<void> = Promise.resolve();
   private releaseRoots?: () => void;
-  private queue: Promise<unknown> = Promise.resolve();
+  /** Per-output-dir in-memory index cache for <5ms warm MCP queries. */
+  private readonly indexCache = new Map<string, CachedIndex>();
+  /** Per-output-dir refresh lock: serializes index writes without blocking concurrent read queries! */
+  private readonly refreshLocks = new Map<string, Promise<{ map: CodeMap; topology: Topology }>>();
   /** Set by `initialize` when the client can answer `roots/list`. */
   clientHasRoots = false;
 
@@ -363,20 +391,50 @@ export class McpHandler {
   }
 
   private async loadIndex(root: string, out: string): Promise<{ map: CodeMap; topology: Topology }> {
-    if (this.fresh) return ensureFreshIndex(root, out);
-    return { map: readCodeMap(out), topology: readTopology(out) };
+    const cacheKey = `${root}::${out}`;
+    if (!this.fresh) {
+      const stamp = outputStamp(out);
+      const cached = this.indexCache.get(cacheKey);
+      if (cached?.stamp === stamp) return cached;
+      const loaded = { map: readCodeMap(out), topology: readTopology(out) };
+      if (loaded.map.generatedAt !== loaded.topology.generatedAt || outputStamp(out) !== stamp) {
+        throw new Error('The Atlas index changed during the read. Retry after the scan finishes.');
+      }
+      this.indexCache.set(cacheKey, { ...loaded, stamp });
+      return loaded;
+    }
+
+    // Atlas and Git have different ignore rules. Walk the project before reusing an index,
+    // and serialize refreshes so a request cannot reuse a walk started before the request.
+    let inflight = this.refreshLocks.get(cacheKey);
+    while (inflight) {
+      try { await inflight; } catch { /* The previous request reports its own failure. */ }
+      inflight = this.refreshLocks.get(cacheKey);
+    }
+    const stamp = outputStamp(out);
+    const cached = this.indexCache.get(cacheKey);
+    const previous = cached?.stamp === stamp ? cached : undefined;
+    const refresh = scan({ root, out, packs: PACKS }, previous).then(({ map, topology }) => {
+      const currentStamp = outputStamp(out);
+      if (previous && currentStamp === stamp) return previous;
+      const loaded = { map, topology, stamp: currentStamp };
+      this.indexCache.set(cacheKey, loaded);
+      return loaded;
+    });
+    this.refreshLocks.set(cacheKey, refresh);
+    try {
+      return await refresh;
+    } finally {
+      this.refreshLocks.delete(cacheKey);
+    }
   }
 
-  /** Tool calls run one at a time, so two scans never write the same index together. */
-  callToolQueued(name: string, args: Record<string, unknown> = {}) {
-    const run = this.queue.then(async () => {
-      // Roots that came late, or empty at first: ask again before giving up on the project.
-      if (this.needsClientRoots(args)) this.requestRoots?.();
-      await this.rootsWaiter;
-      return this.callTool(name, args);
-    });
-    this.queue = run.catch(() => undefined);
-    return run;
+  /** Concurrent read-only tool calls run in parallel; only index refreshes per output folder are serialized. */
+  async callToolQueued(name: string, args: Record<string, unknown> = {}) {
+    // Roots that came late, or empty at first: ask again before giving up on the project.
+    if (this.needsClientRoots(args)) this.requestRoots?.();
+    await this.rootsWaiter;
+    return this.callTool(name, args);
   }
 
   private record(argRoot: unknown, data: { tool: string; zoom?: number; durationMs: number; responseTokens: number; ok: boolean }): void {
@@ -447,18 +505,38 @@ export class McpHandler {
         }
         case 'flow': {
           if (typeof args.symbol !== 'string' || !args.symbol.trim()) throw new Error('symbol is required.');
-          const result = flow(map, args.symbol, { depth: asNumber(args.depth), includeTests: args.includeTests === true });
+          const rawDepth = asNumber(args.depth);
+          const depth = rawDepth === undefined ? undefined : Math.max(1, Math.min(Math.trunc(rawDepth), 10));
+          const result = flow(map, args.symbol, { depth, includeTests: args.includeTests === true });
           text = fitFlow(result);
           break;
         }
         case 'impact': {
-          if (typeof args.symbol !== 'string' || !args.symbol.trim()) throw new Error('symbol is required.');
-          const result = impact(map, args.symbol, { depth: asNumber(args.depth), includeTests: args.includeTests === true });
+          const rawDepth = asNumber(args.depth);
+          const depth = rawDepth === undefined ? undefined : Math.max(1, Math.min(Math.trunc(rawDepth), 10));
+          if (args.diff === true) {
+            if (args.base !== undefined && typeof args.base !== 'string') throw new Error('base must be a Git ref string.');
+            const result = diffImpact(map, root, {
+              packs: PACKS,
+              base: typeof args.base === 'string' ? args.base : undefined,
+              depth,
+            });
+            text = cutAnswer(renderDiffImpact(result), 'pass a narrower --base or check individual symbols');
+            break;
+          }
+          if (typeof args.symbol !== 'string' || !args.symbol.trim()) throw new Error('symbol is required (or pass diff=true).');
+          const result = impact(map, args.symbol, { depth, includeTests: args.includeTests === true });
           text = fitFlow(result);
           break;
         }
+        case 'read': {
+          if (typeof args.target !== 'string' || !args.target.trim()) throw new Error('target is required.');
+          const result = readTarget(map, root, args.target, { maxLines: asNumber(args.maxLines) });
+          text = cutAnswer(renderReadTarget(result), 'pass a smaller maxLines');
+          break;
+        }
         case 'hubs': {
-          const top = asNumber(args.top) ?? 10;
+          const top = Math.max(1, Math.min(Math.trunc(asNumber(args.top) ?? 10), 100));
           const list = rankHubs(topology.nodes, top);
           text = list.map((h, i) => `#${i + 1}  ${h.path}  score ${h.centralityScore}  in ${h.inDegree}  out ${h.outDegree}  pagerank ${h.pageRank}`).join('\n');
           break;

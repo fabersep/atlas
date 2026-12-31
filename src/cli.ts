@@ -28,9 +28,11 @@ import { formatDoctor, runDoctor } from './metrics/doctor.js';
 import { computeStats, formatShareCard, formatStats } from './metrics/stats.js';
 import { readCodeMap, readTopology } from './outputs.js';
 import { flow, impact, renderFlow, UnknownSymbolError } from './queries/flow.js';
+import { diffImpact, renderDiffImpact } from './queries/diffImpact.js';
 import { investigate, renderInvestigate } from './queries/investigate.js';
 import { leftOutLine, renderMap, type ZoomLevel } from './queries/map.js';
 import { neighborhood } from './queries/neighborhood.js';
+import { readTarget, renderReadTarget } from './queries/read.js';
 import { renderSearch, search } from './queries/search.js';
 import { scan } from './scan/scan.js';
 import { briefsText, neighborhoodList, neighborhoodText } from './text/briefs.js';
@@ -58,6 +60,10 @@ const USAGE = `Usage: faber-atlas <command> [options]   (--version prints the ve
         Linearized downstream call, event, job, and implementation flow tree from <symbol> (default depth 4).
   impact <symbol> [--depth <n>] [--include-tests] [--out <dir>] [--json]
         Upstream callers and entrypoints that reach <symbol> (default depth 4).
+  impact --diff [--base <ref>] [--depth <n>] [--root <folder>] [--out <dir>] [--fresh] [--json]
+        Changed files, declarations, callers, and affected tests in the working tree.
+  read <target> [--max-lines <n>] [--root <folder>] [--out <dir>] [--fresh] [--json]
+        Read an enclosing declaration by symbol or file:line (default maximum 160 lines).
   hubs [--top <n>] [--out <dir>] [--json]
         The most connected files.
   health <folder> --max-file-lines <n> --max-function-lines <n> --hard-function-lines <n>
@@ -78,7 +84,7 @@ const USAGE = `Usage: faber-atlas <command> [options]   (--version prints the ve
   pre-invoke
         Antigravity PreInvocation hook: reads hook JSON on stdin and injects Atlas matches for each new prompt.
   mcp [--root <folder>] [--out <dir>] [--no-fresh]
-        Start a stdio MCP server exposing investigate, search, map, brief, neighborhood, flow, impact, hubs, and health.
+        Start a stdio MCP server exposing investigate, search, map, brief, neighborhood, flow, impact, read, hubs, and health.
         Without --root it maps the project the AI tool has open (its workspace root, else the git
         root above the folder it starts in), never the whole home folder. Runs an incremental scan
         before each query unless --no-fresh is given.
@@ -114,7 +120,7 @@ const LIMIT_FLAGS = {
 } as const;
 const VALUE_FLAGS = new Set([
   'out', 'exclude', 'depth', 'budget', 'top', 'root', 'zoom', 'engine', 'days',
-  'model', 'effort', 'scout-model', 'scout-effort', 'limit', 'folder', 'tool',
+  'model', 'effort', 'scout-model', 'scout-effort', 'limit', 'folder', 'tool', 'base', 'max-lines',
   ...Object.values(LIMIT_FLAGS),
 ]);
 
@@ -214,10 +220,21 @@ async function runBrief(args: Args): Promise<number> {
 }
 
 async function runFlow(args: Args, direction: 'downstream' | 'upstream'): Promise<number> {
+  if (direction === 'upstream' && args.flags.has('diff')) {
+    const depth = numberValue(args, 'depth');
+    if (Number.isNaN(depth)) { console.error('impact --diff: --depth must be a number.'); return 2; }
+    const base = value(args, 'base');
+    if (args.values.has('base') && !base) { console.error('impact --diff: --base needs a Git ref.'); return 2; }
+    const map = await loadMap(args);
+    const result = diffImpact(map, rootDir(args), { base, depth, packs: PACKS });
+    if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
+    else console.log(renderDiffImpact(result));
+    return 0;
+  }
   const symbol = args.positional[1];
   const depth = numberValue(args, 'depth');
   if (!symbol || Number.isNaN(depth)) {
-    console.error(`${direction === 'downstream' ? 'flow' : 'impact'} needs a symbol, and --depth must be a number.`);
+    console.error(`${direction === 'downstream' ? 'flow' : 'impact'} needs a symbol (or --diff for impact), and --depth must be a number.`);
     return 2;
   }
   const map = await loadMap(args);
@@ -225,6 +242,20 @@ async function runFlow(args: Args, direction: 'downstream' | 'upstream'): Promis
   const result = direction === 'downstream' ? flow(map, symbol, opts) : impact(map, symbol, opts);
   if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
   else console.log(renderFlow(result));
+  return 0;
+}
+
+async function runRead(args: Args): Promise<number> {
+  const target = args.positional[1];
+  const maxLines = numberValue(args, 'max-lines');
+  if (!target || Number.isNaN(maxLines)) {
+    console.error('read needs a target ("file.ts:84", "file.ts#Symbol", or "Class.method"), and --max-lines must be a number.');
+    return 2;
+  }
+  const map = await loadMap(args);
+  const result = readTarget(map, rootDir(args), target, { maxLines });
+  if (args.flags.has('json')) console.log(JSON.stringify(result, null, 2));
+  else console.log(renderReadTarget(result));
   return 0;
 }
 
@@ -290,6 +321,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'neighborhood': return runNeighborhood(args);
     case 'brief': return runBrief(args);
+    case 'read': return runRead(args);
     case 'flow': return runFlow(args, 'downstream');
     case 'impact': return runFlow(args, 'upstream');
     case 'hubs': return runHubs(args);

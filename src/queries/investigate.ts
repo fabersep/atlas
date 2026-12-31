@@ -5,6 +5,7 @@ import { CHARS_PER_TOKEN, estimateTokens } from '../tokens.js';
 import { flow, impact, renderFlowTree, type FlowResult } from './flow.js';
 import { isTestFile } from './map.js';
 import { renderSearch, search, shownQuery, type SearchHit, type SearchResult } from './search.js';
+import { findBestLineInFile } from '../search/textIndex.js';
 import { renderSpecLine, renderSpecs, SHOWN, specLinesFor, type SpecLine, type SpecLookup, type SpecMatch } from './specs.js';
 
 /**
@@ -110,6 +111,7 @@ function readExcerpt(
   hit: SearchHit,
   maxLines: number,
   fileCache: Map<string, string[] | null>,
+  query?: string,
 ): InvestigateExcerpt | undefined {
   let lines = fileCache.get(hit.file);
   if (lines === undefined) {
@@ -128,8 +130,16 @@ function readExcerpt(
   }
   if (!lines || lines.length === 0) return undefined;
 
-  const start = Math.max(1, hit.lineStart);
-  const rawEnd = hit.kind === 'file' ? Math.min(lines.length, start + 24) : Math.min(lines.length, Math.max(start, hit.lineEnd));
+  let start = Math.max(1, hit.lineStart);
+  let rawEnd = hit.kind === 'file' ? Math.min(lines.length, start + 24) : Math.min(lines.length, Math.max(start, hit.lineEnd));
+  // For file-level hits, center the excerpt on the best matching line instead of dumping top-of-file imports.
+  if (hit.kind === 'file' && query && lines.length > 25) {
+    const best = findBestLineInFile(lines, query);
+    if (best > 1) {
+      start = Math.max(1, best - 4);
+      rawEnd = Math.min(lines.length, start + Math.min(maxLines, 28) - 1);
+    }
+  }
   const totalLines = rawEnd - start + 1;
   const end = totalLines > maxLines ? start + maxLines - 1 : rawEnd;
   const truncated = end < rawEnd;
@@ -221,7 +231,13 @@ export function investigate(
     }
     try {
       const imp = impact(map, symQuery, { depth, includeTests });
-      if (hasEdges(imp)) impactText = renderFlowTree(imp);
+      if (hasEdges(imp)) {
+        const tree = renderFlowTree(imp);
+        const possible = imp.possibleCallers?.length
+          ? `\nPossible callers (untyped): ${imp.possibleCallers.slice(0, 4).map((c) => `${c.label} (${c.file}:${c.line})`).join(', ')}${imp.possibleCallers.length > 4 ? `, +${imp.possibleCallers.length - 4} more` : ''}`
+          : '';
+        impactText = tree + possible;
+      }
     } catch {
       // Not in flow graph
     }
@@ -270,11 +286,11 @@ export function investigate(
     }
 
     let maxLines = Math.min(MAX_EXCERPT_LINES, Math.max(8, Math.floor(remaining / 12)));
-    let excerpt = readExcerpt(root, hit, maxLines, fileCache);
+    let excerpt = readExcerpt(root, hit, maxLines, fileCache, query);
     // Shorten the excerpt until it fits what is left of the budget.
     while (excerpt && estimateTokens(excerpt.code) + 20 > remaining && maxLines > 2) {
       maxLines = Math.max(2, Math.floor(maxLines / 2));
-      excerpt = readExcerpt(root, hit, maxLines, fileCache);
+      excerpt = readExcerpt(root, hit, maxLines, fileCache, query);
     }
     if (!excerpt) continue;
 
